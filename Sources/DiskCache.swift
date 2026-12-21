@@ -8,13 +8,16 @@ enum PrivacyMode {
     }
 }
 
-/// Простой кэш на диске (папка Caches): миниатюры, картинки, копии тредов и каталогов.
+/// Кэш медиа остаётся в Caches, а снимки каталогов/тредов/досок
+/// хранятся в Application Support, чтобы iOS не удаляла их при нехватке места.
 enum DiskCache {
     private static let bucketLimits = [
         "img": 400 * 1024 * 1024,
         "threads": 60 * 1024 * 1024,
-        "catalog": 30 * 1024 * 1024
+        "catalog": 30 * 1024 * 1024,
+        "boards": 2 * 1024 * 1024
     ]
+    static let persistentBuckets: Set<String> = ["boards", "catalog", "threads"]
     static let pruneInterval = 16
     private static let maintenanceLock = NSLock()
     private static var writesSincePrune: [String: Int] = [:]
@@ -23,15 +26,41 @@ enum DiskCache {
         writeCount >= pruneInterval
     }
 
-    private static let root: URL = {
+    private static let cacheRoot: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("reader2ch", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
 
+    private static let offlineRoot: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("reader2ch/Offline", isDirectory: true)
+    }()
+
+    /// Вызывается и после очистки: заново созданная папка тоже должна быть
+    /// исключена из резервного копирования iCloud/iTunes.
+    private static func ensureOfflineRoot() {
+        try? FileManager.default.createDirectory(at: offlineRoot, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutableURL = offlineRoot
+        try? mutableURL.setResourceValues(values)
+    }
+
+    static var persistentStorageExcludedFromBackup: Bool {
+        ensureOfflineRoot()
+        let values = try? offlineRoot.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        return values?.isExcludedFromBackup == true
+    }
+
+    private static func root(for bucket: String) -> URL {
+        persistentBuckets.contains(bucket) ? offlineRoot : cacheRoot
+    }
+
     private static func folder(_ bucket: String) -> URL {
-        let d = root.appendingPathComponent(bucket, isDirectory: true)
+        if persistentBuckets.contains(bucket) { ensureOfflineRoot() }
+        let d = root(for: bucket).appendingPathComponent(bucket, isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
@@ -44,8 +73,18 @@ enum DiskCache {
     static func read(_ bucket: String, key: String) -> Data? {
         // Не используем ранее сохранённые данные в режиме паранойи.
         guard !PrivacyMode.isEnabled else { return nil }
-        let url = folder(bucket).appendingPathComponent(fileName(key))
-        return try? Data(contentsOf: url)
+        let name = fileName(key)
+        let url = folder(bucket).appendingPathComponent(name)
+        if let data = try? Data(contentsOf: url) { return data }
+
+        // Однократно переносим старые снимки из Caches в постоянное хранилище,
+        // чтобы обновление приложения не уничтожало уже накопленные офлайн-копии.
+        guard persistentBuckets.contains(bucket) else { return nil }
+        let legacyURL = cacheRoot.appendingPathComponent(bucket, isDirectory: true)
+            .appendingPathComponent(name)
+        guard let legacyData = try? Data(contentsOf: legacyURL) else { return nil }
+        write(bucket, key: key, data: legacyData)
+        return legacyData
     }
 
     static func write(_ bucket: String, key: String, data: Data) {
@@ -70,19 +109,24 @@ enum DiskCache {
     }
 
     static func clear() {
-        try? FileManager.default.removeItem(at: root)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: cacheRoot)
+        try? FileManager.default.removeItem(at: offlineRoot)
+        try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
+        ensureOfflineRoot()
+        maintenanceLock.lock()
+        writesSincePrune.removeAll()
+        maintenanceLock.unlock()
     }
 
-    /// Размер всего кэша в байтах.
+    /// Размер временного и постоянного офлайн-кэша в байтах.
     static func totalSize() -> Int {
-        var total = 0
         let fm = FileManager.default
-        guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
-        for case let url as URL in en {
-            total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return [cacheRoot, offlineRoot].reduce(into: 0) { total, root in
+            guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey]) else { return }
+            for case let url as URL in en {
+                total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            }
         }
-        return total
     }
 
     /// Удаляет самые старые файлы, если папка раздулась.

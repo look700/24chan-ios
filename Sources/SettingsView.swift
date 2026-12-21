@@ -174,7 +174,7 @@ struct SettingsView: View {
                         URLCache.shared.removeAllCachedResponses()
                         DiskCache.clear()
                         cacheSize = 0
-                        info = "Кэш очищен: картинки и сохранённые копии тредов"
+                        info = "Кэш очищен: медиа, списки досок, каталоги и копии тредов"
                     }
                     Button("Очистить историю") {
                         store.history = []
