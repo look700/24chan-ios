@@ -1,5 +1,16 @@
 import SwiftUI
 
+struct LoadGeneration {
+    private(set) var current = 0
+
+    mutating func begin() -> Int {
+        current += 1
+        return current
+    }
+
+    func isCurrent(_ value: Int) -> Bool { value == current }
+}
+
 @MainActor
 final class ThreadVM: ObservableObject {
     @Published var posts: [Post] = []
@@ -17,10 +28,14 @@ final class ThreadVM: ObservableObject {
     private var maxSeen = 0
 
     private var showingCached = false
+    private var loadGeneration = LoadGeneration()
 
     func load(_ ref: ThreadRef) async {
+        let request = loadGeneration.begin()
         loading = true
-        defer { loading = false }
+        defer {
+            if loadGeneration.isCurrent(request) { loading = false }
+        }
 
         // Сначала показываем сохранённую копию, пока грузится свежая
         if posts.isEmpty, let cached = API.shared.cachedThread(board: ref.board, num: ref.num) {
@@ -30,12 +45,14 @@ final class ThreadVM: ObservableObject {
 
         do {
             let loaded = try await API.shared.thread(board: ref.board, num: ref.num)
+            guard loadGeneration.isCurrent(request) else { return }
             showingCached = false
             gone = false
             notice = nil
             apply(loaded, ref: ref)
             error = nil
         } catch {
+            guard loadGeneration.isCurrent(request) else { return }
             if error.isNotFound { gone = true }
             if posts.isEmpty {
                 self.error = error.localizedDescription
@@ -43,6 +60,8 @@ final class ThreadVM: ObservableObject {
                 notice = error.isNotFound
                     ? "Тред удалён или утонул. Показана сохранённая копия."
                     : "Нет связи. Показана сохранённая копия."
+            } else {
+                notice = "Не удалось обновить тред: \(error.localizedDescription). Показаны ранее загруженные сообщения."
             }
         }
     }
