@@ -150,11 +150,6 @@ struct FavoritesView: View {
         store.favBoards.removeAll { ids.contains($0) }
     }
 
-    private func deleteThreads(at offsets: IndexSet) {
-        let ids = offsets.compactMap { filteredThreads.indices.contains($0) ? filteredThreads[$0].id : nil }
-        store.favThreads.removeAll { ids.contains($0.id) }
-    }
-
     var body: some View {
         NavigationStack {
             Group {
