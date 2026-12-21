@@ -69,9 +69,22 @@ final class CatalogVM: ObservableObject {
     @Published var error: String?
     @Published var offline = false
     private var loadGeneration = LoadGeneration()
+    private var loadedCatalogKey: String?
 
     func load(board: String, byNum: Bool) async {
         let request = loadGeneration.begin()
+        let resource = byNum ? "catalog_num.json" : "catalog.json"
+        let catalogKey = API.shared.cacheStorageKey(board: board, resource: resource)
+        if loadedCatalogKey != catalogKey {
+            loadedCatalogKey = catalogKey
+            threads = []
+            error = nil
+            offline = false
+            if let cached = API.shared.cachedCatalog(board: board, byNum: byNum) {
+                threads = cached
+                offline = true
+            }
+        }
         loading = true
         defer {
             if loadGeneration.isCurrent(request) { loading = false }
@@ -106,6 +119,7 @@ struct CatalogView: View {
     @State private var tick = 0
     @State private var composing = false
     @AppStorage("catalogSort") private var sort = 0
+    @AppStorage("host") private var host = "2ch.su"
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("catalogGrid") private var catalogGrid = false
     @AppStorage("catalogColumns") private var catalogColumns = 2
@@ -177,7 +191,7 @@ struct CatalogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тредам")
         .refreshable { await reload() }
-        .task(id: sort == CatalogSort.newest.rawValue) { await reload() }
+        .task(id: "\(host)-\(board.id)-\(sort == CatalogSort.newest.rawValue)") { await reload() }
         .onAppear { tick += 1 }
         .sheet(isPresented: $composing) {
             ComposeView(board: board.id, thread: 0, initialText: "") { _ in
