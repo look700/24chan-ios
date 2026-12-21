@@ -355,6 +355,7 @@ struct ThreadView: View {
             plans = [:]
             pendingRequests = [:]
             pendingTranslationThread = nil
+            transNote = nil
         }
         .onChange(of: ref.board) { _ in resetTranslation() }
         .onChange(of: ref.num) { _ in resetTranslation() }
