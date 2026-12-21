@@ -35,20 +35,31 @@ enum DiskCache {
 
     private static let offlineRoot: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("reader2ch/Offline", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return base.appendingPathComponent("reader2ch/Offline", isDirectory: true)
+    }()
+
+    /// Вызывается и после очистки: заново созданная папка тоже должна быть
+    /// исключена из резервного копирования iCloud/iTunes.
+    private static func ensureOfflineRoot() {
+        try? FileManager.default.createDirectory(at: offlineRoot, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        var mutableURL = dir
+        var mutableURL = offlineRoot
         try? mutableURL.setResourceValues(values)
-        return dir
-    }()
+    }
+
+    static var persistentStorageExcludedFromBackup: Bool {
+        ensureOfflineRoot()
+        let values = try? offlineRoot.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        return values?.isExcludedFromBackup == true
+    }
 
     private static func root(for bucket: String) -> URL {
         persistentBuckets.contains(bucket) ? offlineRoot : cacheRoot
     }
 
     private static func folder(_ bucket: String) -> URL {
+        if persistentBuckets.contains(bucket) { ensureOfflineRoot() }
         let d = root(for: bucket).appendingPathComponent(bucket, isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
@@ -101,7 +112,7 @@ enum DiskCache {
         try? FileManager.default.removeItem(at: cacheRoot)
         try? FileManager.default.removeItem(at: offlineRoot)
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: offlineRoot, withIntermediateDirectories: true)
+        ensureOfflineRoot()
         maintenanceLock.lock()
         writesSincePrune.removeAll()
         maintenanceLock.unlock()
