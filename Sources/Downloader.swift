@@ -69,6 +69,7 @@ enum Downloader {
 
     /// Сохраняет файл в Documents/2ch/<папка>/ (видно в приложении «Файлы»).
     static func saveToDocuments(_ remote: URL, folder: String) async throws {
+        try Task.checkCancellation()
         try validateRemote(remote)
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("2ch", isDirectory: true)
@@ -77,12 +78,23 @@ enum Downloader {
         let dest = dir.appendingPathComponent(safeFileName(for: remote))
         if FileManager.default.fileExists(atPath: dest.path) { return }
 
+        // URLSession's async download API propagates task cancellation to the
+        // underlying URLSessionTask. Check again before moving the temp file so
+        // a cancelled download can never be committed as a completed file.
         let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
         defer { try? FileManager.default.removeItem(at: tmp) }
+        try Task.checkCancellation()
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
             throw APIError.http(h.statusCode)
         }
-        try FileManager.default.moveItem(at: tmp, to: dest)
+        try Task.checkCancellation()
+        do {
+            try FileManager.default.moveItem(at: tmp, to: dest)
+        } catch {
+            // Another concurrent download may have won the same filename.
+            if FileManager.default.fileExists(atPath: dest.path) { return }
+            throw error
+        }
     }
 
     /// Пакетное сохранение с ограниченным числом одновременных загрузок.
@@ -93,7 +105,7 @@ enum Downloader {
         maxConcurrent: Int = 3,
         progress: @MainActor (Int, Int) -> Void
     ) async -> (saved: Int, failed: Int) {
-        guard !remotes.isEmpty else { return (0, 0) }
+        guard !remotes.isEmpty, !Task.isCancelled else { return (0, 0) }
 
         var saved = 0
         var failed = 0
@@ -105,6 +117,7 @@ enum Downloader {
                 guard let remote = iterator.next() else { break }
                 group.addTask {
                     do {
+                        try Task.checkCancellation()
                         try await Self.saveToDocuments(remote, folder: folder)
                         return true
                     } catch {
@@ -125,6 +138,7 @@ enum Downloader {
                 if let remote = iterator.next() {
                     group.addTask {
                         do {
+                            try Task.checkCancellation()
                             try await Self.saveToDocuments(remote, folder: folder)
                             return true
                         } catch {
