@@ -22,6 +22,8 @@ final class ThreadVM: ObservableObject {
     @Published var newCount = 0
     @Published var firstNew: Int?
     @Published var notice: String?
+    @Published private(set) var isDownloading = false
+    private var downloadTask: Task<Void, Never>?
 
     var gone = false
     var restoreTarget: Int?
@@ -115,7 +117,23 @@ final class ThreadVM: ObservableObject {
         }
     }
 
+    func toggleDownloadAll(ref: ThreadRef) {
+        if isDownloading {
+            downloadTask?.cancel()
+            return
+        }
+        downloadTask = Task { [weak self] in
+            guard let self else { return }
+            await self.downloadAll(ref: ref)
+            self.downloadTask = nil
+        }
+    }
+
     func downloadAll(ref: ThreadRef) async {
+        guard !isDownloading else { return }
+        isDownloading = true
+        defer { isDownloading = false }
+
         // Отменяем таймер предыдущего сообщения: он не должен очистить прогресс загрузки.
         statusTask?.cancel()
         statusTask = nil
@@ -139,6 +157,10 @@ final class ThreadVM: ObservableObject {
             self.status = "Скачиваю \(completed) из \(total)…"
         }
 
+        if Task.isCancelled {
+            await flash("Загрузка отменена. Успело сохраниться: \(result.saved)")
+            return
+        }
         let done = result.saved
         let failed = result.failed + invalid
         var message = "Готово: \(done) из \(files.count). Файлы → На iPhone → \(AppInfo.name)"
@@ -373,8 +395,14 @@ struct ThreadView: View {
                             } label: { Label("К последнему посту", systemImage: "arrow.down.to.line") }
 
                             Button {
-                                Task { await vm.downloadAll(ref: ref) }
-                            } label: { Label("Скачать все файлы", systemImage: "square.and.arrow.down") }
+                                vm.toggleDownloadAll(ref: ref)
+                            } label: {
+                                Label(
+                                    vm.isDownloading ? "Отменить загрузку" : "Скачать все файлы",
+                                    systemImage: vm.isDownloading ? "xmark.circle" : "square.and.arrow.down"
+                                )
+                            }
+                            .disabled(vm.posts.flatMap { $0.files }.isEmpty && !vm.isDownloading)
 
                             if let url = API.shared.webURL(board: ref.board, num: ref.num) {
                                 ShareLink(item: url) {
