@@ -155,7 +155,7 @@ enum PostingAPI {
         case .cannotConnectToHost, .networkConnectionLost, .cannotLoadFromNetwork:
             return "Не удалось подключиться к серверу. Проверьте соединение."
         default:
-            return "Сетевая ошибка: \(URLError(code: code).localizedDescription)"
+            return "Сетевая ошибка: \(URLError(code).localizedDescription)"
         }
     }
 
