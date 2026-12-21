@@ -167,7 +167,8 @@ struct ThreadView: View {
     @State private var scrubIndex = 0
 
     private var visiblePosts: [Post] {
-        let base = mediaOnly ? vm.posts.filter { !$0.files.isEmpty } : vm.posts
+        let unfiltered = vm.posts.filter { !store.isHidden($0, board: ref.board) }
+        let base = mediaOnly ? unfiltered.filter { !$0.files.isEmpty } : unfiltered
         if search.isEmpty { return base }
         return base.filter {
             $0.plain.localizedCaseInsensitiveContains(search)
