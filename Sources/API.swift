@@ -102,6 +102,15 @@ final class API {
 
     var baseURL: URL { URL(string: "https://\(host)") ?? URL(string: "https://2ch.su")! }
 
+    /// Разделяем локальный кэш разных хостов; 4chan использует собственный API независимо от выбранного 2ch-хоста.
+    func cacheNamespace(for board: String) -> String {
+        FourChan.isFour(board) ? FourChan.apiHost : host
+    }
+
+    func cacheStorageKey(board: String, resource: String) -> String {
+        "\(cacheNamespace(for: board))/\(board)/\(resource)"
+    }
+
     func url(_ path: String) -> URL? {
         let value = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
@@ -221,7 +230,7 @@ final class API {
 
     func catalog(board: String, byNum: Bool) async throws -> [CatalogThread] {
         let file = byNum ? "catalog_num.json" : "catalog.json"
-        let cacheKey = "\(board)/\(file)"
+        let cacheKey = cacheStorageKey(board: board, resource: file)
         let requestID = beginCacheRequest("catalog:\(cacheKey)")
         defer { finishCacheRequest(requestID, for: "catalog:\(cacheKey)") }
 
@@ -243,7 +252,8 @@ final class API {
     /// Сохранённая копия каталога (если нет сети).
     func cachedCatalog(board: String, byNum: Bool) -> [CatalogThread]? {
         let file = byNum ? "catalog_num.json" : "catalog.json"
-        guard let d = DiskCache.read("catalog", key: "\(board)/\(file)") else { return nil }
+        let cacheKey = cacheStorageKey(board: board, resource: file)
+        guard let d = DiskCache.read("catalog", key: cacheKey) else { return nil }
         return try? JSONDecoder().decode(CatalogResponse.self, from: d).threads
     }
 
@@ -255,7 +265,7 @@ final class API {
     }
 
     func thread(board: String, num: Int) async throws -> [Post] {
-        let cacheKey = "\(board)/\(num)"
+        let cacheKey = cacheStorageKey(board: board, resource: String(num))
         let requestID = beginCacheRequest("thread:\(cacheKey)")
         defer { finishCacheRequest(requestID, for: "thread:\(cacheKey)") }
 
@@ -278,7 +288,8 @@ final class API {
 
     /// Сохранённая копия треда: открывается без сети и когда тред утонул.
     func cachedThread(board: String, num: Int) -> [Post]? {
-        guard let d = DiskCache.read("threads", key: "\(board)/\(num)") else { return nil }
+        let cacheKey = cacheStorageKey(board: board, resource: String(num))
+        guard let d = DiskCache.read("threads", key: cacheKey) else { return nil }
         guard let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
               let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
         return posts
