@@ -80,7 +80,7 @@ struct CatalogView: View {
         return vm.threads.filter { t in
             let isVisited = ReadStore.shared.isVisited(board: board.id, num: t.num)
             let isFavorite = store.isFavThread(ref(t))
-            !store.isHidden(t, board: board.id)
+            return !store.isHidden(t, board: board.id)
                 && filter.matches(
                     isVisited: isVisited,
                     hasMedia: !t.files.isEmpty,
