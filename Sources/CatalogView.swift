@@ -24,7 +24,7 @@ final class CatalogVM: ObservableObject {
             guard loadGeneration.isCurrent(request) else { return }
             if threads.isEmpty, let cached = API.shared.cachedCatalog(board: board, byNum: byNum) {
                 threads = cached
-                error = nil
+                self.error = nil
                 offline = true
             } else if threads.isEmpty {
                 self.error = error.localizedDescription
