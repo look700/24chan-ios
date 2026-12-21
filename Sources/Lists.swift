@@ -394,6 +394,7 @@ struct HistoryView: View {
 /// Быстрый список открытых тредов — восстанавливается после перезапуска.
 struct OfflineArchiveView: View {
     @StateObject private var archive = OfflineArchiveStore.shared
+    @State private var refreshID = 0
 
     var body: some View {
         Group {
@@ -405,15 +406,45 @@ struct OfflineArchiveView: View {
                 )
             } else {
                 List {
+                    Section {
+                        HStack {
+                            Label("Размер архива", systemImage: "externaldrive")
+                            Spacer()
+                            Text(DiskCache.sizeText(DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Архив не удаляется автоматической очисткой кэша. Удаляйте ненужные треды вручную.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(archive.entries) { entry in
                         NavigationLink(value: entry.ref) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
-                                    .lineLimit(2)
                                 HStack(spacing: 6) {
-                                    Text("/\(entry.board)/")
+                                    Text(entry.title.isEmpty ? "Тред №\\(entry.num)" : entry.title)
+                                        .lineLimit(2)
+                                    Spacer(minLength: 4)
+                                    if let missing = archive.missingMediaCount(entry) {
+                                        if missing == 0 {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(.green)
+                                                .accessibilityLabel("Все вложения сохранены")
+                                        } else {
+                                            Text("Нет файлов: \\(missing)")
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(.orange)
+                                        }
+                                    } else {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                            .foregroundStyle(.orange)
+                                            .accessibilityLabel("Нет сохранённой копии треда")
+                                    }
+                                }
+                                HStack(spacing: 6) {
+                                    Text("/\\(entry.board)/")
                                         .font(.system(.caption, design: .monospaced))
-                                    Text("№ \(entry.num)")
+                                    Text("№ \\(entry.num)")
                                         .font(.caption.monospacedDigit())
                                     Text("·")
                                     Text("Сохранён ")
@@ -422,6 +453,18 @@ struct OfflineArchiveView: View {
                                         .font(.caption)
                                 }
                                 .foregroundStyle(.secondary)
+                            }
+                        }
+                        .contextMenu {
+                            Button {
+                                Task {
+                                    if (try? await API.shared.archiveThread(board: entry.board, num: entry.num)) != nil {
+                                        archive.add(entry.ref)
+                                        refreshID += 1
+                                    }
+                                }
+                            } label: {
+                                Label("Дозагрузить недостающие файлы", systemImage: "arrow.down.circle")
                             }
                         }
                     }
@@ -434,6 +477,17 @@ struct OfflineArchiveView: View {
             }
         }
         .navigationTitle("Офлайн-архив")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    refreshID += 1
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .accessibilityLabel("Обновить состояние архива")
+            }
+        }
+        .id(refreshID)
         .appDestinations()
     }
 }
@@ -526,15 +580,26 @@ struct OpenThreadsView: View {
     @StateObject private var tabs = OpenThreadStore.shared
     @State private var search = ""
     @State private var confirmCloseAll = false
+    @AppStorage("openThreadSort") private var sortMode = 0
 
     private var filtered: [OpenThreadEntry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return tabs.threads }
-        return tabs.threads.filter {
-            $0.title.localizedCaseInsensitiveContains(query)
+        let matching = tabs.threads.filter {
+            query.isEmpty
+                || $0.title.localizedCaseInsensitiveContains(query)
                 || $0.board.localizedCaseInsensitiveContains(query)
                 || displayBoard($0.board).localizedCaseInsensitiveContains(query)
                 || String($0.num).contains(query)
+        }
+        switch sortMode {
+        case 1:
+            return matching.sorted { $0.unreadCount == $1.unreadCount
+                ? ($0.lastActivity ?? $0.lastOpened) > ($1.lastActivity ?? $1.lastOpened)
+                : $0.unreadCount > $1.unreadCount }
+        case 2:
+            return matching.sorted { ($0.lastActivity ?? $0.lastOpened) > ($1.lastActivity ?? $1.lastOpened) }
+        default:
+            return matching.sorted { $0.lastOpened > $1.lastOpened }
         }
     }
 
@@ -615,6 +680,18 @@ struct OpenThreadsView: View {
                         Image(systemName: "archivebox")
                     }
                     .accessibilityLabel("Офлайн-архив")
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Picker("Сортировка", selection: $sortMode) {
+                            Text("Недавно открытые").tag(0)
+                            Text("Сначала с новыми ответами").tag(1)
+                            Text("По активности").tag(2)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Сортировка открытых тредов")
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if !tabs.threads.isEmpty {
