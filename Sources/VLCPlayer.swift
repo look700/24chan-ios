@@ -14,6 +14,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         didSet { applyMute() }
     }
     var resumeSeconds: Double?
+    private var loadedURL: URL?
 
     private var lengthSeconds: Double {
         let ms = (player.media?.length.value as NSNumber?)?.intValue ?? 0
@@ -28,7 +29,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     func remember(_ url: URL) {
         let length = lengthSeconds
         guard length > 0 else { return }
-        PlaybackMemory.save(seconds: Double(player.position) * length, duration: length, for: url)
+        PlaybackMemory.save(seconds: Double(player.position) * length, duration: length, for: loadedURL ?? url)
     }
 
     override init() {
@@ -47,11 +48,15 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             media.addOption(option)
         }
         player.media = media
+        loadedURL = url
     }
 
     /// Создаём VLCMedia только для активной страницы галереи.
+    /// При переиспользовании страницы обязательно заменяем медиа, если URL изменился.
     func activate(_ url: URL) {
-        if player.media == nil {
+        if loadedURL != url {
+            if let loadedURL { remember(loadedURL) }
+            releaseMedia()
             load(url)
             resumeSeconds = PlaybackMemory.position(for: url)
         }
@@ -79,6 +84,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     func releaseMedia() {
         player.stop()
         player.media = nil
+        loadedURL = nil
+        resumeSeconds = nil
         position = 0
         isPlaying = false
         timeText = "0:00 / 0:00"
@@ -170,6 +177,14 @@ struct VLCPage: View {
                 vc.activate(url)
             } else {
                 vc.remember(url)
+                vc.releaseMedia()
+            }
+        }
+        .onChange(of: url) { newURL in
+            if isActive {
+                vc.activate(newURL)
+            } else {
+                vc.remember(newURL)
                 vc.releaseMedia()
             }
         }
