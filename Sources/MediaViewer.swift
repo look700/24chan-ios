@@ -49,7 +49,13 @@ enum ImageLoader {
 
         do {
             let data = try await API.shared.data(url)
-            guard !Task.isCancelled, let image = UIImage(data: data) else { return nil }
+            guard !Task.isCancelled else { return nil }
+            // UIImage(data:) декодирует bitmap синхронно. Не выполняем это
+            // на MainActor: большие оригиналы иначе тормозят прокрутку галереи.
+            let decoded = await Task.detached(priority: .userInitiated) {
+                ImageCache.decode(data)
+            }.value
+            guard !Task.isCancelled, let image = decoded else { return nil }
             ImageCache.store(image, for: url)
             Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
             return image
