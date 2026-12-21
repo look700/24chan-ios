@@ -10,7 +10,13 @@ struct ActivityView: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            // Файл нужен системному меню до завершения действия, затем удаляем
+            // и сам файл, и созданную для него временную папку.
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        }
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
@@ -45,14 +51,20 @@ enum Downloader {
     static func downloadToTemp(_ remote: URL) async throws -> URL {
         try validateRemote(remote)
         let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
-        if let h = resp as? HTTPURLResponse, h.statusCode >= 400 {
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
             throw APIError.http(h.statusCode)
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(safeFileName(for: remote))
-        try FileManager.default.moveItem(at: tmp, to: dest)
-        return dest
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent(safeFileName(for: remote))
+            try FileManager.default.moveItem(at: tmp, to: dest)
+            return dest
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
     }
 
     /// Сохраняет файл в Documents/2ch/<папка>/ (видно в приложении «Файлы»).
