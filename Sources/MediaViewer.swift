@@ -494,6 +494,7 @@ struct ZoomableImage: UIViewRepresentable {
         coordinator.deactivate()
     }
 
+    @MainActor
     final class Coordinator {
         var url: URL?
         weak var view: ZoomScrollView?
@@ -516,13 +517,10 @@ struct ZoomableImage: UIViewRepresentable {
             guard !didAttemptCurrentURL, task == nil else { return }
             task = Task { [weak self] in
                 let image = await ImageLoader.load(url)
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    guard let self, self.isActive, self.url == url else { return }
-                    self.view?.setImage(image)
-                    self.didAttemptCurrentURL = true
-                    self.task = nil
-                }
+                guard !Task.isCancelled, let self, self.isActive, self.url == url else { return }
+                self.view?.setImage(image)
+                self.didAttemptCurrentURL = true
+                self.task = nil
             }
         }
 
