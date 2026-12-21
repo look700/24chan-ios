@@ -266,7 +266,7 @@ struct MediaViewer: View {
         busy = true
         defer { busy = false }
         do {
-            let local = try await Downloader.downloadToTemp(url)
+            let local = try await Downloader.downloadToTemp(url, fileName: f.name)
             shareItem = ShareItem(url: local)
         } catch {
             errorText = error.localizedDescription
@@ -313,7 +313,7 @@ extension MediaViewer {
         busy = true
         defer { busy = false }
         do {
-            try await Downloader.saveToPhotos(url, kind: f.kind)
+            try await Downloader.saveToPhotos(url, kind: f.kind, fileName: f.name)
             toast = "Сохранено в Фото"
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             toast = nil

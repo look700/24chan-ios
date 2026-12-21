@@ -24,14 +24,18 @@ struct ActivityView: UIViewControllerRepresentable {
 
 enum Downloader {
     /// Имя файла из URL не должно содержать компоненты пути или управляющие символы.
-    private static func safeFileName(for remote: URL) -> String {
-        let raw = remote.lastPathComponent.removingPercentEncoding ?? remote.lastPathComponent
+    private static func safeFileName(_ rawValue: String) -> String {
+        let raw = rawValue.removingPercentEncoding ?? rawValue
         let cleaned = raw.unicodeScalars.filter {
             CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._- ()")).contains($0)
         }
         let name = String(String.UnicodeScalarView(cleaned))
             .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
         return name.isEmpty || name == "." || name == ".." ? "download" : String(name.prefix(180))
+    }
+
+    private static func safeFileName(for remote: URL) -> String {
+        safeFileName(remote.lastPathComponent)
     }
 
     private static func safeFolder(_ value: String) -> String {
@@ -48,18 +52,25 @@ enum Downloader {
     }
 
     /// Скачивает файл во временную папку и возвращает путь (для меню «Поделиться»).
-    static func downloadToTemp(_ remote: URL) async throws -> URL {
-        try validateRemote(remote)
-        let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
-        defer { try? FileManager.default.removeItem(at: tmp) }
-        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-            throw APIError.http(h.statusCode)
-        }
+    static func downloadToTemp(_ remote: URL, fileName: String? = nil) async throws -> URL {
+        if !remote.isFileURL { try validateRemote(remote) }
+        try Task.checkCancellation()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dest = dir.appendingPathComponent(fileName.map(safeFileName) ?? safeFileName(for: remote))
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let dest = dir.appendingPathComponent(safeFileName(for: remote))
-            try FileManager.default.moveItem(at: tmp, to: dest)
+            if remote.isFileURL {
+                guard FileManager.default.fileExists(atPath: remote.path) else { throw APIError.empty }
+                try FileManager.default.copyItem(at: remote, to: dest)
+            } else {
+                let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                try Task.checkCancellation()
+                if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+                    throw APIError.http(h.statusCode)
+                }
+                try FileManager.default.moveItem(at: tmp, to: dest)
+            }
             return dest
         } catch {
             try? FileManager.default.removeItem(at: dir)
@@ -70,13 +81,25 @@ enum Downloader {
     /// Сохраняет файл в Documents/2ch/<папка>/ (видно в приложении «Файлы»).
     static func saveToDocuments(_ remote: URL, folder: String) async throws {
         try Task.checkCancellation()
-        try validateRemote(remote)
+        if !remote.isFileURL { try validateRemote(remote) }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("2ch", isDirectory: true)
             .appendingPathComponent(safeFolder(folder), isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dest = dir.appendingPathComponent(safeFileName(for: remote))
         if FileManager.default.fileExists(atPath: dest.path) { return }
+
+        if remote.isFileURL {
+            guard FileManager.default.fileExists(atPath: remote.path) else { throw APIError.empty }
+            try Task.checkCancellation()
+            do {
+                try FileManager.default.copyItem(at: remote, to: dest)
+            } catch {
+                if FileManager.default.fileExists(atPath: dest.path) { return }
+                throw error
+            }
+            return
+        }
 
         // URLSession's async download API propagates task cancellation to the
         // underlying URLSessionTask. Check again before moving the temp file so
@@ -153,11 +176,11 @@ enum Downloader {
     }
 
     /// Скачивает файл и кладёт его в Фото (картинка, GIF или видео).
-    static func saveToPhotos(_ remote: URL, kind: MediaKind) async throws {
+    static func saveToPhotos(_ remote: URL, kind: MediaKind, fileName: String? = nil) async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw SaveError.denied }
 
-        let local = try await downloadToTemp(remote)
+        let local = try await downloadToTemp(remote, fileName: fileName)
         defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
 
         try await PHPhotoLibrary.shared().performChanges {
