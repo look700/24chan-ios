@@ -48,7 +48,8 @@ final class TranslationTests: XCTestCase {
 
     func testLeadingAndTrailingUnicodeWhitespaceArePreserved() {
         let pieces = TranslationPlan.pieces(html: "\u{00A0} hello \u{00A0}")
-        guard case .text(let lead, let core, let trail) = pieces.first else {
+        guard let first = pieces.first,
+              case .text(let lead, let core, let trail) = first else {
             return XCTFail("Expected a translatable text piece")
         }
         XCTAssertEqual(lead, "\u{00A0} ")
