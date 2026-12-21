@@ -200,7 +200,7 @@ struct MediaViewer: View {
             case .image:
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
             case .gif:
-                WebMediaView(url: url, isVideo: false)
+                WebMediaView(url: url, isVideo: false, isActive: active)
                     .id(privacyMode)
             case .video:
                 VideoPage(url: url, isActive: active, muted: muted)
@@ -501,6 +501,14 @@ struct ZoomableImage: UIViewRepresentable {
 struct WebMediaView: UIViewRepresentable {
     let url: URL
     let isVideo: Bool
+    let isActive: Bool
+
+    final class Coordinator {
+        var url: URL?
+        var isActive = false
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     static func makeConfiguration(privacyMode: Bool) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
@@ -515,12 +523,40 @@ struct WebMediaView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let cfg = Self.makeConfiguration(privacyMode: PrivacyMode.isEnabled)
-        let web = WKWebView(frame: .zero, configuration: cfg)
+        let web = WKWebView(
+            frame: .zero,
+            configuration: Self.makeConfiguration(privacyMode: PrivacyMode.isEnabled)
+        )
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.backgroundColor = .black
+        context.coordinator.url = url
+        context.coordinator.isActive = isActive
+        if isActive { load(in: web) }
+        return web
+    }
 
+    func updateUIView(_ web: WKWebView, context: Context) {
+        let urlChanged = context.coordinator.url != url
+        let becameActive = isActive && !context.coordinator.isActive
+        let becameInactive = !isActive && context.coordinator.isActive
+        context.coordinator.url = url
+        context.coordinator.isActive = isActive
+
+        if isActive && (urlChanged || becameActive) {
+            load(in: web)
+        } else if becameInactive {
+            web.stopLoading()
+            web.loadHTMLString("", baseURL: nil)
+        }
+    }
+
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        web.stopLoading()
+        web.loadHTMLString("", baseURL: nil)
+    }
+
+    private func load(in web: WKWebView) {
         let style = "width:100%;height:100%;object-fit:contain"
         let src = url.absoluteString
         let tag = isVideo
@@ -530,9 +566,9 @@ struct WebMediaView: UIViewRepresentable {
         <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
         </head><body style="margin:0;background:#000;height:100vh">\(tag)</body></html>
         """
-        web.loadHTMLString(html, baseURL: API.shared.referer(for: url).flatMap { URL(string: $0) } ?? API.shared.baseURL)
-        return web
+        web.loadHTMLString(
+            html,
+            baseURL: API.shared.referer(for: url).flatMap { URL(string: $0) } ?? API.shared.baseURL
+        )
     }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
