@@ -226,11 +226,12 @@ final class AppStore: ObservableObject {
                 return true
             }
         }
+        let searchableText = t.subject + "\n" + t.plain
         return filterRules.contains { rule in
             rule.isEnabled
                 && rule.field == .threadText
                 && rule.applies(to: board)
-                && rule.matches(t.subject + "\n" + t.plain)
+                && rule.matches(searchableText)
         }
     }
 
@@ -248,31 +249,31 @@ final class AppStore: ObservableObject {
 
     func isHidden(_ post: Post, board: String) -> Bool {
         guard !isFilterException(post, board: board) else { return false }
+        let searchableText = post.subject + "\n" + post.plain
+        let mediaNames = post.files.map { $0.name + "\n" + $0.path }
+        let mediaTypes = post.files.map { file -> String in
+            switch file.kind {
+            case .image: return "изображение"
+            case .gif: return "gif"
+            case .video: return "видео"
+            case .audio: return "аудио"
+            case .vlc: return ["ogg", "opus", "flac"].contains(file.ext) ? "аудио" : "видео"
+            case .other: return "прочее"
+            }
+        }
         return filterRules.contains { rule in
             guard rule.isEnabled, rule.applies(to: board) else { return false }
             switch rule.field {
             case .postText:
-                return rule.matches(post.subject + "\n" + post.plain)
+                return rule.matches(searchableText)
             case .author:
                 return rule.matches(post.name)
             case .threadText:
                 return false
             case .mediaName:
-                return post.files.contains { rule.matches($0.name + "\n" + $0.path) }
+                return mediaNames.contains { rule.matches($0) }
             case .mediaType:
-                return post.files.contains { file in
-                    let type: String
-                    switch file.kind {
-                    case .image: type = "изображение"
-                    case .gif: type = "gif"
-                    case .video: type = "видео"
-                    case .audio: type = "аудио"
-                    case .vlc:
-                        type = ["ogg", "opus", "flac"].contains(file.ext) ? "аудио" : "видео"
-                    case .other: type = "прочее"
-                    }
-                    return rule.matches(type)
-                }
+                return mediaTypes.contains { rule.matches($0) }
             }
         }
     }
@@ -366,6 +367,23 @@ final class OpenThreadStore: ObservableObject {
         save()
     }
 
+    /// Posts arrive in ascending post-number order; binary search avoids a full scan
+    /// every time the reader advances through a long thread.
+    private func unreadCount(in posts: [Post], after lastRead: Int) -> Int {
+        guard lastRead > 0 else { return 0 }
+        var lower = 0
+        var upper = posts.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if posts[middle].num <= lastRead {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        return posts.count - lower
+    }
+
     /// Обновляет снимок активности, не сбрасывая время последнего открытия вкладки.
     func updateActivity(_ ref: ThreadRef, posts: [Post]) {
         guard !UserDefaults.standard.bool(forKey: "disableHistory"),
@@ -383,9 +401,7 @@ final class OpenThreadStore: ObservableObject {
             entry.lastPostNum = latest.num
         }
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
-        entry.newReplyCount = lastRead > 0
-            ? posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
-            : 0
+        entry.newReplyCount = unreadCount(in: posts, after: lastRead)
         guard entry != threads[index] else { return }
         threads[index] = entry
         save()
@@ -395,9 +411,7 @@ final class OpenThreadStore: ObservableObject {
         guard let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }) else { return }
         var entry = threads[index]
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
-        entry.newReplyCount = lastRead > 0
-            ? posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
-            : 0
+        entry.newReplyCount = unreadCount(in: posts, after: lastRead)
         guard entry != threads[index] else { return }
         threads[index] = entry
         save()

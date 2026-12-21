@@ -15,6 +15,7 @@ struct LoadGeneration {
 @MainActor
 final class ThreadVM: ObservableObject {
     @Published var posts: [Post] = []
+    @Published private(set) var postsRevision = 0
     @Published var loading = false
     @Published var error: String?
     @Published var status: String?
@@ -44,6 +45,7 @@ final class ThreadVM: ObservableObject {
             statusTask?.cancel()
             statusTask = nil
             posts = []
+            postsRevision += 1
             lookup = PostLookup()
             error = nil
             status = nil
@@ -94,6 +96,7 @@ final class ThreadVM: ObservableObject {
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
         if loaded != posts {
             posts = loaded
+            postsRevision += 1
             lookup = PostLookup(posts: loaded)
         }
         if lastRead > 0 {
@@ -511,7 +514,7 @@ struct ThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тексту, автору и файлам")
         .onAppear { rebuildVisiblePosts() }
-        .onChange(of: vm.posts) { _ in rebuildVisiblePosts() }
+        .onChange(of: vm.postsRevision) { _ in rebuildVisiblePosts() }
         .onChange(of: store.filterRules) { _ in rebuildVisiblePosts() }
         .onChange(of: store.filterExceptions) { _ in rebuildVisiblePosts() }
         .onChange(of: showFilteredPosts) { _ in rebuildVisiblePosts() }
