@@ -251,6 +251,20 @@ struct CombinedCatalogView: View {
                         Text("По файлам").tag(2)
                         Text("По просмотрам").tag(3)
                     }
+                    if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            store.saveSearch(search)
+                        } label: {
+                            Label("Сохранить поиск", systemImage: "bookmark")
+                        }
+                    }
+                    if !store.savedSearches.isEmpty {
+                        Menu("Сохранённые поиски") {
+                            ForEach(store.savedSearches) { item in
+                                Button(item.title) { search = item.query }
+                            }
+                        }
+                    }
                     Button {
                         showingBoardPicker = true
                     } label: {
