@@ -226,13 +226,17 @@ final class AppStore: ObservableObject {
                 return true
             }
         }
-        let searchableText = t.subject + "\n" + t.plain
-        return filterRules.contains { rule in
-            rule.isEnabled
-                && rule.field == .threadText
-                && rule.applies(to: board)
-                && rule.matches(searchableText)
+        var searchableText: String?
+        for rule in filterRules {
+            guard rule.isEnabled,
+                  rule.field == .threadText,
+                  rule.applies(to: board) else { continue }
+            if searchableText == nil {
+                searchableText = t.subject + "\n" + t.plain
+            }
+            if rule.matches(searchableText!) { return true }
         }
+        return false
     }
 
     private func filterExceptionKey(_ post: Post, board: String) -> String {
@@ -249,33 +253,44 @@ final class AppStore: ObservableObject {
 
     func isHidden(_ post: Post, board: String) -> Bool {
         guard !isFilterException(post, board: board) else { return false }
-        let searchableText = post.subject + "\n" + post.plain
-        let mediaNames = post.files.map { $0.name + "\n" + $0.path }
-        let mediaTypes = post.files.map { file -> String in
-            switch file.kind {
-            case .image: return "изображение"
-            case .gif: return "gif"
-            case .video: return "видео"
-            case .audio: return "аудио"
-            case .vlc: return ["ogg", "opus", "flac"].contains(file.ext) ? "аудио" : "видео"
-            case .other: return "прочее"
-            }
-        }
-        return filterRules.contains { rule in
-            guard rule.isEnabled, rule.applies(to: board) else { return false }
+        var searchableText: String?
+        var mediaNames: [String]?
+        var mediaTypes: [String]?
+
+        for rule in filterRules {
+            guard rule.isEnabled, rule.applies(to: board) else { continue }
             switch rule.field {
             case .postText:
-                return rule.matches(searchableText)
+                if searchableText == nil {
+                    searchableText = post.subject + "\n" + post.plain
+                }
+                if rule.matches(searchableText!) { return true }
             case .author:
-                return rule.matches(post.name)
+                if rule.matches(post.name) { return true }
             case .threadText:
-                return false
+                continue
             case .mediaName:
-                return mediaNames.contains { rule.matches($0) }
+                if mediaNames == nil {
+                    mediaNames = post.files.map { $0.name + "\n" + $0.path }
+                }
+                if mediaNames!.contains(where: { rule.matches($0) }) { return true }
             case .mediaType:
-                return mediaTypes.contains { rule.matches($0) }
+                if mediaTypes == nil {
+                    mediaTypes = post.files.map { file -> String in
+                        switch file.kind {
+                        case .image: return "изображение"
+                        case .gif: return "gif"
+                        case .video: return "видео"
+                        case .audio: return "аудио"
+                        case .vlc: return ["ogg", "opus", "flac"].contains(file.ext) ? "аудио" : "видео"
+                        case .other: return "прочее"
+                        }
+                    }
+                }
+                if mediaTypes!.contains(where: { rule.matches($0) }) { return true }
             }
         }
+        return false
     }
 }
 
