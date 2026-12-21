@@ -107,7 +107,25 @@ struct BoardsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        let visibleBoards = visible
+        let boardByID = Dictionary(uniqueKeysWithValues: visibleBoards.map { ($0.id, $0) })
+        let favoriteBoards = store.favBoards.compactMap { boardByID[$0] }
+        let prefix = source == 1 ? "4:" : "2:"
+        let pinnedBoards = store.pinnedBoards
+            .filter { $0.hasPrefix(prefix) }
+            .compactMap { boardByID[String($0.dropFirst(2))] }
+        let recentBoards = store.recentBoards
+            .filter { $0.hasPrefix(prefix) }
+            .compactMap { boardByID[String($0.dropFirst(2))] }
+        var groupedBoards: [String: [Board]] = [:]
+        var categoryOrder: [String] = []
+        for board in visibleBoards {
+            if groupedBoards[board.category] == nil { categoryOrder.append(board.category) }
+            groupedBoards[board.category, default: []].append(board)
+        }
+        let boardGroups = categoryOrder.map { ($0, groupedBoards[$0] ?? []) }
+
+        return NavigationStack {
             List {
                 Section {
                     HStack(alignment: .center, spacing: 14) {
@@ -117,7 +135,7 @@ struct BoardsView: View {
                             Text(source == 1 ? "Выбери раздел и открой каталог тредов" : "Обсуждения, изображения и новые треды")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            Text("\(visible.count) досок доступно")
+                            Text("\(visibleBoards.count) досок доступно")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.tint)
                         }
@@ -184,9 +202,9 @@ struct BoardsView: View {
                          : "Не удалось загрузить список досок 4chan. Потяните вниз, чтобы повторить.")
                         .foregroundStyle(.secondary)
                 }
-                if search.isEmpty && !recent.isEmpty {
+                if search.isEmpty && !recentBoards.isEmpty {
                     Section {
-                        ForEach(recent) { boardRow($0) }
+                        ForEach(recentBoards) { boardRow($0) }
                     } header: {
                         HStack {
                             Text("Недавние")
@@ -196,18 +214,18 @@ struct BoardsView: View {
                         }
                     }
                 }
-                if search.isEmpty && !pinned.isEmpty {
+                if search.isEmpty && !pinnedBoards.isEmpty {
                     Section("Закреплённые") {
-                        ForEach(pinned) { boardRow($0) }
+                        ForEach(pinnedBoards) { boardRow($0) }
                             .onMove(perform: movePinned)
                     }
                 }
-                if search.isEmpty && !favorites.isEmpty && !hideFavBoards {
+                if search.isEmpty && !favoriteBoards.isEmpty && !hideFavBoards {
                     Section("Избранное") {
-                        ForEach(favorites) { boardRow($0) }
+                        ForEach(favoriteBoards) { boardRow($0) }
                     }
                 }
-                ForEach(groups, id: \.0) { group in
+                ForEach(boardGroups, id: \.0) { group in
                     Section(group.0) {
                         ForEach(group.1) { boardRow($0) }
                     }
