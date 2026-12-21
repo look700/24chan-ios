@@ -320,7 +320,14 @@ struct ThreadView: View {
                                 )
                             }
 
-                            Picker("Плотность постов", selection: $readingDensity) {\n                                Text("Компактно").tag(0)\n                                Text("Обычно").tag(1)\n                                Text("Подробно").tag(2)\n                            }\n                            Toggle("Скрывать медиа при чтении", isOn: $readingHideMedia)\n\n                            if FourChan.isFour(ref.board) {
+                            Picker("Плотность постов", selection: $readingDensity) {
+                                Text("Компактно").tag(0)
+                                Text("Обычно").tag(1)
+                                Text("Подробно").tag(2)
+                            }
+                            Toggle("Скрывать медиа при чтении", isOn: $readingHideMedia)
+
+                            if FourChan.isFour(ref.board) {
                                 Button {
                                     toggleTranslation()
                                 } label: {
@@ -554,7 +561,15 @@ struct ThreadView: View {
         }
     }
 
-    private func moveSearch(_ delta: Int, proxy: ScrollViewProxy) {\n        let count = visiblePosts.count\n        guard count > 0 else { return }\n        searchIndex = (searchIndex + delta + count) % count\n        let target = visiblePosts[searchIndex].num\n        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .top) }\n    }\n\n    /// Бегунок у правого края для быстрой прокрутки больших тредов.
+    private func moveSearch(_ delta: Int, proxy: ScrollViewProxy) {
+        let count = visiblePosts.count
+        guard count > 0 else { return }
+        searchIndex = (searchIndex + delta + count) % count
+        let target = visiblePosts[searchIndex].num
+        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .top) }
+    }
+
+    /// Бегунок у правого края для быстрой прокрутки больших тредов.
     @ViewBuilder
     private func scrubber(_ proxy: ScrollViewProxy) -> some View {
         let posts = visiblePosts
@@ -705,7 +720,10 @@ struct PostView: View {
                     }
                 }
                 Spacer()
-                if density != 0 {\n                    Text(post.dateText)\n                        .font(.caption)\n                }
+                if density != 0 {
+                    Text(post.dateText)
+                        .font(.caption)
+                }
                 if let reply = onReply {
                     Button(action: reply) {
                         Image(systemName: "arrowshape.turn.up.left")
