@@ -68,4 +68,27 @@ final class PrivacyModeTests: XCTestCase {
         defaults.set(false, forKey: "paranoia")
         XCTAssertTrue(MyPosts.contains(board: board, num: postNumber))
     }
+
+    func testReadProgressFlushDoesNotWriteInPrivacyMode() {
+        let defaults = UserDefaults.standard
+        let previousPrivacy = defaults.object(forKey: "paranoia")
+        let previousProgress = defaults.data(forKey: "readProgress")
+        let board = "privacy-flush-test-\\(UUID().uuidString)"
+
+        defer {
+            if let previousPrivacy { defaults.set(previousPrivacy, forKey: "paranoia") }
+            else { defaults.removeObject(forKey: "paranoia") }
+            if let previousProgress { defaults.set(previousProgress, forKey: "readProgress") }
+            else { defaults.removeObject(forKey: "readProgress") }
+            ReadStore.shared.reload()
+        }
+
+        defaults.set(false, forKey: "paranoia")
+        ReadStore.shared.visit(board: board, num: 123)
+
+        defaults.set(true, forKey: "paranoia")
+        ReadStore.shared.flush()
+
+        XCTAssertEqual(defaults.data(forKey: "readProgress"), previousProgress)
+    }
 }

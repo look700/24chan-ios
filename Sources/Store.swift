@@ -188,10 +188,18 @@ final class ReadStore {
 
     func clear() {
         data = [:]
-        persist()
+        saveTask?.cancel()
+        saveTask = nil
+        persist(force: true)
     }
 
-    func flush() { persist() }
+    func flush() {
+        // Отменяем отложенную запись, чтобы экспорт/сброс не оставлял
+        // фоновой задаче возможности записать данные после включения приватного режима.
+        saveTask?.cancel()
+        saveTask = nil
+        persist()
+    }
 
     private func schedule() {
         saveTask?.cancel()
@@ -201,7 +209,8 @@ final class ReadStore {
         }
     }
 
-    private func persist() {
+    private func persist(force: Bool = false) {
+        guard force || !UserDefaults.standard.bool(forKey: "paranoia") else { return }
         if let d = try? JSONEncoder().encode(data) {
             UserDefaults.standard.set(d, forKey: storageKey)
         }
