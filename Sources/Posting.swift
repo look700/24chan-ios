@@ -500,6 +500,7 @@ final class ComposeVM: ObservableObject {
     @Published var clicks = 0
     @Published var postedNum: Int?
     @Published var files: [Attachment] = []
+    @Published private(set) var isImportingFiles = false
 
     @Published var cooldown = 0
     @Published var canRetry = false
@@ -516,6 +517,11 @@ final class ComposeVM: ObservableObject {
     // MARK: Файлы
 
     private func appendAttachment(data: Data, ext: String) {
+        // Не декодируем и не сжимаем файл, который уже прикреплён.
+        guard !files.contains(where: { $0.data == data }) else {
+            message = "Этот файл уже добавлен"
+            return
+        }
         if let reason = AttachmentLimits.rejectionReason(
             fileCount: files.count,
             totalBytes: totalBytes,
@@ -544,7 +550,11 @@ final class ComposeVM: ObservableObject {
     }
 
     func addPicked(_ items: [PhotosPickerItem]) async {
+        guard !isImportingFiles else { return }
+        isImportingFiles = true
+        defer { isImportingFiles = false }
         for item in items {
+            guard !Task.isCancelled else { return }
             if files.count >= Self.maxFiles {
                 message = "Максимум файлов: \\(Self.maxFiles)"
                 break
@@ -556,14 +566,22 @@ final class ComposeVM: ObservableObject {
                 }
                 let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
                 appendAttachment(data: data, ext: ext)
+            } catch is CancellationError {
+                return
             } catch {
                 message = "Не удалось загрузить вложение: \\(error.localizedDescription)"
             }
         }
     }
 
-    func addFiles(urls: [URL]) {
+    /// Читаем файлы вне главного потока, чтобы большие видео и документы
+    /// не блокировали редактор во время импорта.
+    func addFiles(urls: [URL]) async {
+        guard !isImportingFiles else { return }
+        isImportingFiles = true
+        defer { isImportingFiles = false }
         for url in urls {
+            guard !Task.isCancelled else { return }
             if files.count >= Self.maxFiles {
                 message = "Максимум файлов: \\(Self.maxFiles)"
                 break
@@ -583,8 +601,13 @@ final class ComposeVM: ObservableObject {
             }
 
             do {
-                let data = try Data(contentsOf: url)
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try Data(contentsOf: url, options: .mappedIfSafe)
+                }.value
+                guard !Task.isCancelled else { return }
                 appendAttachment(data: data, ext: url.pathExtension)
+            } catch is CancellationError {
+                return
             } catch {
                 message = "Не удалось прочитать файл: \\(error.localizedDescription)"
             }
@@ -965,7 +988,7 @@ struct ComposeView: View {
                             )
                         }
                         .bold()
-                        .disabled(!canSend || vm.busy)
+                        .disabled(!canSend || vm.busy || vm.isImportingFiles)
                     } else if vm.stage == .captcha {
                         Button("Назад") { vm.backToEditing() }
                     }
@@ -1000,7 +1023,9 @@ struct ComposeView: View {
                 allowedContentTypes: [.image, .movie, .audio, .data],
                 allowsMultipleSelection: true
             ) { result in
-                if case .success(let urls) = result { vm.addFiles(urls: urls) }
+                if case .success(let urls) = result {
+                    Task { await vm.addFiles(urls: urls) }
+                }
             }
         }
     }
@@ -1059,6 +1084,14 @@ struct ComposeView: View {
                         }
                     }
                 }
+                if vm.isImportingFiles {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Добавляю вложения…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if vm.files.count < ComposeVM.maxFiles {
                     PhotosPicker(
                         selection: $pickerItems,
@@ -1067,11 +1100,13 @@ struct ComposeView: View {
                     ) {
                         Label("Фото и видео из галереи", systemImage: "photo.on.rectangle")
                     }
+                    .disabled(vm.isImportingFiles)
                     Button {
                         importing = true
                     } label: {
                         Label("Файл из «Файлов»", systemImage: "folder")
                     }
+                    .disabled(vm.isImportingFiles)
                 }
             } header: {
                 Text("Файлы (до \(ComposeVM.maxFiles))")
