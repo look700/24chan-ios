@@ -43,6 +43,15 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.media = media
     }
 
+    /// Создаём VLCMedia только для активной страницы галереи.
+    func activate(_ url: URL) {
+        if player.media == nil {
+            load(url)
+            resumeSeconds = PlaybackMemory.position(for: url)
+        }
+        play()
+    }
+
     func play() {
         if !player.isPlaying { player.play() }
     }
@@ -57,6 +66,16 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     func stop() {
         player.stop()
+    }
+
+    /// Освобождает декодер и сетевые буферы после закрытия страницы.
+    /// Drawable оставляем привязанным: SwiftUI может повторно использовать UIView.
+    func releaseMedia() {
+        player.stop()
+        player.media = nil
+        position = 0
+        isPlaying = false
+        timeText = "0:00 / 0:00"
     }
 
     // MARK: VLCMediaPlayerDelegate
@@ -135,23 +154,21 @@ struct VLCPage: View {
             controls
         }
         .onAppear {
-            vc.load(url)
             vc.muted = muted
-            vc.resumeSeconds = PlaybackMemory.position(for: url)
-            if isActive { vc.play() }
+            if isActive { vc.activate(url) }
         }
         .onChange(of: isActive) { active in
             if active {
-                vc.play()
+                vc.activate(url)
             } else {
                 vc.remember(url)
-                vc.pause()
+                vc.releaseMedia()
             }
         }
         .onChange(of: muted) { value in vc.muted = value }
         .onDisappear {
             vc.remember(url)
-            vc.stop()
+            vc.releaseMedia()
         }
     }
 
