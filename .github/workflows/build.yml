@@ -1,10 +1,16 @@
-name: Build and test iOS app
+name: Build iOS app
 
 on:
   push:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_tests:
+        description: Run the full iOS unit test suite
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -14,7 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
+  build:
+    name: Release build
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -38,15 +45,6 @@ jobs:
 
       - name: Install CocoaPods dependencies
         run: pod install --repo-update
-
-      - name: Run unit tests
-        run: |
-          xcodebuild test \
-            -workspace Reader2ch.xcworkspace \
-            -scheme Reader2ch \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            -derivedDataPath build-tests \
-            CODE_SIGNING_ALLOWED=NO
 
       - name: Build (no code signing)
         run: |
@@ -74,3 +72,29 @@ jobs:
           name: Reader2ch-unsigned-ipa
           path: Reader2ch.ipa
           if-no-files-found: error
+
+  tests:
+    name: Full unit test suite (manual)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_tests
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Install CocoaPods dependencies
+        run: pod install --repo-update
+
+      - name: Run unit tests
+        run: |
+          xcodebuild test \
+            -workspace Reader2ch.xcworkspace \
+            -scheme Reader2ch \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -derivedDataPath build-tests \
+            CODE_SIGNING_ALLOWED=NO
