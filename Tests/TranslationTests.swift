@@ -61,12 +61,12 @@ final class TranslationTests: XCTestCase {
         let requests = TranslationPlan.requests(num: 3, pieces: pieces)
 
         XCTAssertEqual(requests["3#1"], "Hello")
-        XCTAssertEqual(requests["3#3"], "world")
+        XCTAssertEqual(requests["3#5"], "world")
 
         let result = TranslationPlan.assemble(
             pieces,
             num: 3,
-            results: ["3#1": "Привет", "3#3": "мир"]
+            results: ["3#1": "Привет", "3#5": "мир"]
         )
         XCTAssertEqual(result, "<b>Привет</b> <i>мир</i>")
     }
