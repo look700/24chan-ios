@@ -37,8 +37,18 @@ private final class CombinedCatalogVM: ObservableObject {
         async let fourTask = API.shared.fourBoards()
         let (two, four) = await (twoTask, fourTask)
 
-        let twoBoards = two ?? API.shared.cachedBoards(isFourChan: false) ?? Board.fallback
-        let fourBoards = four ?? API.shared.cachedBoards(isFourChan: true) ?? []
+        let twoBoards: [Board]
+        if let two {
+            twoBoards = two
+        } else {
+            twoBoards = await API.shared.cachedBoardsAsync(isFourChan: false) ?? Board.fallback
+        }
+        let fourBoards: [Board]
+        if let four {
+            fourBoards = four
+        } else {
+            fourBoards = await API.shared.cachedBoardsAsync(isFourChan: true) ?? []
+        }
         var seen = Set<String>()
         boards = (twoBoards + fourBoards).filter { seen.insert($0.id).inserted }
         boardLoadOffline = two == nil || four == nil

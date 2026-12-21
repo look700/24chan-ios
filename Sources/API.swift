@@ -174,6 +174,18 @@ final class API {
         return boards
     }
 
+    /// Офлайн-список досок может содержать много записей: не читаем файл
+    /// и не декодируем JSON на главном потоке при сетевой ошибке.
+    func cachedBoardsAsync(isFourChan: Bool) async -> [Board]? {
+        let source = isFourChan ? "4chan" : "2ch"
+        return await Task.detached(priority: .utility) {
+            guard let data = DiskCache.read("boards", key: source),
+                  let boards = try? JSONDecoder().decode([Board].self, from: data),
+                  !boards.isEmpty else { return nil }
+            return boards
+        }.value
+    }
+
     /// Повторяет только безопасные GET-запросы при временных сетевых и серверных сбоях.
     static func shouldRetry(_ error: Error) -> Bool {
         if let apiError = error as? APIError {
