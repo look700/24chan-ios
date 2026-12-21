@@ -25,6 +25,31 @@ extension Error {
 final class API {
     static let shared = API()
 
+    // Более поздний запрос к тому же ресурсу имеет право обновлять дисковый кэш;
+    // завершившийся позже старый запрос не должен перезаписать его устаревшим ответом.
+    private let cacheRequestLock = NSLock()
+    private var cacheRequestIDs: [String: UUID] = [:]
+
+    private func beginCacheRequest(_ key: String) -> UUID {
+        cacheRequestLock.lock()
+        defer { cacheRequestLock.unlock() }
+        let id = UUID()
+        cacheRequestIDs[key] = id
+        return id
+    }
+
+    private func isLatestCacheRequest(_ id: UUID, for key: String) -> Bool {
+        cacheRequestLock.lock()
+        defer { cacheRequestLock.unlock() }
+        return cacheRequestIDs[key] == id
+    }
+
+    private func finishCacheRequest(_ id: UUID, for key: String) {
+        cacheRequestLock.lock()
+        defer { cacheRequestLock.unlock() }
+        if cacheRequestIDs[key] == id { cacheRequestIDs.removeValue(forKey: key) }
+    }
+
     private let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
     /// Нормализует пользовательский домен. Разрешён только hostname без порта,
@@ -181,18 +206,26 @@ final class API {
 
     func catalog(board: String, byNum: Bool) async throws -> [CatalogThread] {
         let file = byNum ? "catalog_num.json" : "catalog.json"
+        let cacheKey = "\(board)/\(file)"
+        let requestID = beginCacheRequest("catalog:\(cacheKey)")
+        defer { finishCacheRequest(requestID, for: "catalog:\(cacheKey)") }
+
         if FourChan.isFour(board) {
             guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/catalog.json") else { throw APIError.badURL }
             let raw = try await data(u)
             let converted = try FourChan.catalogJSON(raw, board: board, byNum: byNum)
             let list = try decode(CatalogResponse.self, from: converted, what: "каталог \(board)").threads
-            DiskCache.write("catalog", key: "\(board)/\(file)", data: converted)
+            if isLatestCacheRequest(requestID, for: "catalog:\(cacheKey)") {
+                DiskCache.write("catalog", key: cacheKey, data: converted)
+            }
             return list
         }
         guard let url = url("/\(board)/\(file)") else { throw APIError.badURL }
         let d = try await data(url)
         let threads = try decode(CatalogResponse.self, from: d, what: "каталог \(board)").threads
-        DiskCache.write("catalog", key: "\(board)/\(file)", data: d)
+        if isLatestCacheRequest(requestID, for: "catalog:\(cacheKey)") {
+            DiskCache.write("catalog", key: cacheKey, data: d)
+        }
         return threads
     }
 
@@ -211,20 +244,28 @@ final class API {
     }
 
     func thread(board: String, num: Int) async throws -> [Post] {
+        let cacheKey = "\(board)/\(num)"
+        let requestID = beginCacheRequest("thread:\(cacheKey)")
+        defer { finishCacheRequest(requestID, for: "thread:\(cacheKey)") }
+
         if FourChan.isFour(board) {
             guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/thread/\(num).json") else { throw APIError.badURL }
             let raw = try await data(u)
             let converted = try FourChan.threadJSON(raw, board: board)
             let posts = try decode(ThreadResponse.self, from: converted, what: "тред \(board)/\(num)").threads.first?.posts ?? []
             if posts.isEmpty { throw APIError.empty }
-            DiskCache.write("threads", key: "\(board)/\(num)", data: converted)
+            if isLatestCacheRequest(requestID, for: "thread:\(cacheKey)") {
+                DiskCache.write("threads", key: cacheKey, data: converted)
+            }
             return posts
         }
         guard let url = url("/\(board)/res/\(num).json") else { throw APIError.badURL }
         let d = try await data(url)
         let posts = try decode(ThreadResponse.self, from: d, what: "тред \(board)/\(num)").threads.first?.posts ?? []
         if posts.isEmpty { throw APIError.empty }
-        DiskCache.write("threads", key: "\(board)/\(num)", data: d)
+        if isLatestCacheRequest(requestID, for: "thread:\(cacheKey)") {
+            DiskCache.write("threads", key: cacheKey, data: d)
+        }
         return posts
     }
 
