@@ -53,6 +53,9 @@ final class AppStore: ObservableObject {
     @Published var filterRules: [ContentFilterRule] = [] {
         didSet { AppStore.save(filterRules, "contentFilterRules") }
     }
+    @Published var filterExceptions: Set<String> = [] {
+        didSet { AppStore.save(filterExceptions, "filterExceptions") }
+    }
 
     private init() { reload() }
 
@@ -66,6 +69,7 @@ final class AppStore: ObservableObject {
         hiddenWords = AppStore.load("hiddenWords", [String]())
         hiddenThreads = AppStore.load("hiddenThreads", Set<String>())
         filterRules = AppStore.load("contentFilterRules", [ContentFilterRule]())
+        filterExceptions = AppStore.load("filterExceptions", Set<String>())
     }
 
     private static func save<T: Encodable>(_ value: T, _ key: String) {
@@ -168,8 +172,21 @@ final class AppStore: ObservableObject {
         }
     }
 
+    private func filterExceptionKey(_ post: Post, board: String) -> String {
+        "\(board)/\(post.num)"
+    }
+
+    func addFilterException(_ post: Post, board: String) {
+        filterExceptions.insert(filterExceptionKey(post, board: board))
+    }
+
+    func isFilterException(_ post: Post, board: String) -> Bool {
+        filterExceptions.contains(filterExceptionKey(post, board: board))
+    }
+
     func isHidden(_ post: Post, board: String) -> Bool {
-        filterRules.contains { rule in
+        guard !isFilterException(post, board: board) else { return false }
+        return filterRules.contains { rule in
             guard rule.isEnabled, rule.applies(to: board) else { return false }
             switch rule.field {
             case .postText:
