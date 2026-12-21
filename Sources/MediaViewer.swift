@@ -34,6 +34,10 @@ enum ImageLoader {
 
         let key = url.absoluteString
         let disk = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            if let archived = DiskCache.read("archiveMedia", key: key),
+               let image = UIImage(data: archived) {
+                return image
+            }
             guard let data = DiskCache.read("img", key: key) else { return nil }
             return UIImage(data: data)
         }.value
@@ -218,7 +222,8 @@ struct MediaViewer: View {
 
     @ViewBuilder
     private func page(for f: MediaFile, active: Bool) -> some View {
-        if let url = API.shared.url(f.path) {
+        if let remoteURL = API.shared.url(f.path) {
+            let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
             switch f.kind {
             case .image:
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
@@ -248,7 +253,8 @@ struct MediaViewer: View {
     }
 
     private func share() async {
-        guard let f = current, let url = API.shared.url(f.path) else { return }
+        guard let f = current, let remoteURL = API.shared.url(f.path) else { return }
+        let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
         busy = true
         defer { busy = false }
         do {
@@ -262,7 +268,8 @@ struct MediaViewer: View {
 
 extension MediaViewer {
     fileprivate func saveToPhotos() async {
-        guard let f = current, let url = API.shared.url(f.path) else { return }
+        guard let f = current, let remoteURL = API.shared.url(f.path) else { return }
+        let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
         busy = true
         defer { busy = false }
         do {
@@ -277,8 +284,9 @@ extension MediaViewer {
 
     fileprivate func openInVLC() {
         guard let f = current,
-              let url = API.shared.url(f.path),
-              let vlc = URL(string: "vlc://" + url.absoluteString) else { return }
+              let remoteURL = API.shared.url(f.path) else { return }
+        let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+        guard let vlc = URL(string: "vlc://" + url.absoluteString) else { return }
         UIApplication.shared.open(vlc) { ok in
             if !ok { errorText = "Не удалось открыть VLC. Установите VLC for Mobile из App Store." }
         }
