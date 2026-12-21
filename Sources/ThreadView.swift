@@ -1213,7 +1213,7 @@ struct GalleryView: View {
                     .padding(4)
                 }
             }
-            .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Файлы: \(visibleFiles.count) / \(files.count)")
+            .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Файлы: \(displayedFiles.count) / \(files.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
