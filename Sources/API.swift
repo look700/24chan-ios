@@ -351,9 +351,13 @@ final class API {
 
     /// Явно сохраняет тред в постоянный офлайн-архив, не зависящий от обычной очистки кэша.
     func archiveThread(board: String, num: Int) async throws -> Int {
-        _ = try await thread(board: board, num: num)
         let key = cacheStorageKey(board: board, resource: String(num))
-        guard let data = DiskCache.read("threads", key: key) else { throw APIError.empty }
+        if DiskCache.read("threads", key: key) == nil,
+           DiskCache.read("archiveThreads", key: key) == nil {
+            _ = try await thread(board: board, num: num)
+        }
+        guard let data = DiskCache.read("threads", key: key)
+            ?? DiskCache.read("archiveThreads", key: key) else { throw APIError.empty }
         DiskCache.write("archiveThreads", key: key, data: data)
         return data.count
     }
