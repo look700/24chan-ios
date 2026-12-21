@@ -286,9 +286,9 @@ enum ThreadActivityStatus: Equatable {
         guard let lastActivity else { self = .unknown; return }
         let age = max(0, Date().timeIntervalSince(lastActivity))
         switch age {
-        case ..<60 * 60: self = .active
-        case ..<6 * 60 * 60: self = .recent
-        case ..<24 * 60 * 60: self = .quiet
+        case 0..<3_600: self = .active
+        case 3_600..<21_600: self = .recent
+        case 21_600..<86_400: self = .quiet
         default: self = .stale
         }
     }
