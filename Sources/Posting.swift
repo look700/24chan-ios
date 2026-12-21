@@ -144,19 +144,49 @@ enum PostingAPI {
         return r
     }
 
-    private static func fetchJSON(_ req: URLRequest) async throws -> [String: Any] {
-        let (d, resp) = try await URLSession.shared.data(for: req)
-        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-            let body = String(data: d.prefix(300), encoding: .utf8) ?? ""
-            throw PostingError(text: "Ошибка сервера \(h.statusCode). \(body)")
+    static func networkErrorMessage(for code: URLError.Code) -> String {
+        switch code {
+        case .notConnectedToInternet:
+            return "Нет подключения к интернету. Проверьте сеть и повторите попытку."
+        case .timedOut:
+            return "Истекло время ожидания ответа сервера. Попробуйте ещё раз."
+        case .cannotFindHost, .dnsLookupFailed:
+            return "Не удалось найти сервер 2ch.su."
+        case .cannotConnectToHost, .networkConnectionLost, .cannotLoadFromNetwork:
+            return "Не удалось подключиться к серверу. Проверьте соединение."
+        default:
+            return "Сетевая ошибка: \(URLError(code: code).localizedDescription)"
         }
-        guard let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
-            let body = String(data: d.prefix(300), encoding: .utf8) ?? ""
-            throw PostingError(text: "Непонятный ответ сервера: \(body)")
-        }
-        return obj
     }
 
+    private static func fetchJSON(_ req: URLRequest) async throws -> [String: Any] {
+        do {
+            let (d, resp) = try await URLSession.shared.data(for: req)
+            if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+                AppLog.add("сеть", "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? ""): HTTP \(h.statusCode)")
+                if let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                    throw PostingError(text: errorText(obj))
+                }
+                throw PostingError(text: "Сервер вернул ошибку HTTP \(h.statusCode).")
+            }
+            guard let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+                AppLog.add("post", "Непонятный JSON-ответ: \(req.url?.path ?? "")")
+                throw PostingError(text: "Сервер прислал ответ в неизвестном формате.")
+            }
+            return obj
+        } catch let error as PostingError {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            AppLog.add("сеть", "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? ""): \(error.localizedDescription)")
+            throw PostingError(text: networkErrorMessage(for: error.code))
+        } catch {
+            AppLog.add("сеть", "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? ""): \(error.localizedDescription)")
+            throw error
+        }
+    }
     /// Короткое текстовое описание ответа (длинные строки-картинки скрываются).
     static func describe(_ obj: [String: Any]) -> String {
         var parts: [String] = []
