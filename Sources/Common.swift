@@ -3,11 +3,23 @@ import SwiftUI
 // MARK: - Загрузка картинок с кэшем
 
 enum ImageCache {
+    static let memoryLimit = 96 * 1024 * 1024
+
     static let shared: NSCache<NSURL, UIImage> = {
         let c = NSCache<NSURL, UIImage>()
         c.countLimit = 400
+        c.totalCostLimit = memoryLimit
         return c
     }()
+
+    /// Оценка декодированного bitmap в памяти, а не сжатого JPEG/PNG на диске.
+    static func memoryCost(width: Int, height: Int) -> Int {
+        guard width > 0, height > 0 else { return 1 }
+        let (pixels, pixelOverflow) = width.multipliedReportingOverflow(by: height)
+        guard !pixelOverflow else { return Int.max }
+        let (bytes, byteOverflow) = pixels.multipliedReportingOverflow(by: 4)
+        return byteOverflow ? Int.max : max(1, bytes)
+    }
 
     static func image(for url: URL) -> UIImage? {
         guard !PrivacyMode.isEnabled else { return nil }
@@ -16,7 +28,9 @@ enum ImageCache {
 
     static func store(_ image: UIImage, for url: URL) {
         guard !PrivacyMode.isEnabled else { return }
-        shared.setObject(image, forKey: url as NSURL)
+        let width = image.cgImage?.width ?? Int(image.size.width * image.scale)
+        let height = image.cgImage?.height ?? Int(image.size.height * image.scale)
+        shared.setObject(image, forKey: url as NSURL, cost: memoryCost(width: width, height: height))
     }
 }
 
