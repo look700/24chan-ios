@@ -209,6 +209,14 @@ struct MediaViewer: View {
                             Label("Сохранить в Фото", systemImage: "photo")
                         }
                     }
+                    if let f = current, f.kind == .image || f.kind == .gif {
+                        Button { openReverseSearch("google") } label: {
+                            Label("Найти похожее в Google", systemImage: "magnifyingglass")
+                        }
+                        Button { openReverseSearch("yandex") } label: {
+                            Label("Найти похожее в Яндексе", systemImage: "magnifyingglass")
+                        }
+                    }
                 } label: {
                     Image(systemName: "arrow.down.circle.fill").font(.title2)
                 }
@@ -267,6 +275,38 @@ struct MediaViewer: View {
 }
 
 extension MediaViewer {
+    /// Передаём публичный URL изображения поисковику; локальные архивные копии
+    /// не подходят для поиска по URL, поэтому используем исходный адрес файла.
+    fileprivate func openReverseSearch(_ provider: String) {
+        guard let file = current,
+              file.kind == .image || file.kind == .gif,
+              let imageURL = API.shared.url(file.path) else { return }
+
+        let endpoint: String
+        var queryItems: [URLQueryItem]
+        switch provider {
+        case "google":
+            endpoint = "https://lens.google.com/upload"
+            queryItems = [URLQueryItem(name: "url", value: imageURL.absoluteString)]
+        case "yandex":
+            endpoint = "https://yandex.com/images/search"
+            queryItems = [
+                URLQueryItem(name: "rpt", value: "imageview"),
+                URLQueryItem(name: "url", value: imageURL.absoluteString)
+            ]
+        default:
+            return
+        }
+
+        guard var components = URLComponents(string: endpoint) else { return }
+        components.queryItems = queryItems
+        guard let searchURL = components.url else {
+            errorText = "Не удалось сформировать ссылку для поиска."
+            return
+        }
+        UIApplication.shared.open(searchURL)
+    }
+
     fileprivate func saveToPhotos() async {
         guard let f = current, let remoteURL = API.shared.url(f.path) else { return }
         let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
