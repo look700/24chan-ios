@@ -84,7 +84,7 @@ struct BoardsView: View {
 
     private func movePinned(from offsets: IndexSet, to destination: Int) {
         let prefix = source == 1 ? "4:" : "2:"
-        let visibleKeys = pinned.map { Self.pinnedBoardKey($0.id, source: source) }
+        let visibleKeys = pinned.map { AppStore.pinnedBoardKey($0.id, source: source) }
         var reordered = visibleKeys
         reordered.move(fromOffsets: offsets, toOffset: destination)
         let visibleSet = Set(visibleKeys)
