@@ -279,7 +279,7 @@ final class AppStore: ObservableObject {
 }
 
 /// Сохранённые вкладки тредов. Список переживает перезапуск приложения.
-enum ThreadActivityStatus {
+enum ThreadActivityStatus: Equatable {
     case active, recent, quiet, stale, unknown
 
     init(lastActivity: Date?) {
