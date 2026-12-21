@@ -199,7 +199,14 @@ final class API {
 
     func boards() async -> [Board]? {
         for path in ["/api/mobile/v2/boards", "/makaba/mobile.fcgi?task=get_boards"] {
-            guard let url = url(path), let d = try? await data(url) else { continue }
+            guard !Task.isCancelled else { return nil }
+            guard let url = url(path) else { continue }
+            guard let d = try? await data(url) else {
+                if Task.isCancelled { return nil }
+                continue
+            }
+            guard !Task.isCancelled else { return nil }
+
             if let arr = try? JSONDecoder().decode([Board].self, from: d) {
                 let list = arr.filter { !$0.id.isEmpty }
                 if !list.isEmpty { return list }
