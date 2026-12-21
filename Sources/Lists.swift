@@ -457,9 +457,8 @@ struct OfflineArchiveView: View {
                         .contextMenu {
                             Button {
                                 Task {
-                                    if (try? await API.shared.archiveThread(board: entry.board, num: entry.num)) != nil {
+                                    if let _ = try? await API.shared.archiveThread(board: entry.board, num: entry.num) {
                                         archive.add(entry.ref)
-                                        refreshID += 1
                                     }
                                 }
                             } label: {

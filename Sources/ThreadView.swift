@@ -230,6 +230,7 @@ struct ThreadView: View {
     let ref: ThreadRef
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
+    @ObservedObject private var openTabs = OpenThreadStore.shared
     @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("slowConnection") private var slow = false
     @AppStorage("hideTopBar") private var hideTopBar = true
@@ -342,7 +343,7 @@ struct ThreadView: View {
                     }
                     ToolbarItem(placement: .navigationBarLeading) {
                         Menu {
-                            let recent = OpenThreadStore.shared.threads
+                            let recent = openTabs.threads
                                 .filter { $0.id != "\(ref.board)/\(ref.num)" }
                                 .prefix(12)
                             if recent.isEmpty {
