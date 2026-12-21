@@ -73,7 +73,7 @@ final class ThreadVM: ObservableObject {
             apply(loaded, ref: ref)
             error = nil
         } catch {
-            guard loadGeneration.isCurrent(request) else { return }
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             if error.isNotFound { gone = true }
             if posts.isEmpty {
                 self.error = error.localizedDescription
