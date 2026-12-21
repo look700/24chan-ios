@@ -36,14 +36,41 @@ enum TranslationPlan {
         )
         if preserveFormatting,
            let formatting = try? NSRegularExpression(
-                pattern: "</?(b|strong|i|em|u|s|strike|del)\\s*>",
+                pattern: "</?(b|strong|i|em|u|s|strike|del)\\s*>|<span\\b[^>]*>|</span\\s*>",
                 options: .caseInsensitive
            ) {
             let ns = s as NSString
+            let classRegex = try? NSRegularExpression(
+                pattern: "class\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')",
+                options: .caseInsensitive
+            )
             for match in formatting.matches(in: s, range: NSRange(location: 0, length: ns.length)).reversed() {
-                let tag = ns.substring(with: match.range).lowercased()
+                let rawTag = ns.substring(with: match.range)
+                let lower = rawTag.lowercased()
+                let markup: String
+                if lower.hasPrefix("</span") {
+                    markup = "</span>"
+                } else if lower.hasPrefix("<span") {
+                    var classes: [String] = []
+                    if let classRegex,
+                       let classMatch = classRegex.firstMatch(in: rawTag, range: NSRange(location: 0, length: (rawTag as NSString).length)) {
+                        let attrs = rawTag as NSString
+                        for group in 1...2 where classMatch.range(at: group).location != NSNotFound {
+                            classes = attrs.substring(with: classMatch.range(at: group))
+                                .split(whereSeparator: { $0.isWhitespace })
+                                .map(String.init)
+                            break
+                        }
+                    }
+                    let safeClasses = classes.filter { ["spoiler", "unkfunc", "u", "s"].contains($0) }
+                    markup = safeClasses.isEmpty
+                        ? "<span>"
+                        : "<span class=\"\(safeClasses.joined(separator: " "))\">"
+                } else {
+                    markup = lower
+                }
                 guard let range = Range(match.range, in: s) else { continue }
-                s.replaceSubrange(range, with: "\u{E000}" + tag + "\u{E001}")
+                s.replaceSubrange(range, with: "\u{E000}" + markup + "\u{E001}")
             }
         }
         s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
