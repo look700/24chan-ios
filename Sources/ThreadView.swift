@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct LoadGeneration {
     private(set) var current = 0
@@ -683,6 +684,19 @@ struct PostView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = ">>\(post.num)"
+            } label: {
+                Label("Копировать цитату >>\(post.num)", systemImage: "number")
+            }
+            Button {
+                let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\n")
+                UIPasteboard.general.string = content
+            } label: {
+                Label("Копировать текст поста", systemImage: "doc.on.doc")
+            }
+        }
     }
 }
 
