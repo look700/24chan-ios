@@ -23,6 +23,7 @@ final class ThreadVM: ObservableObject {
     @Published var firstNew: Int?
     @Published var notice: String?
     @Published private(set) var isDownloading = false
+    @Published private(set) var isArchiving = false
     private var downloadTask: Task<Void, Never>?
 
     var gone = false
@@ -114,6 +115,19 @@ final class ThreadVM: ObservableObject {
         if let f = firstNew, num >= f {
             firstNew = nil
             newCount = 0
+        }
+    }
+
+    func archiveOffline(ref: ThreadRef) async {
+        guard !isArchiving else { return }
+        isArchiving = true
+        defer { isArchiving = false }
+        do {
+            let bytes = try await API.shared.archiveThread(board: ref.board, num: ref.num)
+            OfflineArchiveStore.shared.add(ref)
+            await flash("Тред сохранён офлайн (\(DiskCache.sizeText(bytes))).")
+        } catch {
+            await flash("Не удалось сохранить тред: \(error.localizedDescription)")
         }
     }
 
@@ -393,6 +407,16 @@ struct ThreadView: View {
                             Button {
                                 if let l = vm.posts.last { proxy.scrollTo(l.num, anchor: .bottom) }
                             } label: { Label("К последнему посту", systemImage: "arrow.down.to.line") }
+
+                            Button {
+                                Task { await vm.archiveOffline(ref: ref) }
+                            } label: {
+                                Label(
+                                    vm.isArchiving ? "Сохраняю тред…" : "Сохранить тред офлайн",
+                                    systemImage: "archivebox"
+                                )
+                            }
+                            .disabled(vm.isArchiving || vm.posts.isEmpty)
 
                             Button {
                                 vm.toggleDownloadAll(ref: ref)
