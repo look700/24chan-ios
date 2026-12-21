@@ -2,11 +2,22 @@ import SwiftUI
 
 @MainActor
 final class BoardsVM: ObservableObject {
-    @Published var boards: [Board] = Board.fallback
-    @Published var fourBoards: [Board] = []
+    @Published var boards: [Board]
+    @Published var fourBoards: [Board]
     @Published var loading = false
     @Published var offline = false
+    @Published var usingFallbackBoards = false
     private var loadGeneration = LoadGeneration()
+
+    init() {
+        if let cached = API.shared.cachedBoards(isFourChan: false) {
+            boards = cached
+        } else {
+            boards = Board.fallback
+            usingFallbackBoards = true
+        }
+        fourBoards = API.shared.cachedBoards(isFourChan: true) ?? []
+    }
 
     func load() async {
         let request = loadGeneration.begin()
@@ -27,6 +38,7 @@ final class BoardsVM: ObservableObject {
         } else if let list = await API.shared.boards(),
                   !Task.isCancelled, loadGeneration.isCurrent(request) {
             boards = list
+            usingFallbackBoards = false
         } else if !Task.isCancelled, loadGeneration.isCurrent(request) {
             offline = true
         }
@@ -100,11 +112,15 @@ struct BoardsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 }
-                if source == 0 && vm.offline {
+                if vm.offline {
                     HStack(spacing: 8) {
                         Image(systemName: "wifi.slash")
                             .foregroundStyle(.secondary)
-                        Text("Нет связи. Показан последний доступный список досок.")
+                        Text(source == 1
+                             ? "Нет связи. Показан последний сохранённый список досок 4chan."
+                             : (vm.usingFallbackBoards
+                                ? "Нет связи. Показан встроенный список досок."
+                                : "Нет связи. Показан последний сохранённый список досок."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Spacer()
