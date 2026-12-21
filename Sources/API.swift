@@ -178,7 +178,7 @@ final class API {
     /// и не декодируем JSON на главном потоке при сетевой ошибке.
     func cachedBoardsAsync(isFourChan: Bool) async -> [Board]? {
         let source = isFourChan ? "4chan" : "2ch"
-        let worker = Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) { () -> [Board]? in
             guard !Task.isCancelled,
                   let data = DiskCache.read("boards", key: source),
                   !Task.isCancelled,
@@ -352,7 +352,7 @@ final class API {
     func cachedCatalogAsync(board: String, byNum: Bool) async -> [CatalogThread]? {
         let file = byNum ? "catalog_num.json" : "catalog.json"
         let cacheKey = cacheStorageKey(board: board, resource: file)
-        let worker = Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) { () -> [CatalogThread]? in
             guard !Task.isCancelled,
                   let data = DiskCache.read("catalog", key: cacheKey),
                   !Task.isCancelled else { return nil }
@@ -486,7 +486,7 @@ final class API {
     /// Офлайн-снимок треда может быть большим: читаем и декодируем его на utility-потоке.
     func cachedThreadAsync(board: String, num: Int) async -> [Post]? {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
-        let worker = Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) { () -> [Post]? in
             if Task.isCancelled { return nil }
             if let data = DiskCache.read("archiveThreads", key: cacheKey),
                !Task.isCancelled,

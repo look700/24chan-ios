@@ -136,7 +136,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.player.media != nil else { return }
             let position = Double(self.player.position)
-            let current = self.player.time.stringValue ?? "0:00"
+            let current = self.player.time.stringValue
             let total = self.player.media?.length.stringValue ?? "0:00"
             let timeText = "\(current) / \(total)"
             if abs(self.position - position) > 0.002 { self.position = position }
