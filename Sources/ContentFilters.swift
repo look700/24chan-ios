@@ -1,7 +1,7 @@
 import SwiftUI
 import Foundation
 
-enum ContentFilterField: String, Codable, CaseIterable, Identifiable {
+enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable {
     case postText
     case author
     case threadText
