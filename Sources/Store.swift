@@ -115,6 +115,9 @@ final class AppStore: ObservableObject {
     }
 
     func visitBoard(_ id: String, source: Int) {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "paranoia"),
+              !defaults.bool(forKey: "disableHistory") else { return }
         let key = Self.pinnedBoardKey(id, source: source)
         recentBoards.removeAll { $0 == key }
         recentBoards.insert(key, at: 0)
