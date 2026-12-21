@@ -840,6 +840,7 @@ struct ComposeView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Отмена") { dismiss() }
+                        .disabled(vm.stage == .sending)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if vm.stage == .editing {
@@ -855,13 +856,15 @@ struct ComposeView: View {
                             )
                         }
                         .bold()
-                        .disabled(!canSend)
+                        .disabled(!canSend || vm.busy)
                     } else if vm.stage == .captcha {
                         Button("Назад") { vm.backToEditing() }
                     }
                 }
             }
             .onAppear { vm.prefetch() }
+            .onDisappear { vm.cancelPendingWork() }
+            .interactiveDismissDisabled(vm.stage == .sending)
             .sheet(isPresented: $previewing) {
                 PostPreviewView(subject: isNew ? subject : "", text: text, files: vm.files)
             }
