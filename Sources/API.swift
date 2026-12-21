@@ -137,20 +137,63 @@ final class API {
         return FourChan.parseBoards(data)
     }
 
-    func data(_ url: URL) async throws -> Data {
-        do {
-            let (d, resp) = try await URLSession.shared.data(for: request(url))
-            if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-                logNet("HTTP \(h.statusCode)", url)
-                throw APIError.http(h.statusCode)
+    /// Повторяет только безопасные GET-запросы при временных сетевых и серверных сбоях.
+    static func shouldRetry(_ error: Error) -> Bool {
+        if let apiError = error as? APIError {
+            if case .http(let code) = apiError {
+                return [408, 425, 429, 500, 502, 503, 504].contains(code)
             }
-            return d
-        } catch let e as APIError {
-            throw e
-        } catch {
-            if (error as? URLError)?.code != .cancelled { logNet(error.localizedDescription, url) }
-            throw error
+            return false
         }
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost,
+             .networkConnectionLost, .notConnectedToInternet,
+             .dnsLookupFailed, .cannotLoadFromNetwork:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func retryDelayNanoseconds(attempt: Int, retryAfter: TimeInterval?) -> UInt64 {
+        if let retryAfter, retryAfter > 0 {
+            return UInt64(min(retryAfter, 3) * 1_000_000_000)
+        }
+        return UInt64(400_000_000 * (1 << attempt))
+    }
+
+    func data(_ url: URL) async throws -> Data {
+        // Этот метод используется для GET. Не повторяем POST: после таймаута
+        // сервер мог уже принять сообщение, и повтор создаст дубликат.
+        for attempt in 0..<3 {
+            var retryAfter: TimeInterval?
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request(url))
+                if let http = response as? HTTPURLResponse,
+                   !(200..<300).contains(http.statusCode) {
+                    if http.statusCode == 429,
+                       let value = http.value(forHTTPHeaderField: "Retry-After") {
+                        retryAfter = Double(value)
+                    }
+                    throw APIError.http(http.statusCode)
+                }
+                return data
+            } catch {
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                    throw CancellationError()
+                }
+                guard attempt < 2, Self.shouldRetry(error) else {
+                    logNet(error.localizedDescription, url)
+                    throw error
+                }
+                logNet("\(error.localizedDescription) — повтор \(attempt + 1)/2", url)
+                try await Task.sleep(
+                    nanoseconds: Self.retryDelayNanoseconds(attempt: attempt, retryAfter: retryAfter)
+                )
+            }
+        }
+        throw APIError.empty
     }
 
     /// Пишет в журнал сетевую ошибку (для картинок и видео 404 не считается ошибкой).
