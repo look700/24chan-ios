@@ -74,6 +74,12 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertNil(normalRequest.value(forHTTPHeaderField: "Cache-Control"))
     }
 
+    func testPostingNetworkErrorsAreActionable() {
+        XCTAssertTrue(PostingAPI.networkErrorMessage(for: .notConnectedToInternet).contains("Нет подключения"))
+        XCTAssertTrue(PostingAPI.networkErrorMessage(for: .timedOut).contains("ожидания"))
+        XCTAssertTrue(PostingAPI.networkErrorMessage(for: .cannotFindHost).contains("2ch.su"))
+    }
+
     func testRefererIsNotSentToUnrelatedHosts() {
         let original = UserDefaults.standard.string(forKey: "host")
         UserDefaults.standard.set("2ch.su", forKey: "host")
