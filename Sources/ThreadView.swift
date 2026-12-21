@@ -133,7 +133,7 @@ final class ThreadVM: ObservableObject {
         let invalid = items.count - urls.count
         let result = await Downloader.saveBatchToDocuments(
             urls,
-            folder: "Галерея",
+            folder: folder,
             maxConcurrent: 3
         ) { completed, total in
             status = "Сохраняю в Файлы \(completed) из \(total)…"
@@ -340,7 +340,7 @@ struct ThreadView: View {
             case .branch(let node):
                 BranchSheet(initial: node, lookup: vm.lookup)
             case .gallery:
-                GalleryView(files: vm.posts.flatMap { $0.files })
+                GalleryView(files: vm.posts.flatMap { $0.files }, folder: "\(ref.board)-\(ref.num)")
             case .compose(let text):
                 ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
                     Task { await vm.load(ref) }
@@ -757,6 +757,7 @@ func repliesText(_ n: Int) -> String {
 /// Все файлы треда одной сеткой. Можно выбрать файлы и сохранить их в Фото.
 struct GalleryView: View {
     let files: [MediaFile]
+    let folder: String
     @Environment(\.dismiss) private var dismiss
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @State private var viewer: ViewerState?
