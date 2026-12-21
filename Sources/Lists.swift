@@ -249,7 +249,7 @@ struct FavoritesView: View {
                                     Button(role: .destructive) {
                                         store.deleteFavoriteGroup(group)
                                     } label: {
-                                        Label("Удалить «\\(group)»", systemImage: "trash")
+                                        Label("Удалить «\(group)»", systemImage: "trash")
                                     }
                                 }
                             }
