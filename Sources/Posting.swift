@@ -1,0 +1,943 @@
+import SwiftUI
+import UIKit
+import CryptoKit
+import PhotosUI
+import UniformTypeIdentifiers
+
+// MARK: - Модели
+
+struct CaptchaStep {
+    var image: UIImage?
+    var keyboard: [UIImage]
+}
+
+enum CaptchaResult {
+    case step(CaptchaStep)
+    case success(String)
+}
+
+struct PostingError: LocalizedError {
+    let text: String
+    var errorDescription: String? { text }
+}
+
+/// Прикреплённый к посту файл.
+struct Attachment: Identifiable {
+    let id = UUID()
+    let name: String
+    let mime: String
+    let data: Data
+
+    var sizeText: String {
+        ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+    }
+    var isVideo: Bool { mime.hasPrefix("video") }
+
+    /// Имя файла случайное, чтобы не выдавать настоящее имя.
+    static func make(data: Data, ext rawExt: String) -> Attachment? {
+        var ext = rawExt.lowercased()
+        var payload = data
+        let passthrough = ["jpg", "jpeg", "png", "gif", "webp", "mp4", "webm", "mkv", "mov", "ogg", "mp3", "m4a", "wav", "opus"]
+        if !passthrough.contains(ext) {
+            // HEIC и прочие картинки конвертируем в JPEG
+            guard let img = UIImage(data: data), let jpg = img.jpegData(compressionQuality: 0.92) else { return nil }
+            payload = jpg
+            ext = "jpg"
+        }
+        let mimes = [
+            "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
+            "webp": "image/webp", "mp4": "video/mp4", "webm": "video/webm", "mkv": "video/x-matroska",
+            "mov": "video/quicktime", "ogg": "audio/ogg", "mp3": "audio/mpeg", "m4a": "audio/mp4",
+            "wav": "audio/wav", "opus": "audio/ogg"
+        ]
+        if MetadataStripper.enabled {
+            payload = MetadataStripper.clean(payload, ext: ext)
+        }
+        let short = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10).lowercased()
+        return Attachment(name: "\(short).\(ext)", mime: mimes[ext] ?? "application/octet-stream", data: payload)
+    }
+}
+
+// MARK: - Мои посты
+
+enum MyPosts {
+    private static let key = "myPosts"
+    private static var cache: Set<String> = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+
+    static func add(board: String, num: Int) {
+        guard num > 0, !UserDefaults.standard.bool(forKey: "paranoia") else { return }
+        cache.insert("\(board)/\(num)")
+        if cache.count > 3000 { cache = Set(cache.prefix(2000)) }
+        UserDefaults.standard.set(Array(cache), forKey: key)
+    }
+
+    static func contains(board: String, num: Int) -> Bool {
+        cache.contains("\(board)/\(num)")
+    }
+
+    static func reload() {
+        cache = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+}
+
+// MARK: - Сеть
+
+enum PostingAPI {
+    struct Challenge {
+        let hash: String
+        let limit: Int
+        let template: String
+    }
+
+    struct Session {
+        let id: String
+        let challenge: Challenge?
+    }
+
+    enum Begin {
+        case captcha(Session, CaptchaStep)
+        case noCaptcha(Session)
+    }
+
+    // MARK: Вспомогательное
+
+    private static func jsonRequest(_ url: URL) -> URLRequest {
+        var r = API.shared.request(url)
+        r.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        r.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+        return r
+    }
+
+    private static func fetchJSON(_ req: URLRequest) async throws -> [String: Any] {
+        let (d, resp) = try await URLSession.shared.data(for: req)
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+            let body = String(data: d.prefix(300), encoding: .utf8) ?? ""
+            throw PostingError(text: "Ошибка сервера \(h.statusCode). \(body)")
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+            let body = String(data: d.prefix(300), encoding: .utf8) ?? ""
+            throw PostingError(text: "Непонятный ответ сервера: \(body)")
+        }
+        return obj
+    }
+
+    /// Короткое текстовое описание ответа (длинные строки-картинки скрываются).
+    static func describe(_ obj: [String: Any]) -> String {
+        var parts: [String] = []
+        for (k, v) in obj.sorted(by: { $0.key < $1.key }) {
+            if let s = v as? String {
+                parts.append("\(k): " + (s.count > 120 ? "…" : s))
+            } else if let d = v as? [String: Any] {
+                parts.append("\(k): {" + describe(d) + "}")
+            } else if v is [Any] {
+                parts.append("\(k): […]")
+            } else {
+                parts.append("\(k): \(v)")
+            }
+        }
+        return parts.joined(separator: "; ")
+    }
+
+    private static func decodeImage(_ s: String) -> UIImage? {
+        var str = s
+        if let r = str.range(of: "base64,") { str = String(str[r.upperBound...]) }
+        guard let d = Data(base64Encoded: str, options: .ignoreUnknownCharacters) else { return nil }
+        return UIImage(data: d)
+    }
+
+    private static func longestString(_ v: Any, skipKey: String) -> String? {
+        if let s = v as? String { return s.count > 1000 ? s : nil }
+        if let d = v as? [String: Any] {
+            var best: String?
+            for (k, x) in d where k != skipKey {
+                if let s = longestString(x, skipKey: skipKey), s.count > (best?.count ?? 0) {
+                    best = s
+                }
+            }
+            return best
+        }
+        return nil
+    }
+
+    private static func parseStep(_ obj: [String: Any]) -> CaptchaStep? {
+        var kb: [UIImage] = []
+        if let arr = obj["keyboard"] as? [Any] {
+            for el in arr {
+                if let s = el as? String, let im = decodeImage(s) {
+                    kb.append(im)
+                } else if let d = el as? [String: Any],
+                          let s = d.values.compactMap({ $0 as? String }).max(by: { $0.count < $1.count }),
+                          let im = decodeImage(s) {
+                    kb.append(im)
+                }
+            }
+        }
+        var image: UIImage?
+        if let s = longestString(obj, skipKey: "keyboard") { image = decodeImage(s) }
+        if image == nil && kb.isEmpty { return nil }
+        return CaptchaStep(image: image, keyboard: kb)
+    }
+
+    private static func parseChallenge(_ obj: [String: Any]) -> Challenge? {
+        guard let c = obj["challenge"] as? [String: Any],
+              let h = c["hash"] as? String,
+              let t = c["template"] as? String else { return nil }
+        return Challenge(hash: h, limit: (c["limit"] as? Int) ?? 20000, template: t)
+    }
+
+    // MARK: Пасскод
+
+    static func passLogin(_ code: String) async throws {
+        guard let u = API.shared.url("/user/passlogin?json=1") else {
+            throw PostingError(text: "Неверный адрес сайта")
+        }
+        var req = jsonRequest(u)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.setValue(API.shared.baseURL.absoluteString, forHTTPHeaderField: "Origin")
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+#")
+        let enc = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
+        req.httpBody = "passcode=\(enc)".data(using: .utf8)
+        let obj = try await fetchJSON(req)
+        if (obj["result"] as? Int) == 1 { return }
+        throw PostingError(text: errorText(obj))
+    }
+
+    static func logout() {
+        let storage = HTTPCookieStorage.shared
+        for c in storage.cookies(for: API.shared.baseURL) ?? [] {
+            storage.deleteCookie(c)
+        }
+    }
+
+    // MARK: Капча
+
+    static func begin() async throws -> Begin {
+        guard let u = API.shared.url("/api/captcha/emoji/id") else {
+            throw PostingError(text: "Неверный адрес сайта")
+        }
+        let obj = try await fetchJSON(jsonRequest(u))
+        let result = (obj["result"] as? Int) ?? -1
+        let challenge = parseChallenge(obj)
+
+        if result == 2 {
+            return .noCaptcha(Session(id: "", challenge: challenge))
+        }
+        if result == 3 {
+            throw PostingError(text: "Пасскод истёк. Войдите заново в Настройки → Постинг.")
+        }
+        guard result == 1, let id = obj["id"] as? String, !id.isEmpty else {
+            throw PostingError(text: "Капча не выдана: \(describe(obj))")
+        }
+
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id
+        guard let su = API.shared.url("/api/captcha/emoji/show?id=\(enc)") else {
+            throw PostingError(text: "Неверный адрес капчи")
+        }
+        let show = try await fetchJSON(jsonRequest(su))
+        guard let step = parseStep(show) else {
+            let keys = show.keys.sorted().joined(separator: ", ")
+            throw PostingError(text: "Не удалось разобрать картинку капчи. Поля ответа: \(keys)")
+        }
+        return .captcha(Session(id: id, challenge: challenge), step)
+    }
+
+    static func click(session: Session, number: Int) async throws -> CaptchaResult {
+        guard let u = API.shared.url("/api/captcha/emoji/click") else {
+            throw PostingError(text: "Неверный адрес капчи")
+        }
+        var req = jsonRequest(u)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = ["captchaTokenID": session.id, "emojiNumber": number]
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let obj = try await fetchJSON(req)
+        if let s = obj["success"] as? String, !s.isEmpty { return .success(s) }
+        if let step = parseStep(obj) { return .step(step) }
+        throw PostingError(text: "Ответ капчи: \(describe(obj))")
+    }
+
+    /// Проверка «работой»: ищем число i, при котором sha512(template с %d → i) равен hash.
+    static func solve(_ c: Challenge) -> Int? {
+        guard let r = c.template.range(of: "%d") else { return nil }
+        let prefix = String(c.template[..<r.lowerBound])
+        let suffix = String(c.template[r.upperBound...])
+        let target = c.hash.lowercased()
+        var i = 0
+        while i < c.limit {
+            let digest = SHA512.hash(data: Data((prefix + String(i) + suffix).utf8))
+            let hex = digest.map { String(format: "%02x", $0) }.joined()
+            if hex == target { return i }
+            i += 1
+        }
+        return nil
+    }
+
+    // MARK: Отправка
+
+    static func post(draft d: PostDraft, captchaToken: String, challenge: Int?) async throws -> Int {
+        guard let u = API.shared.url("/user/posting?nc=1") else {
+            throw PostingError(text: "Неверный адрес сайта")
+        }
+        let boundary = "----Reader2ch" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        var body = Data()
+        func add(_ field: String, _ value: String) {
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"\(field)\"\r\n\r\n".data(using: .utf8)!)
+            body.append((value + "\r\n").data(using: .utf8)!)
+        }
+        add("task", "post")
+        add("board", d.board)
+        add("thread", String(d.thread))
+        add("usercode", "")
+        add("code", "")
+        add("captcha_type", "emoji_captcha")
+        add("email", d.email)
+        add("name", d.name)
+        add("subject", d.subject)
+        add("comment", d.comment)
+        add("emoji_captcha_id", captchaToken)
+        if d.opMark { add("op_mark", "1") }
+        add("sticker0", "")
+        add("makaba_id", "")
+        add("makaba_answer", "")
+        if let c = challenge { add("2ch_challenge", String(c)) }
+        for f in d.files {
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"file[]\"; filename=\"\(f.name)\"\r\n".data(using: .utf8)!)
+            body.append("Content-Type: \(f.mime)\r\n\r\n".data(using: .utf8)!)
+            body.append(f.data)
+            body.append("\r\n".data(using: .utf8)!)
+        }
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+
+        var req = jsonRequest(u)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.setValue(API.shared.baseURL.absoluteString, forHTTPHeaderField: "Origin")
+        let refPath = d.thread == 0 ? "/\(d.board)/" : "/\(d.board)/res/\(d.thread).html"
+        req.setValue(API.shared.baseURL.absoluteString + refPath, forHTTPHeaderField: "Referer")
+        req.httpBody = body
+        req.timeoutInterval = d.files.isEmpty ? 60 : 180
+
+        let obj = try await fetchJSON(req)
+        if (obj["result"] as? Int) == 1 {
+            return (obj["num"] as? Int) ?? (obj["thread"] as? Int) ?? 0
+        }
+        throw PostingError(text: errorText(obj))
+    }
+
+    private static func errorText(_ obj: [String: Any]) -> String {
+        if let e = obj["error"] as? [String: Any], let m = e["message"] as? String, !m.isEmpty { return m }
+        if let m = obj["message"] as? String, !m.isEmpty { return m }
+        if let e = obj["error"] as? String, !e.isEmpty { return e }
+        return "Сайт отклонил запрос: \(describe(obj))"
+    }
+}
+
+// MARK: - Логика экрана
+
+struct PostDraft {
+    let board: String
+    let thread: Int
+    let name: String
+    let email: String
+    let subject: String
+    let comment: String
+    let files: [Attachment]
+    var opMark = false
+}
+
+@MainActor
+final class ComposeVM: ObservableObject {
+    enum Stage { case editing, captcha, sending }
+    static let maxFiles = 4
+    static let maxChars = 15000
+    static let maxBytes = 40 * 1024 * 1024
+
+    var totalBytes: Int { files.reduce(0) { $0 + $1.data.count } }
+
+    @Published var stage: Stage = .editing
+    @Published var message: String?
+    @Published var step: CaptchaStep?
+    @Published var busy = false
+    @Published var clicks = 0
+    @Published var postedNum: Int?
+    @Published var files: [Attachment] = []
+
+    @Published var cooldown = 0
+    @Published var canRetry = false
+
+    private var session: PostingAPI.Session?
+    private var draft: PostDraft?
+    private var prefetched: (begin: PostingAPI.Begin, date: Date)?
+    private var prefetching = false
+    private var cachedToken: (token: String, challenge: Int?, date: Date)?
+    private var cooldownTask: Task<Void, Never>?
+
+    // MARK: Файлы
+
+    func addPicked(_ items: [PhotosPickerItem]) async {
+        for it in items {
+            if files.count >= Self.maxFiles { message = "Максимум файлов: \(Self.maxFiles)"; break }
+            guard let d = try? await it.loadTransferable(type: Data.self) else { continue }
+            let ext = it.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            if let a = Attachment.make(data: d, ext: ext) { files.append(a) }
+        }
+    }
+
+    func addFiles(urls: [URL]) {
+        for url in urls {
+            if files.count >= Self.maxFiles { message = "Максимум файлов: \(Self.maxFiles)"; break }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let d = try? Data(contentsOf: url) else { continue }
+            if let a = Attachment.make(data: d, ext: url.pathExtension) { files.append(a) }
+        }
+    }
+
+    func remove(_ a: Attachment) {
+        files.removeAll { $0.id == a.id }
+    }
+
+    // MARK: Отправка
+
+    func submit(board: String, thread: Int, name: String, email: String, subject: String,
+                comment: String, opMark: Bool) {
+        draft = PostDraft(board: board, thread: thread, name: name, email: email,
+                          subject: subject, comment: comment, files: files, opMark: opMark)
+        cachedToken = nil
+        canRetry = false
+        cooldownTask?.cancel()
+        cooldown = 0
+        message = nil
+        stage = .captcha
+        Task { await self.loadCaptcha() }
+    }
+
+    /// Заранее берёт капчу, пока человек пишет текст: после «Отправить» она уже готова.
+    func prefetch() {
+        guard prefetched == nil, !prefetching else { return }
+        prefetching = true
+        Task {
+            let b = try? await PostingAPI.begin()
+            self.prefetching = false
+            if let b { self.prefetched = (b, Date()) }
+        }
+    }
+
+    func loadCaptcha(fresh: Bool = false) async {
+        busy = true
+        step = nil
+        message = nil
+        clicks = 0
+        if !fresh, let p = prefetched, Date().timeIntervalSince(p.date) < 120 {
+            prefetched = nil
+            await apply(p.begin)
+            busy = false
+            return
+        }
+        prefetched = nil
+        do {
+            await apply(try await PostingAPI.begin())
+        } catch {
+            message = error.localizedDescription
+            AppLog.add("captcha", error.localizedDescription)
+        }
+        busy = false
+    }
+
+    private func apply(_ b: PostingAPI.Begin) async {
+        switch b {
+        case .captcha(let s, let st):
+            session = s
+            step = st
+        case .noCaptcha(let s):
+            session = s
+            await send(token: "")
+        }
+    }
+
+    /// Повторная отправка того же поста. Если капча ещё свежая, берём её же,
+    /// если сайт её не принял, сразу показываем новую.
+    func retry() {
+        guard draft != nil, cooldown == 0 else { return }
+        message = nil
+        canRetry = false
+        if let c = cachedToken, Date().timeIntervalSince(c.date) < 240 {
+            Task { await self.send(token: c.token, reuse: c.challenge, cached: true) }
+        } else {
+            cachedToken = nil
+            stage = .captcha
+            Task { await self.loadCaptcha(fresh: true) }
+        }
+    }
+
+    private func startCooldown(_ seconds: Int) {
+        cooldownTask?.cancel()
+        cooldown = seconds
+        cooldownTask = Task { [weak self] in
+            while let self, self.cooldown > 0, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                self.cooldown -= 1
+            }
+        }
+    }
+
+    /// Ищет в ответе сайта «подождите N секунд».
+    private static func waitSeconds(in text: String) -> Int? {
+        guard let re = try? NSRegularExpression(pattern: "(\\d{1,3})\\s*(?:сек|с\\b|c\\b|sec)", options: .caseInsensitive) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+              let n = Int(ns.substring(with: m.range(at: 1))), n > 0, n <= 600 else { return nil }
+        return n
+    }
+
+    func pick(number: Int) {
+        guard let s = session, !busy else { return }
+        busy = true
+        message = nil
+        Task {
+            do {
+                let r = try await PostingAPI.click(session: s, number: number)
+                switch r {
+                case .step(let st):
+                    self.step = st
+                    self.clicks += 1
+                case .success(let token):
+                    await self.send(token: token)
+                }
+            } catch {
+                self.message = error.localizedDescription
+            }
+            self.busy = false
+        }
+    }
+
+    private func send(token: String, reuse: Int? = nil, cached: Bool = false) async {
+        guard let d = draft else { return }
+        stage = .sending
+        var solved = reuse
+        if !cached, let c = session?.challenge {
+            solved = await Task.detached { PostingAPI.solve(c) }.value
+        }
+        do {
+            let num = try await PostingAPI.post(draft: d, captchaToken: token, challenge: solved)
+            MyPosts.add(board: d.board, num: num)
+            cachedToken = nil
+            postedNum = num
+        } catch {
+            let text = error.localizedDescription
+            AppLog.add("post", "\(d.board)/\(d.thread): \(text)")
+            let lower = text.lowercased()
+            let captchaProblem = lower.contains("капч") || lower.contains("captcha")
+            if cached && captchaProblem {
+                // старая капча не подошла: берём новую
+                cachedToken = nil
+                stage = .captcha
+                await loadCaptcha(fresh: true)
+                return
+            }
+            if captchaProblem || token.isEmpty {
+                cachedToken = nil
+            } else {
+                cachedToken = (token, solved, Date())
+            }
+            message = text
+            canRetry = true
+            if let secs = Self.waitSeconds(in: text) { startCooldown(secs) }
+            stage = .editing
+        }
+    }
+
+    func backToEditing() {
+        stage = .editing
+        step = nil
+    }
+}
+
+// MARK: - Поле ввода с форматированием
+
+final class TextController: ObservableObject {
+    weak var textView: UITextView?
+
+    func wrap(_ open: String, _ close: String) {
+        guard let tv = textView else { return }
+        let ns = (tv.text ?? "") as NSString
+        let range = tv.selectedRange
+        let sel = ns.substring(with: range)
+        tv.text = ns.replacingCharacters(in: range, with: open + sel + close)
+        tv.selectedRange = NSRange(location: range.location + open.utf16.count, length: sel.utf16.count)
+        tv.delegate?.textViewDidChange?(tv)
+        tv.becomeFirstResponder()
+    }
+
+    func quoteLine() {
+        guard let tv = textView else { return }
+        let ns = (tv.text ?? "") as NSString
+        let range = tv.selectedRange
+        let line = ns.lineRange(for: NSRange(location: range.location, length: 0))
+        tv.text = ns.replacingCharacters(in: NSRange(location: line.location, length: 0), with: ">")
+        tv.selectedRange = NSRange(location: range.location + 1, length: range.length)
+        tv.delegate?.textViewDidChange?(tv)
+        tv.becomeFirstResponder()
+    }
+}
+
+struct FormatTextView: UIViewRepresentable {
+    @Binding var text: String
+    let controller: TextController
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.font = UIFont.preferredFont(forTextStyle: .body)
+        tv.backgroundColor = .clear
+        tv.textContainerInset = UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
+        tv.delegate = context.coordinator
+        tv.text = text
+        controller.textView = tv
+        return tv
+    }
+
+    func updateUIView(_ tv: UITextView, context: Context) {
+        controller.textView = tv
+        if tv.text != text { tv.text = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: FormatTextView
+        init(_ p: FormatTextView) { parent = p }
+        func textViewDidChange(_ tv: UITextView) {
+            parent.text = tv.text
+        }
+    }
+}
+
+// MARK: - Экран ответа / нового треда
+
+struct ComposeView: View {
+    let board: String
+    let thread: Int          // 0 — новый тред
+    let onPosted: (Int) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var vm = ComposeVM()
+    @StateObject private var controller = TextController()
+    @AppStorage("postName") private var name = ""
+    @AppStorage("emojiBase") private var emojiBase = 0
+    @AppStorage("paranoia") private var paranoia = false
+    @State private var text: String
+    @State private var subject = ""
+    @State private var sage = false
+    @State private var opMark = false
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var importing = false
+    @State private var previewing = false
+    @AppStorage("stripMetadata") private var stripMetadata = true
+
+    private var draftKey: String { "draft.\(board).\(thread)" }
+    private var isNew: Bool { thread == 0 }
+
+    init(board: String, thread: Int, initialText: String, onPosted: @escaping (Int) -> Void) {
+        self.board = board
+        self.thread = thread
+        self.onPosted = onPosted
+        var start = initialText
+        if !UserDefaults.standard.bool(forKey: "paranoia"),
+           let saved = UserDefaults.standard.string(forKey: "draft.\(board).\(thread)"), !saved.isEmpty {
+            start = initialText.isEmpty ? saved : saved + "\n" + initialText
+        }
+        _text = State(initialValue: start)
+    }
+
+    private var overLimit: Bool {
+        text.count > ComposeVM.maxChars || vm.totalBytes > ComposeVM.maxBytes
+    }
+
+    private var canSend: Bool {
+        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !vm.files.isEmpty) && !overLimit
+    }
+
+    /// Ненавязчивый счётчик лимитов сайта: 15000 знаков, 4 файла, 40 МБ.
+    private var limits: some View {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(vm.totalBytes), countStyle: .file)
+        return Text("\(text.count) / \(ComposeVM.maxChars) · файлов \(vm.files.count) / \(ComposeVM.maxFiles) · \(size) / 40 МБ")
+            .font(.caption2)
+            .foregroundStyle(overLimit ? Color.red : Color.secondary)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch vm.stage {
+                case .editing: editor
+                case .captcha: captcha
+                case .sending:
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Отправляю…").foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .navigationTitle(isNew ? "Новый тред" : "Ответ в тред")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Отмена") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if vm.stage == .editing {
+                        Button("Отправить") {
+                            vm.submit(
+                                board: board,
+                                thread: thread,
+                                name: name.trimmingCharacters(in: .whitespaces),
+                                email: sage ? "sage" : "",
+                                subject: subject,
+                                comment: text,
+                                opMark: opMark && !isNew
+                            )
+                        }
+                        .bold()
+                        .disabled(!canSend)
+                    } else if vm.stage == .captcha {
+                        Button("Назад") { vm.backToEditing() }
+                    }
+                }
+            }
+            .onAppear { vm.prefetch() }
+            .sheet(isPresented: $previewing) {
+                PostPreviewView(subject: isNew ? subject : "", text: text, files: vm.files)
+            }
+            .onChange(of: vm.postedNum) { num in
+                if let n = num {
+                    UserDefaults.standard.removeObject(forKey: draftKey)
+                    onPosted(n)
+                    dismiss()
+                }
+            }
+            .onChange(of: text) { value in
+                if !paranoia { UserDefaults.standard.set(value, forKey: draftKey) }
+            }
+            .onChange(of: pickerItems) { items in
+                guard !items.isEmpty else { return }
+                Task {
+                    await vm.addPicked(items)
+                    pickerItems = []
+                }
+            }
+            .fileImporter(
+                isPresented: $importing,
+                allowedContentTypes: [.image, .movie, .audio, .data],
+                allowsMultipleSelection: true
+            ) { result in
+                if case .success(let urls) = result { vm.addFiles(urls: urls) }
+            }
+        }
+    }
+
+    private var editor: some View {
+        Form {
+            if isNew {
+                Section {
+                    TextField("Тема (необязательно)", text: $subject)
+                }
+            }
+            Section {
+                formatBar
+                FormatTextView(text: $text, controller: controller)
+                    .frame(height: 190)
+            } footer: {
+                limits
+            }
+            Section {
+                if !vm.files.isEmpty {
+                    ForEach(vm.files) { f in
+                        HStack {
+                            Image(systemName: f.isVideo ? "film" : "photo")
+                            VStack(alignment: .leading) {
+                                Text(f.name).font(.footnote)
+                                Text(f.sizeText).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                vm.remove(f)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if vm.files.count < ComposeVM.maxFiles {
+                    PhotosPicker(
+                        selection: $pickerItems,
+                        maxSelectionCount: ComposeVM.maxFiles - vm.files.count,
+                        matching: .any(of: [.images, .videos])
+                    ) {
+                        Label("Фото и видео из галереи", systemImage: "photo.on.rectangle")
+                    }
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Файл из «Файлов»", systemImage: "folder")
+                    }
+                }
+            } header: {
+                Text("Файлы (до \(ComposeVM.maxFiles))")
+            } footer: {
+                Text(stripMetadata
+                     ? "Имя файла заменяется случайным, из картинок удаляются EXIF и геотеги. HEIC-фото конвертируются в JPEG."
+                     : "Имя файла заменяется случайным. HEIC-фото конвертируются в JPEG. Очистка EXIF выключена в настройках.")
+            }
+            Section {
+                TextField("Имя (необязательно)", text: $name)
+                Toggle("Sage", isOn: $sage)
+                if !isNew {
+                    Toggle("ОП треда", isOn: $opMark)
+                }
+            }
+            if let m = vm.message {
+                Section {
+                    Text(m).font(.footnote).foregroundStyle(.red)
+                    if vm.canRetry {
+                        Button {
+                            vm.retry()
+                        } label: {
+                            Label(
+                                vm.cooldown > 0 ? "Повторить через \(vm.cooldown) с" : "Повторить отправку",
+                                systemImage: "arrow.clockwise"
+                            )
+                        }
+                        .disabled(vm.cooldown > 0)
+                    }
+                }
+            }
+        }
+    }
+
+    private var formatBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                fmt("B", bold: true) { controller.wrap("[b]", "[/b]") }
+                fmt("I", italic: true) { controller.wrap("[i]", "[/i]") }
+                fmt("U", underline: true) { controller.wrap("[u]", "[/u]") }
+                fmt("S", strike: true) { controller.wrap("[s]", "[/s]") }
+                fmt("Спойлер") { controller.wrap("[spoiler]", "[/spoiler]") }
+                fmt("x²") { controller.wrap("[sup]", "[/sup]") }
+                fmt("x₂") { controller.wrap("[sub]", "[/sub]") }
+                fmt(">") { controller.quoteLine() }
+                Button {
+                    previewing = true
+                } label: {
+                    Label("Просмотр", systemImage: "eye")
+                        .font(.callout)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func fmt(_ title: String, bold: Bool = false, italic: Bool = false,
+                     underline: Bool = false, strike: Bool = false,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.callout)
+                .fontWeight(bold ? .bold : .regular)
+                .italic(italic)
+                .underline(underline)
+                .strikethrough(strike)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var captcha: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                if let st = vm.step {
+                    if let img = st.image {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 360)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    Text("Выберите эмодзи с картинки (нажато: \(vm.clicks))")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                        spacing: 10
+                    ) {
+                        ForEach(Array(st.keyboard.enumerated()), id: \.offset) { i, img in
+                            Button {
+                                vm.pick(number: i + emojiBase)
+                            } label: {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(height: 52)
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity)
+                                    .background(Color(.secondarySystemBackground),
+                                                in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(vm.busy)
+                        }
+                    }
+                    .frame(maxWidth: 360)
+                } else if vm.busy {
+                    ProgressView("Загружаю капчу…").padding(.top, 40)
+                }
+
+                if vm.busy && vm.step != nil {
+                    ProgressView()
+                }
+
+                if let m = vm.message {
+                    Text(m)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                HStack {
+                    Button {
+                        Task { await vm.loadCaptcha(fresh: true) }
+                    } label: {
+                        Label("Новая капча", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(vm.busy)
+
+                    Spacer()
+
+                    Menu {
+                        Picker("Нумерация эмодзи", selection: $emojiBase) {
+                            Text("Первая клавиша = 0").tag(0)
+                            Text("Первая клавиша = 1").tag(1)
+                        }
+                    } label: {
+                        Label("Нумерация: с \(emojiBase)", systemImage: "number")
+                            .font(.footnote)
+                    }
+                }
+                .frame(maxWidth: 360)
+            }
+            .padding()
+        }
+    }
+}

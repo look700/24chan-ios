@@ -1,0 +1,104 @@
+import SwiftUI
+import Photos
+
+struct ShareItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+struct ActivityView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+enum Downloader {
+    /// Имя файла из URL не должно содержать компоненты пути или управляющие символы.
+    private static func safeFileName(for remote: URL) -> String {
+        let raw = remote.lastPathComponent.removingPercentEncoding ?? remote.lastPathComponent
+        let cleaned = raw.unicodeScalars.filter {
+            CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._- ()")).contains($0)
+        }
+        let name = String(String.UnicodeScalarView(cleaned))
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return name.isEmpty || name == "." || name == ".." ? "download" : String(name.prefix(180))
+    }
+
+    private static func safeFolder(_ value: String) -> String {
+        let allowed = value.unicodeScalars.filter {
+            CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_- ")).contains($0)
+        }
+        let result = String(String.UnicodeScalarView(allowed)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? "Загрузки" : String(result.prefix(80))
+    }
+
+    private static func validateRemote(_ remote: URL) throws {
+        guard remote.scheme?.lowercased() == "https", remote.host != nil,
+              remote.user == nil, remote.password == nil else { throw APIError.badURL }
+    }
+
+    /// Скачивает файл во временную папку и возвращает путь (для меню «Поделиться»).
+    static func downloadToTemp(_ remote: URL) async throws -> URL {
+        try validateRemote(remote)
+        let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
+        if let h = resp as? HTTPURLResponse, h.statusCode >= 400 {
+            throw APIError.http(h.statusCode)
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent(safeFileName(for: remote))
+        try FileManager.default.moveItem(at: tmp, to: dest)
+        return dest
+    }
+
+    /// Сохраняет файл в Documents/2ch/<папка>/ (видно в приложении «Файлы»).
+    static func saveToDocuments(_ remote: URL, folder: String) async throws {
+        try validateRemote(remote)
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("2ch", isDirectory: true)
+            .appendingPathComponent(safeFolder(folder), isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent(safeFileName(for: remote))
+        if FileManager.default.fileExists(atPath: dest.path) { return }
+
+        let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
+        if let h = resp as? HTTPURLResponse, h.statusCode >= 400 {
+            throw APIError.http(h.statusCode)
+        }
+        try FileManager.default.moveItem(at: tmp, to: dest)
+    }
+
+    /// Скачивает файл и кладёт его в Фото (картинка, GIF или видео).
+    static func saveToPhotos(_ remote: URL, kind: MediaKind) async throws {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else { throw SaveError.denied }
+
+        let local = try await downloadToTemp(remote)
+        defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+
+        try await PHPhotoLibrary.shared().performChanges {
+            switch kind {
+            case .video:
+                _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: local)
+            case .gif:
+                _ = PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: local)
+            default:
+                if let img = UIImage(contentsOfFile: local.path) {
+                    _ = PHAssetChangeRequest.creationRequestForAsset(from: img)
+                }
+            }
+        }
+    }
+}
+
+enum SaveError: LocalizedError {
+    case denied
+
+    var errorDescription: String? {
+        "Нет доступа к Фото. Разрешите добавление в Настройки → \(AppInfo.name) → Фото."
+    }
+}

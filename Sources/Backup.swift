@@ -1,0 +1,68 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Резервная копия: настройки, избранное, история, скрытые слова и треды, отметки прочтения.
+/// Хранится одним файлом .plist, который можно сохранить в «Файлы» и вернуть после переустановки.
+enum Backup {
+    private static let skipPrefixes = [
+        "Apple", "NS", "AK", "com.apple", "INNext", "PK", "WebKit", "_", "MetricKit",
+        "PayloadDecoded", "AddingEmojiKeybordHandled", "draft."
+    ]
+    /// Эти ключи не переносим: сессию сайта и журнал.
+    private static let skipKeys: Set<String> = ["passLoggedIn", "appLogEntries"]
+
+    private static func allowed(_ key: String) -> Bool {
+        if skipKeys.contains(key) { return false }
+        return !skipPrefixes.contains { key.hasPrefix($0) }
+    }
+
+    static func export() -> Data? {
+        // Прогресс чтения пишется с задержкой, сбрасываем его на диск
+        ReadStore.shared.flush()
+        var values: [String: Any] = [:]
+        for (k, v) in UserDefaults.standard.dictionaryRepresentation() where allowed(k) {
+            values[k] = v
+        }
+        let root: [String: Any] = [
+            "app": "Reader2ch",
+            "format": 1,
+            "date": Date(),
+            "values": values
+        ]
+        return try? PropertyListSerialization.data(fromPropertyList: root, format: .xml, options: 0)
+    }
+
+    /// Возвращает число восстановленных значений или nil, если файл не подходит.
+    static func restore(_ data: Data) -> Int? {
+        guard let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let root = obj as? [String: Any],
+              (root["app"] as? String) == "Reader2ch",
+              let values = root["values"] as? [String: Any] else { return nil }
+        var count = 0
+        for (k, v) in values where allowed(k) {
+            UserDefaults.standard.set(v, forKey: k)
+            count += 1
+        }
+        AppStore.shared.reload()
+        ReadStore.shared.reload()
+        MyPosts.reload()
+        return count
+    }
+}
+
+struct BackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.propertyList, .data] }
+    static var writableContentTypes: [UTType] { [.propertyList] }
+
+    var data: Data
+
+    init(data: Data) { self.data = data }
+
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}

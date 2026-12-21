@@ -1,0 +1,290 @@
+import SwiftUI
+
+@MainActor
+final class CatalogVM: ObservableObject {
+    @Published var threads: [CatalogThread] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var offline = false
+
+    func load(board: String, byNum: Bool) async {
+        loading = true
+        defer { loading = false }
+        do {
+            threads = try await API.shared.catalog(board: board, byNum: byNum)
+            error = nil
+            offline = false
+        } catch {
+            if threads.isEmpty, let cached = API.shared.cachedCatalog(board: board, byNum: byNum) {
+                threads = cached
+                offline = true
+            } else if threads.isEmpty {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct CatalogView: View {
+    let board: Board
+    @StateObject private var vm = CatalogVM()
+    @ObservedObject private var store = AppStore.shared
+    @State private var search = ""
+    @State private var tick = 0
+    @State private var composing = false
+    @AppStorage("catalogSort") private var sort = 0
+    @AppStorage("thumbSize") private var thumbSize = 110.0
+    @AppStorage("catalogGrid") private var catalogGrid = false
+    @AppStorage("catalogColumns") private var catalogColumns = 2
+    @AppStorage("disableQuickFav") private var disableQuickFav = false
+
+    private var filtered: [CatalogThread] {
+        vm.threads.filter { t in
+            !store.isHidden(t, board: board.id)
+                && (search.isEmpty
+                    || t.subject.localizedCaseInsensitiveContains(search)
+                    || t.plain.localizedCaseInsensitiveContains(search))
+        }
+    }
+
+    private func ref(_ t: CatalogThread) -> ThreadRef {
+        ThreadRef(board: board.id, num: t.num, title: t.title)
+    }
+
+    private func visited(_ t: CatalogThread) -> Bool {
+        ReadStore.shared.isVisited(board: board.id, num: t.num) || tick < 0
+    }
+
+    var body: some View {
+        Group {
+            if catalogGrid {
+                gridView
+            } else {
+                listView
+            }
+        }
+        // Список всегда в иерархии: иначе строка поиска вверху «всплывает» и сворачивается при появлении данных
+        .overlay {
+            if vm.threads.isEmpty && vm.loading {
+                ProgressView("Загрузка…")
+            } else if vm.threads.isEmpty, let e = vm.error {
+                ErrorView(text: e) { Task { await reload() } }
+            }
+        }
+        .overlay {
+            if !vm.loading && vm.error == nil && !vm.threads.isEmpty && filtered.isEmpty {
+                EmptyStateView(
+                    icon: "magnifyingglass",
+                    title: "Ничего не найдено",
+                    message: "Попробуйте изменить поисковый запрос или проверьте скрытые слова в настройках."
+                )
+                .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .top) {
+            if vm.offline {
+                Text("Нет связи. Показана сохранённая копия каталога.")
+                    .font(.footnote)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.top, 6)
+            }
+        }
+        .navigationTitle("\(displayBoard(board.id)) \(board.name)")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Поиск по тредам")
+        .refreshable { await reload() }
+        .task(id: sort) { await reload() }
+        .onAppear { tick += 1 }
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                RefreshButton { await reload() }
+            }
+            if !FourChan.isFour(board.id) {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        composing = true
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Menu {
+                    Picker("Сортировка", selection: $sort) {
+                        Text("По бампу").tag(0)
+                        Text("Новые").tag(1)
+                    }
+                    Toggle("Режим сетки", isOn: $catalogGrid)
+                    Button {
+                        store.toggleFavBoard(board.id)
+                    } label: {
+                        Label(
+                            store.isFavBoard(board.id) ? "Убрать доску из избранного" : "Доска в избранное",
+                            systemImage: store.isFavBoard(board.id) ? "star.slash" : "star"
+                        )
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        }
+    }
+
+    private var listView: some View {
+        List(filtered) { t in
+            let r = ref(t)
+            let fav = store.isFavThread(r)
+            NavigationLink(value: r) {
+                ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+            }
+            .swipeActions(edge: .leading) {
+                if !disableQuickFav {
+                    Button {
+                        store.toggleFavThread(r)
+                    } label: {
+                        Label(fav ? "Убрать" : "В избранное", systemImage: fav ? "star.slash" : "star")
+                    }
+                    .tint(.yellow)
+                }
+            }
+            .swipeActions(edge: .trailing) {
+                Button(role: .destructive) {
+                    store.hideThread(board: board.id, num: t.num)
+                } label: {
+                    Label("Скрыть", systemImage: "eye.slash")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .readableWidth()
+        .background(TabBarAutoHide())
+    }
+
+    private var gridView: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
+                               count: min(max(catalogColumns, 2), 4)),
+                spacing: 14
+            ) {
+                ForEach(filtered) { t in
+                    let r = ref(t)
+                    NavigationLink(value: r) {
+                        GridCard(thread: t, visited: visited(t))
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            store.toggleFavThread(r)
+                        } label: {
+                            Label(
+                                store.isFavThread(r) ? "Убрать из избранного" : "В избранное",
+                                systemImage: store.isFavThread(r) ? "star.slash" : "star"
+                            )
+                        }
+                        Button(role: .destructive) {
+                            store.hideThread(board: board.id, num: t.num)
+                        } label: {
+                            Label("Скрыть тред", systemImage: "eye.slash")
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .readableWidth()
+            .background(TabBarAutoHide())
+        }
+    }
+
+    private func reload() async {
+        await vm.load(board: board.id, byNum: sort == 1)
+    }
+}
+
+/// Карточка треда в режиме сетки.
+struct GridCard: View {
+    let thread: CatalogThread
+    var visited: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let f = thread.files.first {
+                Thumb(file: f)
+            } else {
+                Color.gray.opacity(0.15)
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(Image(systemName: "text.alignleft").foregroundStyle(.secondary))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            Text(thread.title)
+                .font(.caption.bold())
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            HStack(spacing: 8) {
+                Label("\(thread.postsCount)", systemImage: "bubble.left")
+                Label("\(thread.filesCount)", systemImage: "photo")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        .opacity(visited ? 0.6 : 1)
+    }
+}
+
+struct ThreadCard: View {
+    let thread: CatalogThread
+    var visited: Bool = false
+    var thumb: CGFloat = 84
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !thread.subject.isEmpty {
+                Text(thread.subject)
+                    .font(.headline)
+                    .lineLimit(2)
+            }
+            if !thread.files.isEmpty {
+                // Миниатюры сжимаются, чтобы 4 штуки всегда помещались в ширину экрана
+                HStack(spacing: 6) {
+                    ForEach(thread.files.prefix(4)) { f in
+                        Thumb(file: f)
+                            .frame(maxWidth: thumb)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !thread.plain.isEmpty {
+                Text(thread.plain)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(6)
+            }
+            HStack(spacing: 14) {
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left")
+                    Text("\(thread.postsCount)")
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "photo.on.rectangle")
+                    Text("\(thread.filesCount)")
+                }
+                if visited {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle")
+                        Text("открыт")
+                    }
+                }
+                Spacer()
+                Text("№ \(String(thread.num))")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .opacity(visited ? 0.6 : 1)
+    }
+}

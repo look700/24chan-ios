@@ -1,0 +1,381 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    @AppStorage("host") private var host = "2ch.su"
+    @AppStorage("theme") private var theme = 0
+    @AppStorage("fontStep") private var fontStep = 2
+    @AppStorage("thumbSize") private var thumbSize = 110.0
+    @AppStorage("blurThumbs") private var blurThumbs = false
+    @AppStorage("hideNSFW") private var hideNSFW = false
+    @AppStorage("autoRefresh") private var autoRefresh = true
+    @ObservedObject private var store = AppStore.shared
+    @State private var info: String?
+    @AppStorage("appLock") private var appLock = false
+    @AppStorage("postFontSize") private var postFontSize = 17.0
+    @AppStorage("lightFont") private var lightFont = false
+    @AppStorage("relativeTime") private var relativeTime = false
+    @AppStorage("dateUS") private var dateUS = false
+    @AppStorage("catalogGrid") private var catalogGrid = false
+    @AppStorage("catalogColumns") private var catalogColumns = 2
+    @AppStorage("expandThreads") private var expandThreads = false
+    @AppStorage("expandPosts") private var expandPosts = false
+    @AppStorage("expandGallery") private var expandGallery = false
+    @AppStorage("showMediaExt") private var showExt = false
+    @AppStorage("showMediaSize") private var showSize = false
+    @AppStorage("disableMedia") private var disableMedia = false
+    @AppStorage("videoInline") private var videoInline = false
+    @AppStorage("favGroup") private var favGroup = false
+    @AppStorage("autoRemoveGone") private var autoRemoveGone = false
+    @AppStorage("hideFavBoards") private var hideFavBoards = false
+    @AppStorage("disableQuickFav") private var disableQuickFav = false
+    @AppStorage("slowConnection") private var slowConnection = false
+    @AppStorage("hideTopBar") private var hideTopBar = true
+    @AppStorage("paranoia") private var paranoia = false
+    @AppStorage("disableHistory") private var disableHistory = false
+    @AppStorage("disableAnimations") private var disableAnimations = false
+    @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
+    @State private var cacheSize = 0
+    @AppStorage("postName") private var postName = ""
+    @AppStorage("passLoggedIn") private var passLoggedIn = false
+    @State private var passcode = ""
+    @State private var passBusy = false
+    @AppStorage("privacyBlur") private var privacyBlur = true
+    @AppStorage("hideOnCapture") private var hideOnCapture = false
+    @AppStorage("stripMetadata") private var stripMetadata = true
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var backupDoc = BackupDocument(data: Data())
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Group {
+                Section("Сайт") {
+                    TextField("Домен", text: $host)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    if API.normalizedHost(host) == nil {
+                        Label("Введите домен без пути и порта", systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    } else {
+                        Label("Соединение будет защищено HTTPS", systemImage: "lock.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("2ch.su") { host = "2ch.su" }
+                    Button("2ch.hk") { host = "2ch.hk" }
+                }
+
+                Section("Внешний вид") {
+                    Picker("Тема", selection: $theme) {
+                        Text("Системная").tag(0)
+                        Text("Светлая").tag(1)
+                        Text("Тёмная").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+
+                    Stepper("Размер шрифта: \(fontStep + 1) из 7", value: $fontStep, in: 0...6)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Размер текста постов: \(Int(postFontSize))")
+                        Slider(value: $postFontSize, in: 12...26, step: 1)
+                        Text("№ 12345678 · Так выглядит текст поста. Когда у меня был iPhone, и я заходил в App Store...")
+                            .font(.system(size: CGFloat(postFontSize) * bodyScale / 17, weight: lightFont ? .light : .regular))
+                    }
+                    Toggle("Тонкий шрифт в постах", isOn: $lightFont)
+                    Toggle("Время «5 мин. назад» вместо даты", isOn: $relativeTime)
+                    Toggle("Дата в американском формате", isOn: $dateUS)
+
+                    VStack(alignment: .leading) {
+                        Text("Размер миниатюр: \(Int(thumbSize))")
+                        Slider(value: $thumbSize, in: 80...180, step: 10)
+                    }
+                    Toggle("Размывать миниатюры", isOn: $blurThumbs)
+                }
+
+                Section("Каталог") {
+                    Toggle("Режим сетки по умолчанию", isOn: $catalogGrid)
+                    Stepper("Колонок в сетке: \(catalogColumns)", value: $catalogColumns, in: 2...4)
+                }
+
+                Section {
+                    Toggle("Раскрывать картинки в тредах", isOn: $expandThreads)
+                    Toggle("Раскрывать картинки в ветках ответов", isOn: $expandPosts)
+                    Toggle("Раскрывать картинки в галерее", isOn: $expandGallery)
+                    Toggle("Показывать расширение файла", isOn: $showExt)
+                    Toggle("Показывать размер файла", isOn: $showSize)
+                    Toggle("Играть mp4 прямо в ленте", isOn: $videoInline)
+                    Toggle("Отключить медиа (только текст)", isOn: $disableMedia)
+                } header: {
+                    Text("Медиа")
+                } footer: {
+                    Text("Раскрытые картинки грузят полные файлы, это расходует трафик. В ленте играют только mp4/mov, остальные форматы открываются в просмотрщике.")
+                }
+
+                Section("Избранное") {
+                    Toggle("Группировать треды по доскам", isOn: $favGroup)
+                    Toggle("Удалять утонувшие треды", isOn: $autoRemoveGone)
+                    Toggle("Не показывать избранные доски вверху списка", isOn: $hideFavBoards)
+                    Toggle("Отключить свайп «В избранное» в каталоге", isOn: $disableQuickFav)
+                }
+
+                }
+                Group {
+                Section("Фильтры") {
+                    Toggle("Скрывать доски 18+", isOn: $hideNSFW)
+                    NavigationLink("Скрытые слова (\(store.hiddenWords.count))") {
+                        HiddenWordsView()
+                    }
+                    Button("Вернуть скрытые треды (\(store.hiddenThreads.count))") {
+                        store.hiddenThreads = []
+                        info = "Скрытые треды возвращены"
+                    }
+                    .disabled(store.hiddenThreads.isEmpty)
+                }
+
+                Section {
+                    Toggle("Медленное соединение", isOn: $slowConnection)
+                    Toggle("Режим паранойи", isOn: $paranoia)
+                    Toggle("Не вести историю", isOn: $disableHistory)
+                    Toggle("Отключить анимации", isOn: $disableAnimations)
+                } header: {
+                    Text("Система")
+                } footer: {
+                    Text("Медленное соединение: без автообновления и проверки избранного, таймаут запросов дольше. Режим паранойи: не пишет историю, отметки прочтения, позиции видео и кэш на диск.")
+                }
+
+                Section("Треды") {
+                    Toggle("Автообновление (раз в 30 секунд)", isOn: $autoRefresh)
+                    Toggle("Прятать верхнюю панель при прокрутке", isOn: $hideTopBar)
+                }
+
+                Section {
+                    Toggle("Блокировка Face ID", isOn: Binding(
+                        get: { appLock },
+                        set: { newValue in
+                            Task {
+                                let ok = await AppLock.authenticate(
+                                    reason: newValue ? "Включить блокировку приложения" : "Выключить блокировку приложения"
+                                )
+                                if ok {
+                                    appLock = newValue
+                                } else if newValue {
+                                    info = "Не удалось подтвердить. Проверьте, что на телефоне включены Face ID или код-пароль."
+                                }
+                            }
+                        }
+                    ))
+                    Toggle("Скрывать экран в переключателе приложений", isOn: $privacyBlur)
+                    Toggle("Скрывать экран при записи и трансляции", isOn: $hideOnCapture)
+                } header: {
+                    Text("Безопасность")
+                } footer: {
+                    Text("Приложение запрашивает Face ID при запуске и после возвращения из фона. Если Face ID не сработает, можно ввести код-пароль телефона. Закрытие экрана при записи действует и на вашу запись для отчёта об ошибке: на ней будет чёрный экран. Скриншоты не затрагиваются.")
+                }
+
+                }
+                Group {
+                Section("Данные") {
+                    Button("Очистить кэш (\(DiskCache.sizeText(cacheSize)))") {
+                        ImageCache.shared.removeAllObjects()
+                        URLCache.shared.removeAllCachedResponses()
+                        DiskCache.clear()
+                        cacheSize = 0
+                        info = "Кэш очищен: картинки и сохранённые копии тредов"
+                    }
+                    Button("Очистить историю") {
+                        store.history = []
+                        info = "История очищена"
+                    }
+                    Button("Сбросить отметки прочтения", role: .destructive) {
+                        ReadStore.shared.clear()
+                        info = "Отметки прочтения сброшены"
+                    }
+                }
+
+                Section {
+                    Button {
+                        if let d = Backup.export() {
+                            backupDoc = BackupDocument(data: d)
+                            exporting = true
+                        } else {
+                            info = "Не удалось собрать копию"
+                        }
+                    } label: {
+                        Label("Сохранить копию в «Файлы»", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Восстановить из файла", systemImage: "square.and.arrow.down")
+                    }
+                } header: {
+                    Text("Резервная копия")
+                } footer: {
+                    Text("В копию входят настройки, избранное, история, скрытые слова и треды, отметки прочтения и ваши посты. Сессия пасскода не сохраняется. Копия нужна, если приложение придётся ставить заново через GBox.")
+                }
+
+                Section {
+                    NavigationLink {
+                        FAQView()
+                    } label: {
+                        Label("FAQ: что умеет приложение", systemImage: "questionmark.circle")
+                    }
+                    NavigationLink {
+                        LogView()
+                    } label: {
+                        Label("Журнал ошибок", systemImage: "doc.text.magnifyingglass")
+                    }
+                }
+
+                Section("О приложении") {
+                    HStack {
+                        Text("Сборка")
+                        Spacer()
+                        Text("№ \(BuildStamp.run)").foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("Собрано")
+                        Spacer()
+                        Text(BuildStamp.date).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("Версия кода")
+                        Spacer()
+                        Text(BuildStamp.commit).foregroundStyle(.secondary)
+                    }
+                    Text("Неофициальный клиент. Не связан с администрацией сайтов.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    NavigationLink("Лицензии и пояснения") {
+                        LicensesView()
+                    }
+                }
+
+                Section("Файлы") {
+                    Text("Кнопка «Скачать все файлы» в треде сохраняет медиа в папку приложения. Её видно в приложении «Файлы» → «На iPhone» → «\(AppInfo.name)».")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    TextField("Имя по умолчанию", text: $postName)
+                    Toggle("Удалять EXIF и геотеги из картинок", isOn: $stripMetadata)
+                    if passLoggedIn {
+                        Label("Пасскод активен", systemImage: "checkmark.seal")
+                        Button("Выйти из пасскода", role: .destructive) {
+                            PostingAPI.logout()
+                            passLoggedIn = false
+                        }
+                    } else {
+                        SecureField("Пасскод", text: $passcode)
+                        Button(passBusy ? "Вхожу…" : "Войти по пасскоду") {
+                            Task {
+                                passBusy = true
+                                do {
+                                    try await PostingAPI.passLogin(passcode)
+                                    passLoggedIn = true
+                                    passcode = ""
+                                    info = "Пасскод принят"
+                                } catch {
+                                    info = error.localizedDescription
+                                }
+                                passBusy = false
+                            }
+                        }
+                        .disabled(passcode.isEmpty || passBusy)
+                    }
+                } header: {
+                    Text("Постинг")
+                } footer: {
+                    Text("С пасскодом капча не нужна. Сам пасскод в приложении не сохраняется, хранится только сессия сайта. Очистка EXIF работает для JPEG и PNG без потери качества, у видео и GIF метаданные не трогаются.")
+                }
+                }
+            }
+            .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("Настройки")
+            .fileExporter(
+                isPresented: $exporting,
+                document: backupDoc,
+                contentType: .propertyList,
+                defaultFilename: "Reader2ch-backup"
+            ) { result in
+                switch result {
+                case .success: info = "Копия сохранена"
+                case .failure(let e): info = "Не удалось сохранить: \(e.localizedDescription)"
+                }
+            }
+            .fileImporter(
+                isPresented: $importing,
+                allowedContentTypes: [.propertyList, .data]
+            ) { result in
+                switch result {
+                case .success(let url):
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    if let d = try? Data(contentsOf: url), let n = Backup.restore(d) {
+                        info = "Восстановлено значений: \(n). Если что-то выглядит по-старому, перезапустите приложение."
+                    } else {
+                        info = "Этот файл не похож на копию Reader2ch"
+                    }
+                case .failure(let e):
+                    info = "Не удалось открыть файл: \(e.localizedDescription)"
+                }
+            }
+            .onAppear {
+                Task {
+                    let size = await Task.detached { DiskCache.totalSize() }.value
+                    cacheSize = size
+                }
+            }
+            .alert("Готово", isPresented: Binding(
+                get: { info != nil },
+                set: { if !$0 { info = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(info ?? "")
+            }
+        }
+    }
+}
+
+struct HiddenWordsView: View {
+    @ObservedObject private var store = AppStore.shared
+    @State private var newWord = ""
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    TextField("Новое слово", text: $newWord)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { add() }
+                    Button("Добавить") { add() }
+                        .disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } footer: {
+                Text("Треды, где слово встречается в заголовке или тексте ОП-поста, скрываются в каталоге.")
+            }
+
+            Section {
+                ForEach(store.hiddenWords, id: \.self) { Text($0) }
+                    .onDelete { store.hiddenWords.remove(atOffsets: $0) }
+            }
+        }
+        .navigationTitle("Скрытые слова")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func add() {
+        let w = newWord.trimmingCharacters(in: .whitespaces)
+        guard !w.isEmpty, !store.hiddenWords.contains(w) else { return }
+        store.hiddenWords.append(w)
+        newWord = ""
+    }
+}

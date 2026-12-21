@@ -1,0 +1,875 @@
+import SwiftUI
+
+@MainActor
+final class ThreadVM: ObservableObject {
+    @Published var posts: [Post] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var status: String?
+    @Published var lookup = PostLookup()
+    @Published var newCount = 0
+    @Published var firstNew: Int?
+    @Published var notice: String?
+
+    var gone = false
+    var restoreTarget: Int?
+    private var firstLoad = true
+    private var maxSeen = 0
+
+    private var showingCached = false
+
+    func load(_ ref: ThreadRef) async {
+        loading = true
+        defer { loading = false }
+
+        // Сначала показываем сохранённую копию, пока грузится свежая
+        if posts.isEmpty, let cached = API.shared.cachedThread(board: ref.board, num: ref.num) {
+            apply(cached, ref: ref)
+            showingCached = true
+        }
+
+        do {
+            let loaded = try await API.shared.thread(board: ref.board, num: ref.num)
+            showingCached = false
+            gone = false
+            notice = nil
+            apply(loaded, ref: ref)
+            error = nil
+        } catch {
+            if error.isNotFound { gone = true }
+            if posts.isEmpty {
+                self.error = error.localizedDescription
+            } else if showingCached {
+                notice = error.isNotFound
+                    ? "Тред удалён или утонул. Показана сохранённая копия."
+                    : "Нет связи. Показана сохранённая копия."
+            }
+        }
+    }
+
+    private func apply(_ loaded: [Post], ref: ThreadRef) {
+        let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
+        if loaded != posts {
+            posts = loaded
+            lookup = PostLookup(posts: loaded)
+        }
+        if lastRead > 0 {
+            let fresh = loaded.filter { $0.num > lastRead }
+            newCount = fresh.count
+            firstNew = fresh.first?.num
+            if firstLoad, lastRead > (loaded.first?.num ?? 0) {
+                restoreTarget = lastRead
+            }
+        }
+        firstLoad = false
+    }
+
+    /// Запоминает, до какого поста дочитали.
+    func markSeen(_ num: Int, ref: ThreadRef) {
+        guard num > maxSeen else { return }
+        maxSeen = num
+        ReadStore.shared.setLastRead(board: ref.board, num: ref.num, post: num)
+        if let f = firstNew, num >= f {
+            firstNew = nil
+            newCount = 0
+        }
+    }
+
+    func downloadAll(ref: ThreadRef) async {
+        let files = posts.flatMap { $0.files }
+        guard !files.isEmpty else {
+            await flash("В треде нет файлов")
+            return
+        }
+        var done = 0
+        var failed = 0
+        for f in files {
+            status = "Скачиваю \(done + failed + 1) из \(files.count)…"
+            guard let url = API.shared.url(f.path) else { failed += 1; continue }
+            do {
+                try await Downloader.saveToDocuments(url, folder: "\(ref.board)-\(ref.num)")
+                done += 1
+            } catch {
+                failed += 1
+            }
+        }
+        var text = "Готово: \(done) из \(files.count). Файлы → На iPhone → \(AppInfo.name)"
+        if failed > 0 { text += " (ошибок: \(failed))" }
+        await flash(text)
+    }
+
+    private func flash(_ text: String) async {
+        status = text
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        status = nil
+    }
+}
+
+struct ViewerState: Identifiable {
+    let id = UUID()
+    let files: [MediaFile]
+    let index: Int
+}
+
+enum ThreadSheet: Identifiable {
+    case branch(BranchNode)
+    case gallery
+    case compose(String)
+
+    var id: String {
+        switch self {
+        case .branch(let n): return "branch-\(n.id)"
+        case .gallery: return "gallery"
+        case .compose: return "compose"
+        }
+    }
+}
+
+struct ThreadView: View {
+    let ref: ThreadRef
+    @StateObject private var vm = ThreadVM()
+    @ObservedObject private var store = AppStore.shared
+    @AppStorage("autoRefresh") private var autoRefresh = true
+    @AppStorage("slowConnection") private var slow = false
+    @AppStorage("hideTopBar") private var hideTopBar = true
+    @AppStorage("expandThreads") private var expandThreads = false
+    @State private var viewer: ViewerState?
+    @State private var sheet: ThreadSheet?
+    @State private var search = ""
+    @State private var mediaOnly = false
+    @State private var position = 0
+    @State private var translations: [Int: String] = [:]
+    @State private var plans: [Int: [TPiece]] = [:]
+    @State private var pendingRequests: [String: String] = [:]
+    @State private var showTranslation = false
+    @State private var transTrigger = 0
+    @State private var transNote: String?
+    @State private var scrubbing = false
+    @State private var scrubIndex = 0
+
+    private var visiblePosts: [Post] {
+        let base = mediaOnly ? vm.posts.filter { !$0.files.isEmpty } : vm.posts
+        if search.isEmpty { return base }
+        return base.filter {
+            $0.plain.localizedCaseInsensitiveContains(search)
+                || $0.subject.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            content
+                .overlay(alignment: .bottomTrailing) {
+                    if let f = vm.firstNew, vm.newCount > 0 {
+                        Button {
+                            withAnimation { proxy.scrollTo(f, anchor: .top) }
+                        } label: {
+                            Label("\(vm.newCount) новых", systemImage: "arrow.down")
+                                .font(.footnote.bold())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(.thinMaterial, in: Capsule())
+                        }
+                        .padding(.leading)
+                        .padding(.vertical)
+                        .padding(.trailing, 44)
+                    }
+                }
+                .overlay(alignment: .trailing) { scrubber(proxy) }
+                .background {
+                    if #available(iOS 18.0, *) {
+                        TranslateHost(
+                            requests: pendingRequests,
+                            trigger: transTrigger,
+                            onResult: { result in
+                                for (num, pieces) in plans {
+                                    translations[num] = TranslationPlan.assemble(pieces, num: num, results: result)
+                                }
+                                plans = [:]
+                                showTranslation = true
+                                transNote = nil
+                            },
+                            onFail: { message in
+                                AppLog.add("перевод", message)
+                                plans = [:]
+                                flashNote("Не удалось перевести: \(message)")
+                            }
+                        )
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        RefreshButton { await vm.load(ref) }
+                    }
+                    if !FourChan.isFour(ref.board) {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button {
+                                sheet = .compose("")
+                            } label: {
+                                Image(systemName: "square.and.pencil")
+                            }
+                            .disabled(vm.gone)
+                        }
+                    }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            Button {
+                                sheet = .gallery
+                            } label: {
+                                Label("Галерея (\(vm.posts.reduce(0) { $0 + $1.files.count }))", systemImage: "photo.on.rectangle")
+                            }
+                            .disabled(vm.posts.allSatisfy { $0.files.isEmpty })
+
+                            Button {
+                                mediaOnly.toggle()
+                            } label: {
+                                Label(
+                                    mediaOnly ? "Показать весь тред" : "Только медиа",
+                                    systemImage: mediaOnly ? "text.justify" : "photo.stack"
+                                )
+                            }
+
+                            Button {
+                                toggleTranslation()
+                            } label: {
+                                Label(
+                                    showTranslation ? "Показать оригинал" : "Перевести на русский",
+                                    systemImage: "character.bubble"
+                                )
+                            }
+
+                            Button {
+                                store.toggleFavThread(ref)
+                            } label: {
+                                Label(
+                                    store.isFavThread(ref) ? "Убрать из избранного" : "В избранное",
+                                    systemImage: store.isFavThread(ref) ? "star.slash" : "star"
+                                )
+                            }
+
+                            Button {
+                                if let f = vm.posts.first { proxy.scrollTo(f.num, anchor: .top) }
+                            } label: { Label("В начало", systemImage: "arrow.up.to.line") }
+
+                            Button {
+                                if let l = vm.posts.last { proxy.scrollTo(l.num, anchor: .bottom) }
+                            } label: { Label("К последнему посту", systemImage: "arrow.down.to.line") }
+
+                            Button {
+                                Task { await vm.downloadAll(ref: ref) }
+                            } label: { Label("Скачать все файлы", systemImage: "square.and.arrow.down") }
+
+                            if let url = API.shared.webURL(board: ref.board, num: ref.num) {
+                                ShareLink(item: url) {
+                                    Label("Поделиться ссылкой", systemImage: "link")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+                .task { await start(proxy) }
+        }
+        .navigationTitle(ref.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Поиск по треду")
+        .refreshable { await vm.load(ref) }
+        .onDisappear {
+            TabBarHideView.suspended = false
+            ReadStore.shared.flush()
+        }
+        .onChange(of: viewer?.id) { _ in
+                if let v = viewer {
+                    viewer = nil
+                    ViewerPresenter.present(v)
+                }
+            }
+        .sheet(item: $sheet) { s in
+            switch s {
+            case .branch(let node):
+                BranchSheet(initial: node, lookup: vm.lookup)
+            case .gallery:
+                GalleryView(files: vm.posts.flatMap { $0.files })
+            case .compose(let text):
+                ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
+                    Task { await vm.load(ref) }
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let t = transNote {
+                Text(t)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.bottom, 60)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let n = vm.notice {
+                Text(n)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.top, 6)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let s = vm.status {
+                Text(s)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if vm.posts.isEmpty && vm.loading {
+            ProgressView("Загрузка…")
+        } else if vm.posts.isEmpty, let e = vm.error {
+            VStack(spacing: 8) {
+                ErrorView(text: e) { Task { await vm.load(ref) } }
+                if let url = API.shared.webURL(board: ref.board, num: ref.num) {
+                    Link("Открыть на сайте (там может быть архив)", destination: url)
+                        .font(.footnote)
+                }
+            }
+        } else {
+            ScrollView(showsIndicators: visiblePosts.count <= 25) {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(visiblePosts.enumerated()), id: \.element.num) { idx, post in
+                        PostView(
+                            post: post,
+                            replyCount: vm.lookup.replies[post.num]?.count ?? 0,
+                            lookup: vm.lookup,
+                            mediaOnly: mediaOnly,
+                            expand: expandThreads,
+                            onOpen: { idx in openViewer(post: post, idx: idx) },
+                            onReplies: { sheet = .branch(BranchNode(num: post.num, mode: .replies)) },
+                            onLink: { sheet = .branch(BranchNode(num: $0, mode: .post)) },
+                            onReply: FourChan.isFour(ref.board) ? nil : { sheet = .compose(">>\(post.num)\n") },
+                            translated: showTranslation ? translations[post.num] : nil,
+                            mine: MyPosts.contains(board: ref.board, num: post.num),
+                            toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) }
+                        )
+                        .id(post.num)
+                        .onAppear {
+                            vm.markSeen(post.num, ref: ref)
+                            if !scrubbing { position = idx }
+                        }
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .readableWidth()
+                
+                .background(TabBarAutoHide(navBar: hideTopBar))
+            }
+        }
+    }
+
+    // MARK: Перевод
+
+    private func toggleTranslation() {
+        if showTranslation {
+            showTranslation = false
+            return
+        }
+        guard #available(iOS 18.0, *) else {
+            flashNote("Перевод работает на iOS 18 и новее")
+            return
+        }
+        // Посты, которых ещё нет в переводе
+        var newPlans: [Int: [TPiece]] = [:]
+        var reqs: [String: String] = [:]
+        for p in vm.posts where translations[p.num] == nil && !p.plain.isEmpty {
+            let pieces = TranslationPlan.pieces(html: p.html)
+            newPlans[p.num] = pieces
+            reqs.merge(TranslationPlan.requests(num: p.num, pieces: pieces)) { a, _ in a }
+        }
+        if newPlans.isEmpty {
+            if !translations.isEmpty { showTranslation = true }
+            return
+        }
+        if reqs.isEmpty {
+            // нечего переводить (только ссылки и числа)
+            for (num, pieces) in newPlans {
+                translations[num] = TranslationPlan.assemble(pieces, num: num, results: [:])
+            }
+            showTranslation = true
+            return
+        }
+        plans = newPlans
+        pendingRequests = reqs
+        transNote = "Перевожу тред…"
+        transTrigger += 1
+    }
+
+    private func flashNote(_ text: String) {
+        transNote = text
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if transNote == text { transNote = nil }
+        }
+    }
+
+    /// Бегунок у правого края для быстрой прокрутки больших тредов.
+    @ViewBuilder
+    private func scrubber(_ proxy: ScrollViewProxy) -> some View {
+        let posts = visiblePosts
+        if posts.count > 25 {
+            GeometryReader { geo in
+                let h = geo.size.height
+                let thumbH: CGFloat = 44
+                let idx = scrubbing ? min(scrubIndex, posts.count - 1) : min(position, posts.count - 1)
+                let frac = CGFloat(idx) / CGFloat(max(posts.count - 1, 1))
+                let y = frac * max(h - thumbH, 0)
+                ZStack(alignment: .topTrailing) {
+                    Capsule()
+                        .fill(Color.secondary.opacity(scrubbing ? 0.9 : 0.4))
+                        .frame(width: scrubbing ? 8 : 5, height: thumbH)
+                        .padding(.trailing, 3)
+                        .offset(y: y)
+                        .allowsHitTesting(false)
+                    if scrubbing {
+                        Text("№ \(String(posts[idx].num))  ·  \(idx + 1) / \(posts.count)")
+                            .font(.caption.monospacedDigit())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .offset(x: -22, y: y + 8)
+                            .allowsHitTesting(false)
+                    }
+                    Color.clear
+                        .frame(width: 28, height: h)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { v in
+                                    scrubbing = true
+                                    TabBarHideView.suspended = true
+                                    let f = min(max((v.location.y - thumbH / 2) / max(h - thumbH, 1), 0), 1)
+                                    let i = Int((f * CGFloat(posts.count - 1)).rounded())
+                                    if i != scrubIndex || !scrubbing {
+                                        scrubIndex = i
+                                    }
+                                    if i != position {
+                                        position = i
+                                        proxy.scrollTo(posts[i].num, anchor: .top)
+                                    }
+                                }
+                                .onEnded { _ in
+                                    scrubbing = false
+                                    TabBarHideView.suspended = false
+                                }
+                        )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
+        }
+    }
+
+    /// Открывает просмотрщик по всем медиа треда, начиная с нажатого файла:
+    /// когда файлы поста заканчиваются, листание идёт к следующему посту.
+    private func openViewer(post: Post, idx: Int) {
+        var all: [MediaFile] = []
+        var start = idx
+        for p in visiblePosts {
+            if p.num == post.num { start = all.count + idx }
+            all.append(contentsOf: p.files)
+        }
+        viewer = ViewerState(files: all, index: start)
+    }
+
+    /// Загрузка, возврат на место чтения и автообновление.
+    private func start(_ proxy: ScrollViewProxy) async {
+        store.addHistory(ref)
+        ReadStore.shared.visit(board: ref.board, num: ref.num)
+        await vm.load(ref)
+
+        if let target = vm.restoreTarget {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            proxy.scrollTo(target, anchor: .top)
+        }
+
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            if Task.isCancelled { break }
+            if autoRefresh && !slow && !vm.gone { await vm.load(ref) }
+        }
+    }
+}
+
+struct PostView: View {
+    let post: Post
+    var replyCount: Int = 0
+    var lookup: PostLookup? = nil
+    var mediaOnly = false
+    var expand = false
+    let onOpen: (Int) -> Void
+    var onReplies: () -> Void = {}
+    var onLink: (Int) -> Void = { _ in }
+    var onReply: (() -> Void)? = nil
+    var translated: String? = nil
+    var mine = false
+    var toMine = false
+
+    @AppStorage("thumbSize") private var thumbSize = 110.0
+    @AppStorage("postFontSize") private var postFontSize = 17.0
+    @AppStorage("lightFont") private var lightFont = false
+    @AppStorage("disableMedia") private var disableMedia = false
+    @AppStorage("videoInline") private var videoInline = false
+    @AppStorage("playerMuted") private var muted = false
+    // читаются, чтобы дата в посте обновлялась после смены настроек
+    @AppStorage("relativeTime") private var relativeTime = false
+    @AppStorage("dateUS") private var dateUS = false
+    @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
+    @State private var revealed = false
+    @State private var inlineIdx: Int?
+
+    private func openFile(_ idx: Int, _ f: MediaFile) {
+        if videoInline && f.kind == .video {
+            inlineIdx = idx
+        } else {
+            onOpen(idx)
+        }
+    }
+
+    private var isOP: Bool { post.isOP || lookup?.firstNum == post.num }
+
+    private var hasSpoiler: Bool { post.html.contains("spoiler") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                HStack(spacing: 6) {
+                    Text("№ \(String(post.num))")
+                        .font(.caption.monospacedDigit())
+                    if isOP {
+                        Text("# OP")
+                            .font(.caption.bold())
+                            .foregroundStyle(Color.green)
+                    }
+                    if mine {
+                        Text("# Вы")
+                            .font(.caption.bold())
+                            .foregroundStyle(Color.blue)
+                    }
+                    if toMine {
+                        Text("→ вам")
+                            .font(.caption.bold())
+                            .foregroundStyle(Color.purple)
+                    }
+                }
+                Spacer()
+                Text(post.dateText)
+                    .font(.caption)
+                if let reply = onReply {
+                    Button(action: reply) {
+                        Image(systemName: "arrowshape.turn.up.left")
+                            .font(.caption)
+                            .padding(.leading, 6)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .foregroundStyle(.secondary)
+
+            if !post.subject.isEmpty && !mediaOnly {
+                Text(post.subject).font(.headline)
+            }
+
+            if videoInline, let i = inlineIdx, post.files.indices.contains(i),
+               let url = API.shared.url(post.files[i].path) {
+                ZStack(alignment: .topTrailing) {
+                    VideoPage(url: url, isActive: true, muted: muted)
+                        .frame(height: 230)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Button { onOpen(i) } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.footnote)
+                            .padding(8)
+                            .background(Color.black.opacity(0.6), in: Circle())
+                            .foregroundStyle(.white)
+                    }
+                    .padding(6)
+                }
+            }
+
+            if !post.files.isEmpty {
+                if expand && !disableMedia {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(post.files.enumerated()), id: \.element.id) { idx, f in
+                            ExpandedMedia(file: f) { openFile(idx, f) }
+                        }
+                    }
+                } else {
+                    LazyVGrid(
+                        columns: [GridItem(
+                            .adaptive(
+                                minimum: CGFloat(thumbSize) * (mediaOnly ? 1.6 : 0.9),
+                                maximum: CGFloat(thumbSize) * (mediaOnly ? 2.4 : 1.4)
+                            ),
+                            spacing: 8
+                        )],
+                        alignment: .leading,
+                        spacing: 8
+                    ) {
+                        ForEach(Array(post.files.enumerated()), id: \.element.id) { idx, f in
+                            Thumb(file: f)
+                                .contentShape(Rectangle())
+                                .onTapGesture { openFile(idx, f) }
+                        }
+                    }
+                }
+            }
+
+            if !post.plain.isEmpty && !mediaOnly {
+                if translated != nil {
+                    Text("перевод")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                SelectableText(
+                    html: translated ?? post.html,
+                    revealed: revealed,
+                    hasSpoiler: translated == nil && hasSpoiler,
+                    size: CGFloat(postFontSize) * bodyScale / 17,
+                    light: lightFont,
+                    onReveal: { revealed = true },
+                    onLink: onLink
+                )
+            }
+
+            if replyCount > 0 && !mediaOnly {
+                HStack {
+                    Spacer()
+                    Button(action: onReplies) {
+                        Text(repliesText(replyCount))
+                            .font(.subheadline)
+                            .foregroundStyle(.tint)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Картинка на всю ширину вместо миниатюры (режим «Раскрывать картинки»).
+struct ExpandedMedia: View {
+    let file: MediaFile
+    let tap: () -> Void
+    @AppStorage("thumbSize") private var thumbSize = 110.0
+    @AppStorage("blurThumbs") private var blur = false
+
+    private var ratio: CGFloat {
+        file.width > 0 && file.height > 0 ? CGFloat(file.width) / CGFloat(file.height) : 1
+    }
+
+    var body: some View {
+        Group {
+            if file.kind == .image, let url = API.shared.url(file.path) {
+                RemoteImage(url: url, contentMode: .fit)
+                    .aspectRatio(ratio, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .blur(radius: blur ? 14 : 0)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+                Thumb(file: file, size: CGFloat(thumbSize))
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: tap)
+    }
+}
+
+/// «1 ответ», «2 ответа», «5 ответов».
+func repliesText(_ n: Int) -> String {
+    let last2 = n % 100
+    let last = n % 10
+    if last2 >= 11 && last2 <= 14 { return "\(n) ответов" }
+    if last == 1 { return "\(n) ответ" }
+    if last >= 2 && last <= 4 { return "\(n) ответа" }
+    return "\(n) ответов"
+}
+
+/// Все файлы треда одной сеткой. Можно выбрать файлы и сохранить их в Фото.
+struct GalleryView: View {
+    let files: [MediaFile]
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("thumbSize") private var thumbSize = 110.0
+    @State private var viewer: ViewerState?
+    @State private var selecting = false
+    @State private var selected = Set<String>()
+    @State private var status: String?
+    @State private var saving = false
+    @AppStorage("expandGallery") private var expandGallery = false
+    @AppStorage("disableMedia") private var disableMedia = false
+
+    private var expand: Bool { expandGallery && !disableMedia }
+
+    private func tapped(_ idx: Int, _ f: MediaFile) {
+        if selecting {
+            if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
+        } else {
+            viewer = ViewerState(files: files, index: idx)
+        }
+    }
+
+    @ViewBuilder
+    private func cell(_ idx: Int, _ f: MediaFile) -> some View {
+        Group {
+            if expand {
+                ExpandedMedia(file: f) { tapped(idx, f) }
+            } else {
+                Thumb(file: f)
+                    .contentShape(Rectangle())
+                    .onTapGesture { tapped(idx, f) }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if selecting {
+                Image(systemName: selected.contains(f.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected.contains(f.id) ? Color.blue : Color.white)
+                    .shadow(radius: 2)
+                    .padding(5)
+            }
+        }
+    }
+
+    private var savable: [MediaFile] {
+        files.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if expand {
+                    LazyVStack(spacing: 8) {
+                        ForEach(Array(files.enumerated()), id: \.element.id) { idx, f in
+                            cell(idx, f)
+                        }
+                    }
+                    .padding(4)
+                } else {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: CGFloat(thumbSize) * 0.8), spacing: 4)],
+                        spacing: 4
+                    ) {
+                        ForEach(Array(files.enumerated()), id: \.element.id) { idx, f in
+                            cell(idx, f)
+                        }
+                    }
+                    .padding(4)
+                }
+            }
+            .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Файлы треда: \(files.count)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if selecting {
+                        Button("Отмена") { selecting = false; selected = [] }
+                    } else {
+                        Menu {
+                            Button { selecting = true } label: {
+                                Label("Выбрать файлы", systemImage: "checkmark.circle")
+                            }
+                            Button {
+                                Task { await save(savable) }
+                            } label: {
+                                Label("Все в Фото (\(savable.count))", systemImage: "square.and.arrow.down.on.square")
+                            }
+                            .disabled(savable.isEmpty || saving)
+                        } label: {
+                            Text("Сохранить")
+                        }
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Закрыть") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    if selecting {
+                        Button("Все") { selected = Set(files.map { $0.id }) }
+                        Spacer()
+                        Button("В Фото (\(selected.count))") {
+                            let picked = files.filter { selected.contains($0.id) }
+                            Task { await save(picked) }
+                        }
+                        .disabled(selected.isEmpty || saving)
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let s = status {
+                    Text(s)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                        .padding(.bottom, 60)
+                        .padding(.horizontal)
+                }
+            }
+            .onChange(of: viewer?.id) { _ in
+                if let v = viewer {
+                    viewer = nil
+                    ViewerPresenter.present(v)
+                }
+            }
+        }
+    }
+
+    private func save(_ list: [MediaFile]) async {
+        let items = list.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }
+        guard !items.isEmpty else {
+            await flash("Нечего сохранять: в Фото попадают картинки, GIF и mp4/mov")
+            return
+        }
+        saving = true
+        defer { saving = false }
+        var done = 0
+        var failed = 0
+        var denied = false
+        for f in items {
+            status = "Сохраняю \(done + failed + 1) из \(items.count)…"
+            guard let url = API.shared.url(f.path) else { failed += 1; continue }
+            do {
+                try await Downloader.saveToPhotos(url, kind: f.kind)
+                done += 1
+            } catch SaveError.denied {
+                denied = true
+                break
+            } catch {
+                failed += 1
+            }
+        }
+        if denied {
+            await flash("Нет доступа к Фото. Разрешите добавление в Настройки → \(AppInfo.name) → Фото.")
+            return
+        }
+        selecting = false
+        selected = []
+        var text = "В Фото сохранено: \(done) из \(items.count)"
+        if failed > 0 { text += " (ошибок: \(failed))" }
+        await flash(text)
+    }
+
+    private func flash(_ text: String) async {
+        status = text
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        status = nil
+    }
+}

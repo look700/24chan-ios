@@ -1,0 +1,186 @@
+import SwiftUI
+
+extension Board {
+    /// Доска для взрослых: по категории или по известному списку.
+    var isNSFW: Bool {
+        category.contains("18+")
+            || ["b", "gg", "sex", "fag", "nf", "r", "rf", "soc", "media", "o", "man"].contains(id)
+    }
+}
+
+struct FavThread: Codable, Hashable, Identifiable {
+    let board: String
+    let num: Int
+    let title: String
+    var id: String { "\(board)/\(num)" }
+    var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
+}
+
+struct HistoryEntry: Codable, Hashable, Identifiable {
+    let board: String
+    let num: Int
+    let title: String
+    let date: Date
+    var id: String { "\(board)/\(num)" }
+    var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
+}
+
+/// Избранное, история, скрытые слова и треды. Хранится в UserDefaults.
+final class AppStore: ObservableObject {
+    static let shared = AppStore()
+
+    @Published var favBoards: [String] = [] {
+        didSet { AppStore.save(favBoards, "favBoards") }
+    }
+    @Published var favThreads: [FavThread] = [] {
+        didSet { AppStore.save(favThreads, "favThreads") }
+    }
+    @Published var history: [HistoryEntry] = [] {
+        didSet { AppStore.save(history, "history") }
+    }
+    @Published var hiddenWords: [String] = [] {
+        didSet { AppStore.save(hiddenWords, "hiddenWords") }
+    }
+    @Published var hiddenThreads: Set<String> = [] {
+        didSet { AppStore.save(hiddenThreads, "hiddenThreads") }
+    }
+
+    private init() { reload() }
+
+    /// Перечитывает данные из UserDefaults (после восстановления из резервной копии).
+    func reload() {
+        favBoards = AppStore.load("favBoards", [String]())
+        favThreads = AppStore.load("favThreads", [FavThread]())
+        history = AppStore.load("history", [HistoryEntry]())
+        hiddenWords = AppStore.load("hiddenWords", [String]())
+        hiddenThreads = AppStore.load("hiddenThreads", Set<String>())
+    }
+
+    private static func save<T: Encodable>(_ value: T, _ key: String) {
+        if let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    private static func load<T: Decodable>(_ key: String, _ fallback: T) -> T {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let value = try? JSONDecoder().decode(T.self, from: data) else { return fallback }
+        return value
+    }
+
+    // MARK: Избранное
+
+    func isFavBoard(_ id: String) -> Bool { favBoards.contains(id) }
+
+    func toggleFavBoard(_ id: String) {
+        if let i = favBoards.firstIndex(of: id) {
+            favBoards.remove(at: i)
+        } else {
+            favBoards.append(id)
+        }
+    }
+
+    func isFavThread(_ ref: ThreadRef) -> Bool {
+        favThreads.contains { $0.board == ref.board && $0.num == ref.num }
+    }
+
+    func toggleFavThread(_ ref: ThreadRef) {
+        if let i = favThreads.firstIndex(where: { $0.board == ref.board && $0.num == ref.num }) {
+            favThreads.remove(at: i)
+        } else {
+            favThreads.insert(FavThread(board: ref.board, num: ref.num, title: ref.title), at: 0)
+        }
+    }
+
+    // MARK: История
+
+    func addHistory(_ ref: ThreadRef) {
+        let ud = UserDefaults.standard
+        if ud.bool(forKey: "disableHistory") || ud.bool(forKey: "paranoia") { return }
+        history.removeAll { $0.board == ref.board && $0.num == ref.num }
+        history.insert(HistoryEntry(board: ref.board, num: ref.num, title: ref.title, date: Date()), at: 0)
+        if history.count > 100 { history.removeLast(history.count - 100) }
+    }
+
+    // MARK: Фильтры
+
+    func hideThread(board: String, num: Int) {
+        hiddenThreads.insert("\(board)/\(num)")
+    }
+
+    func isHidden(_ t: CatalogThread, board: String) -> Bool {
+        if hiddenThreads.contains("\(board)/\(t.num)") { return true }
+        for w in hiddenWords where !w.isEmpty {
+            if t.subject.localizedCaseInsensitiveContains(w) || t.plain.localizedCaseInsensitiveContains(w) {
+                return true
+            }
+        }
+        return false
+    }
+}
+
+/// Прогресс чтения: номер последнего просмотренного поста в каждом треде.
+/// Не ObservableObject, чтобы прокрутка не перерисовывала интерфейс.
+final class ReadStore {
+    static let shared = ReadStore()
+
+    private var data: [String: Int] = [:]
+    private var saveTask: Task<Void, Never>?
+    private let storageKey = "readProgress"
+
+    private init() { reload() }
+
+    func reload() {
+        if let d = UserDefaults.standard.data(forKey: storageKey),
+           let v = try? JSONDecoder().decode([String: Int].self, from: d) {
+            data = v
+        } else {
+            data = [:]
+        }
+    }
+
+    private func key(_ board: String, _ num: Int) -> String { "\(board)/\(num)" }
+
+    func lastRead(board: String, num: Int) -> Int? { data[key(board, num)] }
+
+    func isVisited(board: String, num: Int) -> Bool { data[key(board, num)] != nil }
+
+    func visit(board: String, num: Int) {
+        if UserDefaults.standard.bool(forKey: "paranoia") { return }
+        let k = key(board, num)
+        if data[k] == nil {
+            data[k] = 0
+            schedule()
+        }
+    }
+
+    func setLastRead(board: String, num: Int, post: Int) {
+        if UserDefaults.standard.bool(forKey: "paranoia") { return }
+        let k = key(board, num)
+        if post > (data[k] ?? 0) {
+            data[k] = post
+            schedule()
+        }
+    }
+
+    func clear() {
+        data = [:]
+        persist()
+    }
+
+    func flush() { persist() }
+
+    private func schedule() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if !Task.isCancelled { self?.persist() }
+        }
+    }
+
+    private func persist() {
+        if let d = try? JSONEncoder().encode(data) {
+            UserDefaults.standard.set(d, forKey: storageKey)
+        }
+    }
+}

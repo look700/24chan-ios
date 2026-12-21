@@ -1,0 +1,515 @@
+import SwiftUI
+import AVKit
+import WebKit
+
+/// Показывает просмотрщик поверх всего приложения: фон прозрачный, поэтому при закрытии свайпом
+/// он плавно растворяется, а не «улетает» вместе с чёрным экраном.
+enum ViewerPresenter {
+    static func present(_ state: ViewerState) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        guard let window = scene?.windows.first(where: { $0.isKeyWindow }) ?? scene?.windows.first,
+              var top = window.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        if top is UIHostingController<MediaViewer> { return }
+
+        var hostRef: UIViewController?
+        let view = MediaViewer(state: state, onClose: { animated in
+            hostRef?.dismiss(animated: animated) { hostRef = nil }
+        })
+        let host = UIHostingController(rootView: view)
+        hostRef = host
+        host.view.backgroundColor = .clear
+        host.modalPresentationStyle = .overFullScreen
+        host.modalTransitionStyle = .crossDissolve
+        top.present(host, animated: true)
+    }
+}
+
+/// Загрузка картинки через общий кэш (память → диск → сеть).
+enum ImageLoader {
+    static func load(_ url: URL) async -> UIImage? {
+        if let c = ImageCache.shared.object(forKey: url as NSURL) { return c }
+        let key = url.absoluteString
+        let disk = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let d = DiskCache.read("img", key: key) else { return nil }
+            return UIImage(data: d)
+        }.value
+        if let disk {
+            ImageCache.shared.setObject(disk, forKey: url as NSURL)
+            return disk
+        }
+        guard let data = try? await API.shared.data(url), let img = UIImage(data: data) else { return nil }
+        ImageCache.shared.setObject(img, forKey: url as NSURL)
+        Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
+        return img
+    }
+}
+
+struct MediaViewer: View {
+    let state: ViewerState
+    /// Закрыть просмотрщик (параметр — с анимацией или без).
+    let onClose: (Bool) -> Void
+    @State private var closing = false
+    @State private var index: Int
+    @State private var shareItem: ShareItem?
+    @State private var busy = false
+    @State private var errorText: String?
+    @State private var toast: String?
+    @State private var dragOffset: CGFloat = 0
+    @State private var dragIsVertical: Bool?
+    @State private var zoomed = false
+    @AppStorage("playerMuted") private var muted = false
+
+    init(state: ViewerState, onClose: @escaping (Bool) -> Void) {
+        self.state = state
+        self.onClose = onClose
+        _index = State(initialValue: state.index)
+    }
+
+    /// Прозрачность чёрного фона: при протягивании вниз фон светлеет и проступает тред.
+    private var backgroundOpacity: Double {
+        closing ? 0 : max(0.0, 1 - Double(dragOffset) / 320)
+    }
+
+    private var current: MediaFile? {
+        state.files.indices.contains(index) ? state.files[index] : nil
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(backgroundOpacity).ignoresSafeArea()
+
+            // Панель сверху отдельной полосой, чтобы не перекрывать значки системного плеера
+            VStack(spacing: 0) {
+                topBar
+                    .opacity(max(0, 1 - Double(dragOffset) / 150))
+
+                TabView(selection: $index) {
+                    ForEach(Array(state.files.enumerated()), id: \.offset) { i, f in
+                        page(for: f, active: i == index).tag(i)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .clipped()
+                .offset(y: dragOffset)
+                .scaleEffect(1 - min(dragOffset / 1500, 0.15))
+            }
+            .opacity(closing ? 0 : 1)
+        }
+        .preferredColorScheme(.dark)
+        .onChange(of: index) { _ in zoomed = false }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20)
+                .onChanged { value in
+                    guard !zoomed else { return }
+                    let t = value.translation
+                    if dragIsVertical == nil {
+                        dragIsVertical = abs(t.height) > abs(t.width)
+                    }
+                    guard dragIsVertical == true else { return }
+                    dragOffset = max(0, t.height)
+                }
+                .onEnded { value in
+                    defer { dragIsVertical = nil }
+                    guard dragIsVertical == true, !zoomed else {
+                        dragOffset = 0
+                        return
+                    }
+                    if dragOffset > 120 || (dragOffset > 40 && value.predictedEndTranslation.height > 300) {
+                        withAnimation(.easeOut(duration: 0.2)) { closing = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { onClose(false) }
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            dragOffset = 0
+                        }
+                    }
+                }
+        )
+        .sheet(item: $shareItem) { ActivityView(url: $0.url) }
+        .overlay(alignment: .bottom) {
+            if let t = toast {
+                Text(t)
+                    .font(.footnote.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Color.black.opacity(0.75), in: Capsule())
+                    .padding(.bottom, 40)
+            }
+        }
+        .alert("Ошибка", isPresented: Binding(
+            get: { errorText != nil },
+            set: { if !$0 { errorText = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
+        }
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button { onClose(true) } label: {
+                Image(systemName: "xmark.circle.fill").font(.title2)
+            }
+            Spacer()
+            if let f = current {
+                VStack(spacing: 0) {
+                    Text("\(index + 1) / \(state.files.count)").font(.subheadline.bold())
+                    Text(f.sizeText + (f.width > 0 ? " · \(f.width)×\(f.height)" : ""))
+                        .font(.caption2)
+                        .opacity(0.8)
+                }
+            }
+            Spacer()
+            if let f = current, f.kind == .video || f.kind == .vlc || f.kind == .audio {
+                Button { muted.toggle() } label: {
+                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.title3)
+                }
+                .padding(.trailing, 6)
+            }
+            if busy {
+                ProgressView().tint(.white)
+            } else {
+                Menu {
+                    Button { Task { await share() } } label: {
+                        Label("Поделиться / в Файлы", systemImage: "square.and.arrow.up")
+                    }
+                    if let f = current, f.kind == .image || f.kind == .video || f.kind == .gif {
+                        Button { Task { await saveToPhotos() } } label: {
+                            Label("Сохранить в Фото", systemImage: "photo")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.down.circle.fill").font(.title2)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(backgroundOpacity))
+    }
+
+    @ViewBuilder
+    private func page(for f: MediaFile, active: Bool) -> some View {
+        if let url = API.shared.url(f.path) {
+            switch f.kind {
+            case .image:
+                ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
+            case .gif:
+                WebMediaView(url: url, isVideo: false)
+            case .video:
+                VideoPage(url: url, isActive: active, muted: muted)
+            case .vlc:
+                VLCPage(url: url, isActive: active, muted: muted)
+            case .audio:
+                ZStack {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 80))
+                        .foregroundStyle(.white.opacity(0.4))
+                    VideoPage(url: url, isActive: active, muted: muted)
+                }
+            case .other:
+                Text("Этот тип файла нельзя показать в приложении.\nСкачайте его кнопкой сверху.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .padding()
+            }
+        } else {
+            Color.clear
+        }
+    }
+
+    private func share() async {
+        guard let f = current, let url = API.shared.url(f.path) else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let local = try await Downloader.downloadToTemp(url)
+            shareItem = ShareItem(url: local)
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
+
+extension MediaViewer {
+    fileprivate func saveToPhotos() async {
+        guard let f = current, let url = API.shared.url(f.path) else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await Downloader.saveToPhotos(url, kind: f.kind)
+            toast = "Сохранено в Фото"
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            toast = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    fileprivate func openInVLC() {
+        guard let f = current,
+              let url = API.shared.url(f.path),
+              let vlc = URL(string: "vlc://" + url.absoluteString) else { return }
+        UIApplication.shared.open(vlc) { ok in
+            if !ok { errorText = "Не удалось открыть VLC. Установите VLC for Mobile из App Store." }
+        }
+    }
+}
+
+// MARK: - Видео (mp4/mov) и аудио
+
+struct VideoPage: View {
+    let url: URL
+    let isActive: Bool
+    var muted: Bool = false
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .onAppear {
+                if player == nil {
+                    let p = AVPlayer(url: url)
+                    p.isMuted = muted
+                    if let pos = PlaybackMemory.position(for: url) {
+                        p.seek(to: CMTime(seconds: pos, preferredTimescale: 600))
+                    }
+                    player = p
+                }
+                if isActive { player?.play() }
+            }
+            .onChange(of: isActive) { active in
+                if active {
+                    player?.play()
+                } else {
+                    player?.pause()
+                    remember()
+                }
+            }
+            .onChange(of: muted) { value in player?.isMuted = value }
+            .onDisappear {
+                player?.pause()
+                remember()
+            }
+    }
+
+    private func remember() {
+        guard let p = player, let item = p.currentItem else { return }
+        let duration = item.duration.seconds
+        let current = p.currentTime().seconds
+        guard duration.isFinite, current.isFinite else { return }
+        PlaybackMemory.save(seconds: current, duration: duration, for: url)
+    }
+}
+
+// MARK: - Картинка с зумом
+
+/// Прокручиваемая картинка: щипок приближает к точке между пальцами, двойное касание — к месту касания,
+/// приближенную картинку можно свободно двигать, листание медиа при этом не срабатывает.
+final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
+    private let imageView = UIImageView()
+    private let spinner = UIActivityIndicatorView(style: .large)
+    private let failLabel = UILabel()
+    private var imageSize = CGSize.zero
+    private var laidOutSize = CGSize.zero
+    private var lastZoomed = false
+    var onZoomChange: ((Bool) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+        backgroundColor = .clear
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        minimumZoomScale = 1
+        maximumZoomScale = 6
+        bouncesZoom = true
+        decelerationRate = .fast
+
+        imageView.contentMode = .scaleToFill
+        addSubview(imageView)
+
+        spinner.color = .white
+        spinner.startAnimating()
+        addSubview(spinner)
+
+        failLabel.text = "Не удалось загрузить"
+        failLabel.textColor = UIColor(white: 1, alpha: 0.6)
+        failLabel.font = .preferredFont(forTextStyle: .footnote)
+        failLabel.isHidden = true
+        failLabel.sizeToFit()
+        addSubview(failLabel)
+
+        let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        double.numberOfTapsRequired = 2
+        addGestureRecognizer(double)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func showLoading() {
+        imageView.image = nil
+        imageSize = .zero
+        failLabel.isHidden = true
+        spinner.startAnimating()
+        setNeedsLayout()
+    }
+
+    func setImage(_ image: UIImage?) {
+        spinner.stopAnimating()
+        guard let image else {
+            failLabel.isHidden = false
+            setNeedsLayout()
+            return
+        }
+        failLabel.isHidden = true
+        imageView.image = image
+        imageSize = image.size
+        laidOutSize = .zero
+        setNeedsLayout()
+    }
+
+    func resetZoom() {
+        if zoomScale != 1 { setZoomScale(1, animated: false) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        failLabel.sizeToFit()
+        failLabel.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        if bounds.size != laidOutSize {
+            laidOutSize = bounds.size
+            fitImage()
+        }
+        centerContent()
+    }
+
+    private func fitImage() {
+        guard imageSize.width > 0, imageSize.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+        zoomScale = 1
+        let s = min(bounds.width / imageSize.width, bounds.height / imageSize.height)
+        // без «лишних» долей пикселя, иначе прокрутка перехватывает жесты у листания и закрытия
+        let fitted = CGSize(
+            width: min(imageSize.width * s, bounds.width),
+            height: min(imageSize.height * s, bounds.height)
+        )
+        imageView.frame = CGRect(origin: .zero, size: fitted)
+        contentSize = fitted
+        maximumZoomScale = max(4, imageSize.width / max(fitted.width, 1) * 2)
+        centerContent()
+        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+    }
+
+    private func centerContent() {
+        let x = max((bounds.width - contentSize.width) / 2, 0)
+        let y = max((bounds.height - contentSize.height) / 2, 0)
+        let inset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+        if contentInset != inset { contentInset = inset }
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        imageView.image == nil ? nil : imageView
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centerContent()
+        let zoomed = zoomScale > 1.02
+        if zoomed != lastZoomed {
+            lastZoomed = zoomed
+            onZoomChange?(zoomed)
+        }
+    }
+
+    @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
+        guard imageView.image != nil else { return }
+        if zoomScale > 1.05 {
+            setZoomScale(1, animated: true)
+            return
+        }
+        let target = min(3, maximumZoomScale)
+        let p = g.location(in: imageView)
+        let w = bounds.width / target
+        let h = bounds.height / target
+        zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
+    }
+}
+
+struct ZoomableImage: UIViewRepresentable {
+    let url: URL
+    var isActive: Bool = true
+    @Binding var isZoomed: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> ZoomScrollView {
+        let v = ZoomScrollView()
+        context.coordinator.view = v
+        v.onZoomChange = { z in DispatchQueue.main.async { isZoomed = z } }
+        context.coordinator.start(url)
+        return v
+    }
+
+    func updateUIView(_ v: ZoomScrollView, context: Context) {
+        v.onZoomChange = { z in DispatchQueue.main.async { isZoomed = z } }
+        if context.coordinator.url != url { context.coordinator.start(url) }
+        // Страница ушла с экрана: возвращаем масштаб, чтобы при возврате картинка была целой
+        if !isActive { v.resetZoom() }
+    }
+
+    static func dismantleUIView(_ uiView: ZoomScrollView, coordinator: Coordinator) {
+        coordinator.task?.cancel()
+    }
+
+    final class Coordinator {
+        var url: URL?
+        weak var view: ZoomScrollView?
+        var task: Task<Void, Never>?
+
+        func start(_ url: URL) {
+            self.url = url
+            task?.cancel()
+            view?.showLoading()
+            task = Task { [weak self] in
+                let img = await ImageLoader.load(url)
+                if Task.isCancelled { return }
+                await MainActor.run { self?.view?.setImage(img) }
+            }
+        }
+    }
+}
+
+// MARK: - GIF и WebM через WKWebView
+
+struct WebMediaView: UIViewRepresentable {
+    let url: URL
+    let isVideo: Bool
+
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.allowsInlineMediaPlayback = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        let web = WKWebView(frame: .zero, configuration: cfg)
+        web.isOpaque = false
+        web.backgroundColor = .black
+        web.scrollView.backgroundColor = .black
+
+        let style = "width:100%;height:100%;object-fit:contain"
+        let src = url.absoluteString
+        let tag = isVideo
+            ? "<video src=\"\(src)\" controls autoplay loop playsinline style=\"\(style)\"></video>"
+            : "<img src=\"\(src)\" style=\"\(style)\">"
+        let html = """
+        <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        </head><body style="margin:0;background:#000;height:100vh">\(tag)</body></html>
+        """
+        web.loadHTMLString(html, baseURL: URL(string: API.shared.referer(for: url)) ?? API.shared.baseURL)
+        return web
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}

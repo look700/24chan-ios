@@ -1,0 +1,240 @@
+import SwiftUI
+
+/// Проверка избранных тредов: сколько в них новых постов.
+@MainActor
+final class FavStatusVM: ObservableObject {
+    @Published var nums: [String: [Int]] = [:]
+    @Published var gone: Set<String> = []
+    @Published var checking = false
+    private var lastCheck = Date.distantPast
+
+    func refresh(_ threads: [FavThread], force: Bool) async {
+        guard !checking else { return }
+        if !force && Date().timeIntervalSince(lastCheck) < 30 { return }
+        checking = true
+        defer { checking = false }
+        for t in threads {
+            if Task.isCancelled { return }
+            do {
+                let posts = try await API.shared.thread(board: t.board, num: t.num)
+                nums[t.id] = posts.map { $0.num }
+                gone.remove(t.id)
+            } catch {
+                if error.isNotFound { gone.insert(t.id) }
+            }
+        }
+        lastCheck = Date()
+        if UserDefaults.standard.bool(forKey: "autoRemoveGone") {
+            let ids = gone
+            AppStore.shared.favThreads.removeAll { ids.contains($0.id) }
+        }
+    }
+
+    /// nil — тред ни разу не открывали; иначе число новых постов.
+    func unread(_ t: FavThread) -> Int? {
+        guard let list = nums[t.id] else { return nil }
+        let last = ReadStore.shared.lastRead(board: t.board, num: t.num) ?? 0
+        if last == 0 { return nil }
+        return list.filter { $0 > last }.count
+    }
+
+    func total(_ t: FavThread) -> Int? {
+        guard let list = nums[t.id] else { return nil }
+        return max(0, list.count - 1)
+    }
+}
+
+struct FavoritesView: View {
+    @ObservedObject private var store = AppStore.shared
+    @StateObject private var status = FavStatusVM()
+    @State private var tick = 0
+    @AppStorage("favSort") private var favSort = 0
+    @AppStorage("favGroup") private var favGroup = false
+    @AppStorage("slowConnection") private var slow = false
+
+    private func board(_ id: String) -> Board {
+        Board.fallback.first { $0.id == id } ?? Board(id: id, name: id, category: "")
+    }
+
+    private var threads: [FavThread] {
+        switch favSort {
+        case 1: return Array(store.favThreads.reversed())
+        case 2: return store.favThreads.sorted { $0.num > $1.num }
+        case 3: return store.favThreads.sorted { $0.num < $1.num }
+        case 4: return store.favThreads.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        default: return store.favThreads
+        }
+    }
+
+    private var grouped: [(String, [FavThread])] {
+        var dict: [String: [FavThread]] = [:]
+        for t in threads { dict[t.board, default: []].append(t) }
+        return dict.keys.sorted().map { ($0, dict[$0] ?? []) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if store.favBoards.isEmpty && store.favThreads.isEmpty {
+                    EmptyStateView(
+                        icon: "star",
+                        title: "Пока ничего нет",
+                        message: "Добавляйте доски и треды в избранное свайпом вправо или через контекстное меню."
+                    )
+                } else {
+                    List {
+                        if !store.favBoards.isEmpty {
+                            Section("Доски") {
+                                ForEach(store.favBoards, id: \.self) { id in
+                                    let b = board(id)
+                                    NavigationLink(value: b) {
+                                        HStack(spacing: 12) {
+                                            Text(displayBoard(id))
+                                                .font(.system(.body, design: .monospaced))
+                                                .foregroundStyle(.tint)
+                                                .frame(width: 64, alignment: .leading)
+                                            Text(b.name)
+                                        }
+                                    }
+                                }
+                                .onDelete { store.favBoards.remove(atOffsets: $0) }
+                            }
+                        }
+                        if !store.favThreads.isEmpty {
+                            if favGroup {
+                                ForEach(grouped, id: \.0) { group in
+                                    Section(displayBoard(group.0)) {
+                                        ForEach(group.1) { threadRow($0) }
+                                    }
+                                }
+                            } else {
+                                Section("Треды") {
+                                    ForEach(threads) { threadRow($0) }
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                    .background(Color(uiColor: .systemGroupedBackground))
+                }
+            }
+            .navigationTitle("Избранное")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    RefreshButton { await status.refresh(store.favThreads, force: true) }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Picker("Сортировка", selection: $favSort) {
+                            Text("Сначала новые").tag(0)
+                            Text("Сначала старые").tag(1)
+                            Text("По номеру треда (новые)").tag(2)
+                            Text("По номеру треда (старые)").tag(3)
+                            Text("По названию").tag(4)
+                        }
+                        Toggle("Группировать по доскам", isOn: $favGroup)
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down.circle")
+                    }
+                }
+            }
+            .refreshable { await status.refresh(store.favThreads, force: true) }
+            .task { if !slow { await status.refresh(store.favThreads, force: false) } }
+            .onAppear { tick += 1 }
+            .appDestinations()
+        }
+    }
+
+    private func threadRow(_ t: FavThread) -> some View {
+        NavigationLink(value: t.ref) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.title).lineLimit(2)
+                    Text("\(displayBoard(t.board)) № \(String(t.num))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                badge(for: t)
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) {
+                store.favThreads.removeAll { $0.id == t.id }
+            } label: {
+                Label("Удалить", systemImage: "trash")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func badge(for t: FavThread) -> some View {
+        let _ = tick
+        if status.gone.contains(t.id) {
+            Text("утонул")
+                .font(.caption)
+                .foregroundStyle(.red)
+        } else if let n = status.unread(t) {
+            if n > 0 {
+                Text("+\(n)")
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.blue, in: Capsule())
+            }
+        } else if let total = status.total(t) {
+            Text(repliesText(total))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct HistoryView: View {
+    @ObservedObject private var store = AppStore.shared
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if store.history.isEmpty {
+                    EmptyStateView(
+                        icon: "clock.arrow.circlepath",
+                        title: "История пока пуста",
+                        message: "Открытые треды будут появляться здесь. Историю можно отключить в настройках приватности."
+                    )
+                } else {
+                    List {
+                        ForEach(store.history) { h in
+                            NavigationLink(value: h.ref) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(h.title).lineLimit(2)
+                                    HStack(spacing: 6) {
+                                        Text("\(displayBoard(h.board)) № \(String(h.num))")
+                                        Text("·")
+                                        Text(h.date, style: .relative)
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .onDelete { store.history.remove(atOffsets: $0) }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                    .background(Color(uiColor: .systemGroupedBackground))
+                }
+            }
+            .navigationTitle("История")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if !store.history.isEmpty {
+                        Button("Очистить", role: .destructive) { store.history = [] }
+                    }
+                }
+            }
+            .appDestinations()
+        }
+    }
+}

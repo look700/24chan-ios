@@ -1,0 +1,185 @@
+import SwiftUI
+import MobileVLCKit
+
+/// Управляет плеером VLC для файлов, которые не умеет играть система (webm, mkv, ogg и т. п.).
+final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
+    let player = VLCMediaPlayer()
+
+    @Published var position: Double = 0
+    @Published var isPlaying = false
+    @Published var timeText = "0:00 / 0:00"
+    @Published var failed = false
+
+    var muted = false {
+        didSet { applyMute() }
+    }
+    var resumeSeconds: Double?
+
+    private var lengthSeconds: Double {
+        let ms = (player.media?.length.value as NSNumber?)?.intValue ?? 0
+        return Double(ms) / 1000
+    }
+
+    private func applyMute() {
+        player.audio?.volume = muted ? 0 : 100
+    }
+
+    /// Запоминает место остановки для длинных видео.
+    func remember(_ url: URL) {
+        let length = lengthSeconds
+        guard length > 0 else { return }
+        PlaybackMemory.save(seconds: Double(player.position) * length, duration: length, for: url)
+    }
+
+    override init() {
+        super.init()
+        player.delegate = self
+    }
+
+    func load(_ url: URL) {
+        failed = false
+        let media = VLCMedia(url: url)
+        media.addOption(":http-referrer=\(API.shared.referer(for: url))")
+        player.media = media
+    }
+
+    func play() {
+        if !player.isPlaying { player.play() }
+    }
+
+    func pause() {
+        if player.isPlaying { player.pause() }
+    }
+
+    func toggle() {
+        if player.isPlaying { player.pause() } else { player.play() }
+    }
+
+    func stop() {
+        player.stop()
+    }
+
+    // MARK: VLCMediaPlayerDelegate
+
+    func mediaPlayerStateChanged(_ aNotification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isPlaying = self.player.isPlaying
+            switch self.player.state {
+            case .playing:
+                self.applyMute()
+                if let s = self.resumeSeconds {
+                    let length = self.lengthSeconds
+                    if length > 0 { self.player.position = Float(s / length) }
+                    self.resumeSeconds = nil
+                }
+            case .ended:
+                // зацикливаем, как в браузере
+                self.player.stop()
+                self.player.play()
+            case .error:
+                self.failed = true
+            default:
+                break
+            }
+        }
+    }
+
+    func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.position = Double(self.player.position)
+            let current = self.player.time.stringValue ?? "0:00"
+            let total = self.player.media?.length.stringValue ?? "0:00"
+            self.timeText = "\(current) / \(total)"
+        }
+    }
+}
+
+struct VLCSurface: UIViewRepresentable {
+    let controller: VLCController
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        controller.player.drawable = view
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+/// Страница просмотрщика с плеером VLC и простыми кнопками управления.
+struct VLCPage: View {
+    let url: URL
+    let isActive: Bool
+    var muted: Bool = false
+    @StateObject private var vc = VLCController()
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            VLCSurface(controller: vc)
+                .onTapGesture { vc.toggle() }
+
+            if vc.failed {
+                Text("Не удалось воспроизвести файл. Скачайте его через меню сверху справа.")
+                    .font(.footnote)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.bottom, 110)
+                    .padding(.horizontal)
+            }
+
+            controls
+        }
+        .onAppear {
+            vc.load(url)
+            vc.muted = muted
+            vc.resumeSeconds = PlaybackMemory.position(for: url)
+            if isActive { vc.play() }
+        }
+        .onChange(of: isActive) { active in
+            if active {
+                vc.play()
+            } else {
+                vc.remember(url)
+                vc.pause()
+            }
+        }
+        .onChange(of: muted) { value in vc.muted = value }
+        .onDisappear {
+            vc.remember(url)
+            vc.stop()
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            Button { vc.toggle() } label: {
+                Image(systemName: vc.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.title3)
+                    .frame(width: 28)
+            }
+            Slider(
+                value: Binding(
+                    get: { vc.position },
+                    set: { newValue in
+                        vc.player.position = Float(newValue)
+                        vc.position = newValue
+                    }
+                ),
+                in: 0...1
+            )
+            Text(vc.timeText)
+                .font(.caption.monospacedDigit())
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal)
+        .padding(.bottom, 34)
+    }
+}

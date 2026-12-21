@@ -1,0 +1,238 @@
+import Foundation
+
+enum APIError: LocalizedError {
+    case http(Int)
+    case badURL
+    case empty
+
+    var errorDescription: String? {
+        switch self {
+        case .http(let code): return code == 404 ? "Не найдено (404). Тред мог утонуть." : "Ошибка сервера: \(code)"
+        case .badURL: return "Неверный адрес"
+        case .empty: return "Пустой ответ сервера"
+        }
+    }
+}
+
+extension Error {
+    /// Сервер ответил 404 (тред удалён или утонул).
+    var isNotFound: Bool {
+        if let e = self as? APIError, case .http(let code) = e { return code == 404 }
+        return false
+    }
+}
+
+final class API {
+    static let shared = API()
+
+    private let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+    /// Нормализует пользовательский домен. Разрешён только hostname без порта,
+    /// пути, учётных данных и query-параметров.
+    static func normalizedHost(_ raw: String) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !value.isEmpty else { return nil }
+
+        let candidate: String
+        if value.contains("://") {
+            guard let parts = URLComponents(string: value),
+                  ["https", "http"].contains(parts.scheme?.lowercased() ?? ""),
+                  parts.user == nil, parts.password == nil, parts.port == nil,
+                  parts.query == nil, parts.fragment == nil,
+                  parts.path.isEmpty || parts.path == "/",
+                  let parsedHost = parts.host else { return nil }
+            candidate = parsedHost
+        } else {
+            guard !value.contains("/"), !value.contains("\\"),
+                  !value.contains("@"), !value.contains("?"), !value.contains("#"),
+                  !value.contains(":" ) else { return nil }
+            candidate = value
+        }
+
+        guard candidate.count <= 253, candidate.contains(".") else { return nil }
+        let labels = candidate.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2 else { return nil }
+        for label in labels {
+            guard !label.isEmpty, label.count <= 63,
+                  label.first?.isLetter == true || label.first?.isNumber == true,
+                  label.last?.isLetter == true || label.last?.isNumber == true,
+                  label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+        }
+        return candidate
+    }
+
+    /// Домен сайта, настраивается в приложении.
+    var host: String {
+        let saved = UserDefaults.standard.string(forKey: "host") ?? "2ch.su"
+        return Self.normalizedHost(saved) ?? "2ch.su"
+    }
+
+    var baseURL: URL { URL(string: "https://\(host)") ?? URL(string: "https://2ch.su")! }
+
+    func url(_ path: String) -> URL? {
+        let value = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        if value.hasPrefix("//") {
+            return URL(string: "https:\(value)")
+        }
+        if let parts = URLComponents(string: value), parts.scheme != nil {
+            guard parts.scheme?.lowercased() == "https",
+                  parts.user == nil, parts.password == nil,
+                  let host = parts.host, !host.isEmpty else { return nil }
+            return parts.url
+        }
+        guard let resolved = URL(string: value, relativeTo: baseURL)?.absoluteURL,
+              resolved.scheme == "https",
+              resolved.host?.lowercased() == baseURL.host?.lowercased() else { return nil }
+        return resolved
+    }
+
+    func request(_ url: URL) -> URLRequest {
+        var req = URLRequest(url: url)
+        req.timeoutInterval = UserDefaults.standard.bool(forKey: "slowConnection") ? 60 : 30
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let value = referer(for: url) {
+            req.setValue(value, forHTTPHeaderField: "Referer")
+        }
+        return req
+    }
+
+    /// Не передаём адрес 2ch сторонним хостам: Referer может раскрывать
+    /// посещаемую доску/тред внешнему CDN или произвольному URL из ответа API.
+    func referer(for url: URL) -> String? {
+        guard let host = url.host?.lowercased() else { return nil }
+        if host == "4cdn.org" || host.hasSuffix(".4cdn.org") || host == "4chan.org" || host.hasSuffix(".4chan.org") {
+            return FourChan.webHost + "/"
+        }
+        guard host == self.host || host.hasSuffix(".\(self.host)") else { return nil }
+        return baseURL.absoluteString + "/"
+    }
+
+    /// Адрес треда на сайте (для «Открыть» и «Поделиться»).
+    func webURL(board: String, num: Int) -> URL? {
+        if FourChan.isFour(board) { return FourChan.webURL(board: board, num: num) }
+        return url("/\(board)/res/\(num).html")
+    }
+
+    // MARK: 4chan
+
+    func fourBoards() async -> [Board]? {
+        guard let url = URL(string: FourChan.apiHost + "/boards.json"),
+              let d = try? await data(url) else { return nil }
+        return FourChan.parseBoards(d)
+    }
+
+    func data(_ url: URL) async throws -> Data {
+        do {
+            let (d, resp) = try await URLSession.shared.data(for: request(url))
+            if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+                logNet("HTTP \(h.statusCode)", url)
+                throw APIError.http(h.statusCode)
+            }
+            return d
+        } catch let e as APIError {
+            throw e
+        } catch {
+            if (error as? URLError)?.code != .cancelled { logNet(error.localizedDescription, url) }
+            throw error
+        }
+    }
+
+    /// Пишет в журнал сетевую ошибку (для картинок и видео 404 не считается ошибкой).
+    private func logNet(_ text: String, _ url: URL) {
+        let ext = url.pathExtension.lowercased()
+        let media = ["jpg", "jpeg", "png", "gif", "webp", "mp4", "webm", "mkv", "mov"].contains(ext)
+        if media && text == "HTTP 404" { return }
+        AppLog.add("сеть", "\(url.host ?? "") \(url.path): \(text)")
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from d: Data, what: String) throws -> T {
+        do {
+            return try JSONDecoder().decode(type, from: d)
+        } catch {
+            AppLog.add("разбор", "\(what): \(error)")
+            throw error
+        }
+    }
+
+    // MARK: Доски
+
+    func boards() async -> [Board]? {
+        for path in ["/api/mobile/v2/boards", "/makaba/mobile.fcgi?task=get_boards"] {
+            guard let url = url(path), let d = try? await data(url) else { continue }
+            if let arr = try? JSONDecoder().decode([Board].self, from: d) {
+                let list = arr.filter { !$0.id.isEmpty }
+                if !list.isEmpty { return list }
+            }
+            if let dict = try? JSONDecoder().decode([String: [Board]].self, from: d) {
+                let list = dict.values.flatMap { $0 }.filter { !$0.id.isEmpty }
+                    .sorted { ($0.category, $0.id) < ($1.category, $1.id) }
+                if !list.isEmpty { return list }
+            }
+        }
+        return nil
+    }
+
+    // MARK: Каталог
+
+    private struct CatalogResponse: Decodable {
+        let threads: [CatalogThread]
+    }
+
+    func catalog(board: String, byNum: Bool) async throws -> [CatalogThread] {
+        let file = byNum ? "catalog_num.json" : "catalog.json"
+        if FourChan.isFour(board) {
+            guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/catalog.json") else { throw APIError.badURL }
+            let raw = try await data(u)
+            let converted = try FourChan.catalogJSON(raw, board: board, byNum: byNum)
+            let list = try decode(CatalogResponse.self, from: converted, what: "каталог \(board)").threads
+            DiskCache.write("catalog", key: "\(board)/\(file)", data: converted)
+            return list
+        }
+        guard let url = url("/\(board)/\(file)") else { throw APIError.badURL }
+        let d = try await data(url)
+        let threads = try decode(CatalogResponse.self, from: d, what: "каталог \(board)").threads
+        DiskCache.write("catalog", key: "\(board)/\(file)", data: d)
+        return threads
+    }
+
+    /// Сохранённая копия каталога (если нет сети).
+    func cachedCatalog(board: String, byNum: Bool) -> [CatalogThread]? {
+        let file = byNum ? "catalog_num.json" : "catalog.json"
+        guard let d = DiskCache.read("catalog", key: "\(board)/\(file)") else { return nil }
+        return try? JSONDecoder().decode(CatalogResponse.self, from: d).threads
+    }
+
+    // MARK: Тред
+
+    private struct ThreadResponse: Decodable {
+        struct Inner: Decodable { let posts: [Post] }
+        let threads: [Inner]
+    }
+
+    func thread(board: String, num: Int) async throws -> [Post] {
+        if FourChan.isFour(board) {
+            guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/thread/\(num).json") else { throw APIError.badURL }
+            let raw = try await data(u)
+            let converted = try FourChan.threadJSON(raw, board: board)
+            let posts = try decode(ThreadResponse.self, from: converted, what: "тред \(board)/\(num)").threads.first?.posts ?? []
+            if posts.isEmpty { throw APIError.empty }
+            DiskCache.write("threads", key: "\(board)/\(num)", data: converted)
+            return posts
+        }
+        guard let url = url("/\(board)/res/\(num).json") else { throw APIError.badURL }
+        let d = try await data(url)
+        let posts = try decode(ThreadResponse.self, from: d, what: "тред \(board)/\(num)").threads.first?.posts ?? []
+        if posts.isEmpty { throw APIError.empty }
+        DiskCache.write("threads", key: "\(board)/\(num)", data: d)
+        return posts
+    }
+
+    /// Сохранённая копия треда: открывается без сети и когда тред утонул.
+    func cachedThread(board: String, num: Int) -> [Post]? {
+        guard let d = DiskCache.read("threads", key: "\(board)/\(num)") else { return nil }
+        guard let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
+              let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
+        return posts
+    }
+}

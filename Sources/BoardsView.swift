@@ -1,0 +1,168 @@
+import SwiftUI
+
+@MainActor
+final class BoardsVM: ObservableObject {
+    @Published var boards: [Board] = Board.fallback
+    @Published var fourBoards: [Board] = []
+    @Published var loading = false
+
+    func load() async {
+        loading = true
+        defer { loading = false }
+        if UserDefaults.standard.integer(forKey: "source") == 1 {
+            if let list = await API.shared.fourBoards() { fourBoards = list }
+        } else if let list = await API.shared.boards() {
+            boards = list
+        }
+    }
+}
+
+struct BoardsView: View {
+    @StateObject private var vm = BoardsVM()
+    @ObservedObject private var store = AppStore.shared
+    @State private var search = ""
+    @AppStorage("host") private var host = "2ch.su"
+    @AppStorage("source") private var source = 0
+    @AppStorage("hideNSFW") private var hideNSFW = false
+    @AppStorage("hideFavBoards") private var hideFavBoards = false
+
+    private var visible: [Board] {
+        (source == 1 ? vm.fourBoards : vm.boards).filter {
+            (!hideNSFW || !$0.isNSFW)
+                && (search.isEmpty
+                    || $0.id.localizedCaseInsensitiveContains(search)
+                    || $0.name.localizedCaseInsensitiveContains(search))
+        }
+    }
+
+    private var favorites: [Board] {
+        store.favBoards.compactMap { id in visible.first { $0.id == id } }
+    }
+
+    private var groups: [(String, [Board])] {
+        var order: [String] = []
+        var dict: [String: [Board]] = [:]
+        for b in visible {
+            if dict[b.category] == nil { order.append(b.category) }
+            dict[b.category, default: []].append(b)
+        }
+        return order.map { ($0, dict[$0] ?? []) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(alignment: .center, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(source == 1 ? "4chan boards" : "Каталог досок")
+                                .font(.title3.bold())
+                            Text(source == 1 ? "Выбери раздел и открой каталог тредов" : "Обсуждения, изображения и новые треды")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Text("\(visible.count) досок доступно")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tint)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: source == 1 ? "globe.americas.fill" : "bubble.left.and.bubble.right.fill")
+                            .font(.system(size: 30, weight: .semibold))
+                            .foregroundStyle(.tint)
+                            .frame(width: 62, height: 62)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        LinearGradient(
+                            colors: [Color.accentColor.opacity(0.13), Color.accentColor.opacity(0.035)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 20)
+                    )
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+                if source == 1 && vm.fourBoards.isEmpty {
+                    Text(vm.loading
+                         ? "Загрузка списка досок 4chan…"
+                         : "Не удалось загрузить список досок 4chan. Потяните вниз, чтобы повторить.")
+                        .foregroundStyle(.secondary)
+                }
+                if search.isEmpty && !favorites.isEmpty && !hideFavBoards {
+                    Section("Избранное") {
+                        ForEach(favorites) { boardRow($0) }
+                    }
+                }
+                ForEach(groups, id: \.0) { group in
+                    Section(group.0) {
+                        ForEach(group.1) { boardRow($0) }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .background(TabBarAutoHide())
+            .navigationTitle(host)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, prompt: "Поиск доски")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    RefreshButton { await vm.load() }
+                }
+                ToolbarItem(placement: .principal) {
+                    Picker("Сайт", selection: $source) {
+                        Text("2ch").tag(0)
+                        Text("4chan").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 190)
+                }
+            }
+            .refreshable { await vm.load() }
+            .task(id: "\(host)-\(source)") { await vm.load() }
+            .appDestinations()
+        }
+    }
+
+    private func boardRow(_ board: Board) -> some View {
+        let fav = store.isFavBoard(board.id)
+        return NavigationLink(value: board) {
+            HStack(spacing: 12) {
+                Text("/\(FourChan.raw(board.id))/")
+                    .font(.system(.caption.bold(), design: .monospaced))
+                    .foregroundStyle(.tint)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(Color.accentColor.opacity(0.10), in: Capsule())
+                    .frame(width: 76, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(board.name)
+                    if !board.info.isEmpty {
+                        Text(board.info)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                if fav {
+                    Image(systemName: "star.fill")
+                        .font(.caption)
+                        .foregroundStyle(.yellow)
+                }
+            }
+        }
+        .swipeActions(edge: .leading) {
+            Button {
+                store.toggleFavBoard(board.id)
+            } label: {
+                Label(fav ? "Убрать" : "В избранное", systemImage: fav ? "star.slash" : "star")
+            }
+            .tint(.yellow)
+        }
+    }
+}
