@@ -278,6 +278,7 @@ struct VideoPage: View {
     let isActive: Bool
     var muted: Bool = false
     @State private var player: AVPlayer?
+    @State private var playerURL: URL?
 
     var body: some View {
         VideoPlayer(player: player)
@@ -291,6 +292,13 @@ struct VideoPage: View {
                     releasePlayback()
                 }
             }
+            .onChange(of: url) { _ in
+                // SwiftUI может переиспользовать страницу плеера для другого файла.
+                if playerURL != url {
+                    releasePlayback()
+                    if isActive { startPlayback() }
+                }
+            }
             .onChange(of: muted) { value in player?.isMuted = value }
             .onDisappear {
                 releasePlayback()
@@ -299,31 +307,37 @@ struct VideoPage: View {
 
     /// Не создаём декодер для соседних страниц галереи, пока они не активны.
     private func startPlayback() {
-        if player == nil {
-            let newPlayer = AVPlayer(url: url)
-            newPlayer.isMuted = muted
-            if let position = PlaybackMemory.position(for: url) {
-                newPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
-            }
-            player = newPlayer
+        if let player, playerURL == url {
+            player.play()
+            return
         }
-        player?.play()
+        if player != nil { releasePlayback() }
+
+        let newPlayer = AVPlayer(url: url)
+        newPlayer.isMuted = muted
+        if let position = PlaybackMemory.position(for: url) {
+            newPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+        }
+        playerURL = url
+        player = newPlayer
+        newPlayer.play()
     }
 
-    /// Сохраняем позицию и полностью отвязываем AVPlayerItem, освобождая буфер и декодер.
+    /// Сохраняем позицию именно для того URL, который создал текущий AVPlayer.
     private func releasePlayback() {
-        remember()
+        if let playerURL { remember(for: playerURL) }
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
+        playerURL = nil
     }
 
-    private func remember() {
-        guard let p = player, let item = p.currentItem else { return }
+    private func remember(for mediaURL: URL) {
+        guard let player, let item = player.currentItem else { return }
         let duration = item.duration.seconds
-        let current = p.currentTime().seconds
+        let current = player.currentTime().seconds
         guard duration.isFinite, current.isFinite else { return }
-        PlaybackMemory.save(seconds: current, duration: duration, for: url)
+        PlaybackMemory.save(seconds: current, duration: duration, for: mediaURL)
     }
 }
 
