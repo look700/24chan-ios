@@ -359,7 +359,26 @@ final class API {
         guard let data = DiskCache.read("threads", key: key)
             ?? DiskCache.read("archiveThreads", key: key) else { throw APIError.empty }
         DiskCache.write("archiveThreads", key: key, data: data)
-        return data.count
+
+        // Сохраняем вложения отдельно: изображения смогут открываться через ImageLoader,
+        // а видео/аудио — как локальные file URL без сетевого подключения.
+        let posts = (try? JSONDecoder().decode(ThreadResponse.self, from: data).threads.first?.posts) ?? []
+        let files = posts.flatMap { $0.files }
+        var seen = Set<String>()
+        var totalBytes = data.count
+        for file in files where seen.insert(file.path).inserted {
+            guard let mediaURL = url(file.path) else { continue }
+            let mediaKey = mediaURL.absoluteString
+            if let existing = DiskCache.read("archiveMedia", key: mediaKey) {
+                totalBytes += existing.count
+                continue
+            }
+            if let mediaData = try? await self.data(mediaURL) {
+                DiskCache.write("archiveMedia", key: mediaKey, data: mediaData)
+                totalBytes += mediaData.count
+            }
+        }
+        return totalBytes
     }
 
     /// Сохранённая копия треда: сначала ищем в постоянном архиве, затем в обычном кэше.
