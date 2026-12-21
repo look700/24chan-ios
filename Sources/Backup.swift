@@ -10,6 +10,8 @@ enum Backup {
     ]
     /// Эти ключи не переносим: сессию сайта и журнал.
     private static let skipKeys: Set<String> = ["passLoggedIn", "appLogEntries"]
+    private static let maximumImportSize = 10 * 1024 * 1024
+    private static let maximumValueCount = 10_000
 
     private static func allowed(_ key: String) -> Bool {
         if skipKeys.contains(key) { return false }
@@ -34,10 +36,14 @@ enum Backup {
 
     /// Возвращает число восстановленных значений или nil, если файл не подходит.
     static func restore(_ data: Data) -> Int? {
-        guard let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+        // Не разбираем чрезмерно большие файлы и принимаем только известную версию формата.
+        guard data.count <= maximumImportSize,
+              let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
               let root = obj as? [String: Any],
               (root["app"] as? String) == "Reader2ch",
-              let values = root["values"] as? [String: Any] else { return nil }
+              (root["format"] as? Int) == 1,
+              let values = root["values"] as? [String: Any],
+              values.count <= maximumValueCount else { return nil }
         var count = 0
         for (k, v) in values where allowed(k) {
             UserDefaults.standard.set(v, forKey: k)
