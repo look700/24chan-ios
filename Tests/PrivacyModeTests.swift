@@ -40,11 +40,12 @@ final class PrivacyModeTests: XCTestCase {
         defaults.set(true, forKey: "paranoia")
         XCTAssertNil(PlaybackMemory.position(for: url))
     }
+
     func testOwnPostMarkersAreHiddenButPreservedInPrivacyMode() {
         let defaults = UserDefaults.standard
         let previousPrivacy = defaults.object(forKey: "paranoia")
         let previousPosts = defaults.stringArray(forKey: "myPosts")
-        let board = "privacy-test-\\(UUID().uuidString)"
+        let board = "privacy-test-\(UUID().uuidString)"
         let postNumber = 123456
 
         defer {
@@ -55,14 +56,14 @@ final class PrivacyModeTests: XCTestCase {
             MyPosts.reload()
         }
 
-        defaults.set([ "\\(board)/\\(postNumber)" ], forKey: "myPosts")
+        defaults.set([ "\(board)/\(postNumber)" ], forKey: "myPosts")
         defaults.set(false, forKey: "paranoia")
         MyPosts.reload()
         XCTAssertTrue(MyPosts.contains(board: board, num: postNumber))
 
         defaults.set(true, forKey: "paranoia")
         XCTAssertFalse(MyPosts.contains(board: board, num: postNumber))
-        XCTAssertEqual(defaults.stringArray(forKey: "myPosts"), [ "\\(board)/\\(postNumber)" ])
+        XCTAssertEqual(defaults.stringArray(forKey: "myPosts"), [ "\(board)/\(postNumber)" ])
 
         defaults.set(false, forKey: "paranoia")
         XCTAssertTrue(MyPosts.contains(board: board, num: postNumber))
