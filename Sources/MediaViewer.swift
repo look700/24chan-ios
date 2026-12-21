@@ -291,8 +291,12 @@ struct VideoPage: View {
             }
             .onChange(of: muted) { value in player?.isMuted = value }
             .onDisappear {
-                player?.pause()
+                // Сначала сохраняем позицию, затем отвязываем AVPlayerItem:
+                // это освобождает сетевой буфер и декодер при закрытии страницы.
                 remember()
+                player?.pause()
+                player?.replaceCurrentItem(with: nil)
+                player = nil
             }
     }
 
