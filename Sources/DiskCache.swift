@@ -116,7 +116,17 @@ enum DiskCache {
 
     static func clear() {
         try? FileManager.default.removeItem(at: cacheRoot)
-        try? FileManager.default.removeItem(at: offlineRoot)
+        ensureOfflineRoot()
+        // Явно сохранённые пользователем треды — архив, а не временный кэш.
+        // Очищаем остальные снимки, но оставляем папку archiveThreads нетронутой.
+        if let items = try? FileManager.default.contentsOfDirectory(
+            at: offlineRoot,
+            includingPropertiesForKeys: nil
+        ) {
+            for item in items where item.lastPathComponent != "archiveThreads" {
+                try? FileManager.default.removeItem(at: item)
+            }
+        }
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         ensureOfflineRoot()
         maintenanceLock.lock()
