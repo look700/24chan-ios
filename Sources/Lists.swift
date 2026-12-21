@@ -394,6 +394,8 @@ struct HistoryView: View {
 /// Быстрый список открытых тредов — восстанавливается после перезапуска.
 struct OfflineArchiveView: View {
     @StateObject private var archive = OfflineArchiveStore.shared
+    @State private var retryingID: String?
+    @State private var archiveMessage: String?
 
     var body: some View {
         List {
@@ -416,9 +418,15 @@ struct OfflineArchiveView: View {
                     let missingThreads = archive.entries.filter {
                         API.shared.cachedArchivedThread(board: $0.board, num: $0.num) == nil
                     }.count
-                    let missingFiles = archive.entries.reduce(0) { total, entry in
-                        total + (archive.missingMediaCount(entry) ?? 0)
-                    }
+                    let missingMediaKeys = Set(archive.entries.flatMap { entry -> [String] in
+                        guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else { return [] }
+                        return posts.flatMap { $0.files }.map { file in
+                            API.shared.url(file.path)?.absoluteString ?? "invalid:\(entry.id):\(file.path)"
+                        }.filter { key in
+                            key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil
+                        }
+                    })
+                    let missingFiles = missingMediaKeys.count
                     HStack {
                         Label("Тредов: \(archive.entries.count)", systemImage: "text.bubble")
                         Spacer()
@@ -474,14 +482,24 @@ struct OfflineArchiveView: View {
                     }
                     .contextMenu {
                         Button {
+                            guard retryingID == nil else { return }
+                            retryingID = entry.id
                             Task {
-                                if let _ = try? await API.shared.archiveThread(board: entry.board, num: entry.num) {
+                                defer { retryingID = nil }
+                                do {
+                                    let result = try await API.shared.archiveThread(board: entry.board, num: entry.num)
                                     archive.add(entry.ref)
+                                    archiveMessage = result.missingFiles == 0
+                                        ? "Архив обновлён. Все вложения сохранены."
+                                        : "Тред сохранён, но не удалось загрузить файлов: \(result.missingFiles). Можно повторить попытку."
+                                } catch {
+                                    archiveMessage = "Не удалось обновить архив: \(error.localizedDescription)"
                                 }
                             }
                         } label: {
                             Label("Дозагрузить недостающие файлы", systemImage: "arrow.down.circle")
                         }
+                        .disabled(retryingID != nil)
                     }
                 }
                 .onDelete { offsets in
@@ -493,6 +511,14 @@ struct OfflineArchiveView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Офлайн-архив")
         .appDestinations()
+        .alert("Офлайн-архив", isPresented: Binding(
+            get: { archiveMessage != nil },
+            set: { if !$0 { archiveMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { archiveMessage = nil }
+        } message: {
+            Text(archiveMessage ?? "")
+        }
     }
 }
 
