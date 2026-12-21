@@ -18,10 +18,12 @@ final class ContentFilterTests: XCTestCase {
         XCTAssertFalse(rule.matches("No external link here"))
     }
 
-    func testInvalidRegexNeverMatches() {
-        let rule = ContentFilterRule(pattern: "([", field: .postText, usesRegex: true)
-        XCTAssertFalse(rule.matches("anything"))
+    func testInvalidAndRiskyRegexNeverMatch() {
+        let invalid = ContentFilterRule(pattern: "([", field: .postText, usesRegex: true)
+        XCTAssertFalse(invalid.matches("anything"))
         XCTAssertFalse(ContentFilterRule.isValidRegex("(["))
+        XCTAssertFalse(ContentFilterRule.isValidRegex("(a+)+$"))
+        XCTAssertFalse(ContentFilterRule.isValidRegex(String(repeating: "a", count: 129)))
     }
 
     func testBoardScopeIsOptionalAndExact() {
