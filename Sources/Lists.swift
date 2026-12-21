@@ -102,6 +102,18 @@ struct FavoritesView: View {
     @AppStorage("favSort") private var favSort = 0
     @AppStorage("favGroup") private var favGroup = false
     @AppStorage("slowConnection") private var slow = false
+    @State private var search = ""
+
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var filteredBoards: [String] {
+        guard !query.isEmpty else { return store.favBoards }
+        return store.favBoards.filter { id in
+            let b = board(id)
+            return id.localizedCaseInsensitiveContains(query)
+                || b.name.localizedCaseInsensitiveContains(query)
+        }
+    }
 
     private func board(_ id: String) -> Board {
         Board.fallback.first { $0.id == id } ?? Board(id: id, name: id, category: "")
@@ -117,10 +129,30 @@ struct FavoritesView: View {
         }
     }
 
+    private var filteredThreads: [FavThread] {
+        guard !query.isEmpty else { return threads }
+        return threads.filter { t in
+            t.title.localizedCaseInsensitiveContains(query)
+                || t.board.localizedCaseInsensitiveContains(query)
+                || board(t.board).name.localizedCaseInsensitiveContains(query)
+                || String(t.num).contains(query)
+        }
+    }
+
     private var grouped: [(String, [FavThread])] {
         var dict: [String: [FavThread]] = [:]
-        for t in threads { dict[t.board, default: []].append(t) }
+        for t in filteredThreads { dict[t.board, default: []].append(t) }
         return dict.keys.sorted().map { ($0, dict[$0] ?? []) }
+    }
+
+    private func deleteBoards(at offsets: IndexSet) {
+        let ids = offsets.compactMap { filteredBoards.indices.contains($0) ? filteredBoards[$0] : nil }
+        store.favBoards.removeAll { ids.contains($0) }
+    }
+
+    private func deleteThreads(at offsets: IndexSet) {
+        let ids = offsets.compactMap { filteredThreads.indices.contains($0) ? filteredThreads[$0].id : nil }
+        store.favThreads.removeAll { ids.contains($0.id) }
     }
 
     var body: some View {
@@ -132,11 +164,17 @@ struct FavoritesView: View {
                         title: "Пока ничего нет",
                         message: "Добавляйте доски и треды в избранное свайпом вправо или через контекстное меню."
                     )
+                } else if filteredBoards.isEmpty && filteredThreads.isEmpty {
+                    EmptyStateView(
+                        icon: "magnifyingglass",
+                        title: "Ничего не найдено",
+                        message: "Попробуйте изменить запрос. Поиск учитывает названия и номера тредов, а также доски."
+                    )
                 } else {
                     List {
-                        if !store.favBoards.isEmpty {
+                        if !filteredBoards.isEmpty {
                             Section("Доски") {
-                                ForEach(store.favBoards, id: \.self) { id in
+                                ForEach(filteredBoards, id: \.self) { id in
                                     let b = board(id)
                                     NavigationLink(value: b) {
                                         HStack(spacing: 12) {
@@ -148,10 +186,10 @@ struct FavoritesView: View {
                                         }
                                     }
                                 }
-                                .onDelete { store.favBoards.remove(atOffsets: $0) }
+                                .onDelete(perform: deleteBoards)
                             }
                         }
-                        if !store.favThreads.isEmpty {
+                        if !filteredThreads.isEmpty {
                             if favGroup {
                                 ForEach(grouped, id: \.0) { group in
                                     Section(displayBoard(group.0)) {
@@ -160,7 +198,7 @@ struct FavoritesView: View {
                                 }
                             } else {
                                 Section("Треды") {
-                                    ForEach(threads) { threadRow($0) }
+                                    ForEach(filteredThreads) { threadRow($0) }
                                 }
                             }
                         }
@@ -171,6 +209,7 @@ struct FavoritesView: View {
                 }
             }
             .navigationTitle("Избранное")
+            .searchable(text: $search, prompt: "Поиск по избранному")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     RefreshButton { await status.refresh(store.favThreads, force: true) }
@@ -244,6 +283,23 @@ struct FavoritesView: View {
 
 struct HistoryView: View {
     @ObservedObject private var store = AppStore.shared
+    @State private var search = ""
+
+    private var filteredHistory: [HistoryEntry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return store.history }
+        return store.history.filter { item in
+            item.title.localizedCaseInsensitiveContains(query)
+                || item.board.localizedCaseInsensitiveContains(query)
+                || displayBoard(item.board).localizedCaseInsensitiveContains(query)
+                || String(item.num).contains(query)
+        }
+    }
+
+    private func deleteHistory(at offsets: IndexSet) {
+        let ids = offsets.compactMap { filteredHistory.indices.contains($0) ? filteredHistory[$0].id : nil }
+        store.history.removeAll { ids.contains($0.id) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -254,9 +310,15 @@ struct HistoryView: View {
                         title: "История пока пуста",
                         message: "Открытые треды будут появляться здесь. Историю можно отключить в настройках приватности."
                     )
+                } else if filteredHistory.isEmpty {
+                    EmptyStateView(
+                        icon: "magnifyingglass",
+                        title: "Ничего не найдено",
+                        message: "Попробуйте изменить запрос или очистить строку поиска."
+                    )
                 } else {
                     List {
-                        ForEach(store.history) { h in
+                        ForEach(filteredHistory) { h in
                             NavigationLink(value: h.ref) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(h.title).lineLimit(2)
@@ -270,7 +332,7 @@ struct HistoryView: View {
                                 }
                             }
                         }
-                        .onDelete { store.history.remove(atOffsets: $0) }
+                        .onDelete(perform: deleteHistory)
                     }
                     .listStyle(.insetGrouped)
                     .scrollContentBackground(.hidden)
@@ -278,6 +340,7 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("История")
+            .searchable(text: $search, prompt: "Поиск по истории")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if !store.history.isEmpty {
