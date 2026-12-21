@@ -10,13 +10,11 @@ final class BoardsVM: ObservableObject {
     private var loadGeneration = LoadGeneration()
 
     init() {
-        if let cached = API.shared.cachedBoards(isFourChan: false) {
-            boards = cached
-        } else {
-            boards = Board.fallback
-            usingFallbackBoards = true
-        }
-        fourBoards = API.shared.cachedBoards(isFourChan: true) ?? []
+        // Не читаем и не декодируем дисковый кэш синхронно при создании экрана.
+        // Кэш будет подхвачен в load() на utility-потоке до сетевого обновления.
+        boards = Board.fallback
+        fourBoards = []
+        usingFallbackBoards = true
     }
 
     func load() async {
@@ -28,6 +26,20 @@ final class BoardsVM: ObservableObject {
         }
 
         offline = false
+
+        async let cachedTwoTask = API.shared.cachedBoardsAsync(isFourChan: false)
+        async let cachedFourTask = API.shared.cachedBoardsAsync(isFourChan: true)
+        let (cachedTwo, cachedFour) = await (cachedTwoTask, cachedFourTask)
+        guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+        if let cachedTwo {
+            boards = cachedTwo
+            usingFallbackBoards = false
+        } else {
+            boards = Board.fallback
+            usingFallbackBoards = true
+        }
+        fourBoards = cachedFour ?? []
+
         if selectedSource == 1 {
             if let list = await API.shared.fourBoards(),
                !Task.isCancelled, loadGeneration.isCurrent(request) {
