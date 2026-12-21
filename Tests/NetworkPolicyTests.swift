@@ -22,6 +22,27 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertNotNil(API.shared.url("/b/res/123.json"))
     }
 
+    func testPrivacyModeDisablesURLRequestCaching() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "paranoia")
+        defer {
+            if let previous { defaults.set(previous, forKey: "paranoia") }
+            else { defaults.removeObject(forKey: "paranoia") }
+        }
+
+        let url = URL(string: "https://2ch.su/b/res/1.json")!
+        defaults.set(true, forKey: "paranoia")
+        let privateRequest = API.shared.request(url)
+        XCTAssertEqual(privateRequest.cachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertEqual(privateRequest.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+        XCTAssertEqual(privateRequest.value(forHTTPHeaderField: "Pragma"), "no-cache")
+
+        defaults.set(false, forKey: "paranoia")
+        let normalRequest = API.shared.request(url)
+        XCTAssertEqual(normalRequest.cachePolicy, .useProtocolCachePolicy)
+        XCTAssertNil(normalRequest.value(forHTTPHeaderField: "Cache-Control"))
+    }
+
     func testRefererIsNotSentToUnrelatedHosts() {
         let original = UserDefaults.standard.string(forKey: "host")
         UserDefaults.standard.set("2ch.su", forKey: "host")
