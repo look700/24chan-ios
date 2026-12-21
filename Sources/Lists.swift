@@ -103,6 +103,8 @@ struct FavoritesView: View {
     @AppStorage("favGroup") private var favGroup = false
     @AppStorage("slowConnection") private var slow = false
     @State private var search = ""
+    @State private var showingNewGroup = false
+    @State private var newGroupName = ""
 
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -178,6 +180,19 @@ struct FavoritesView: View {
                                                 .foregroundStyle(.tint)
                                                 .frame(width: 64, alignment: .leading)
                                             Text(b.name)
+                                            if let group = store.favoriteBoardGroups[id] {
+                                                Spacer()
+                                                Text(group).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                    .contextMenu {
+                                        Menu("Группа") {
+                                            Button("Без группы") { store.assignFavoriteBoard(id, to: nil) }
+                                            ForEach(store.favoriteGroupNames, id: \\.self) { group in
+                                                Button(group) { store.assignFavoriteBoard(id, to: group) }
+                                            }
+                                            Button("Создать группу…") { showingNewGroup = true }
                                         }
                                     }
                                 }
@@ -218,11 +233,31 @@ struct FavoritesView: View {
                             Text("По номеру треда (старые)").tag(3)
                             Text("По названию").tag(4)
                         }
-                        Toggle("Группировать по доскам", isOn: $favGroup)
+                        Toggle("Группировать треды по доскам", isOn: $favGroup)
+                        Menu("Группы досок") {
+                            Button("Создать группу…") { showingNewGroup = true }
+                            if !store.favoriteGroupNames.isEmpty {
+                                ForEach(store.favoriteGroupNames, id: \\.self) { group in
+                                    Button(role: .destructive) {
+                                        store.deleteFavoriteGroup(group)
+                                    } label: {
+                                        Label("Удалить «\\(group)»", systemImage: "trash")
+                                    }
+                                }
+                            }
+                        }
                     } label: {
                         Image(systemName: "arrow.up.arrow.down.circle")
                     }
                 }
+            }
+            .alert("Новая группа досок", isPresented: $showingNewGroup) {
+                TextField("Название", text: $newGroupName)
+                Button("Создать") {
+                    store.createFavoriteGroup(newGroupName)
+                    newGroupName = ""
+                }
+                Button("Отмена", role: .cancel) { newGroupName = "" }
             }
             .refreshable { await status.refresh(store.favThreads, force: true) }
             .task { if !slow { await status.refresh(store.favThreads, force: false) } }
