@@ -21,6 +21,24 @@ struct PostingError: LocalizedError {
     var errorDescription: String? { text }
 }
 
+/// Содержимое черновика без вложений: безопасно сериализуется и обратно
+/// совместимо с прежним форматом, где сохранялся только текст комментария.
+struct ComposeDraft: Codable, Equatable {
+    var text: String
+    var subject: String
+    var sage: Bool
+    var opMark: Bool
+
+    static func decode(_ data: Data?) -> ComposeDraft? {
+        guard let data else { return nil }
+        return try? JSONDecoder().decode(ComposeDraft.self, from: data)
+    }
+
+    func encoded() -> Data? {
+        try? JSONEncoder().encode(self)
+    }
+}
+
 /// Прикреплённый к посту файл.
 struct Attachment: Identifiable {
     let id = UUID()
@@ -647,12 +665,24 @@ struct ComposeView: View {
         self.board = board
         self.thread = thread
         self.onPosted = onPosted
-        var start = initialText
-        if !UserDefaults.standard.bool(forKey: "paranoia"),
-           let saved = UserDefaults.standard.string(forKey: "draft.\(board).\(thread)"), !saved.isEmpty {
-            start = initialText.isEmpty ? saved : saved + "\n" + initialText
+        let key = "draft.\(board).\(thread)"
+        let savedDraft: ComposeDraft?
+        if !UserDefaults.standard.bool(forKey: "paranoia") {
+            savedDraft = ComposeDraft.decode(UserDefaults.standard.data(forKey: key))
+                ?? UserDefaults.standard.string(forKey: key).map {
+                    ComposeDraft(text: $0, subject: "", sage: false, opMark: false)
+                }
+        } else {
+            savedDraft = nil
         }
+        let savedText = savedDraft?.text ?? ""
+        let start = savedText.isEmpty
+            ? initialText
+            : (initialText.isEmpty ? savedText : savedText + "\n" + initialText)
         _text = State(initialValue: start)
+        _subject = State(initialValue: savedDraft?.subject ?? "")
+        _sage = State(initialValue: savedDraft?.sage ?? false)
+        _opMark = State(initialValue: savedDraft?.opMark ?? false)
     }
 
     private var overLimit: Bool {
@@ -722,9 +752,10 @@ struct ComposeView: View {
                     dismiss()
                 }
             }
-            .onChange(of: text) { value in
-                if !paranoia { UserDefaults.standard.set(value, forKey: draftKey) }
-            }
+            .onChange(of: text) { _ in persistDraft() }
+            .onChange(of: subject) { _ in persistDraft() }
+            .onChange(of: sage) { _ in persistDraft() }
+            .onChange(of: opMark) { _ in persistDraft() }
             .onChange(of: pickerItems) { items in
                 guard !items.isEmpty else { return }
                 Task {
@@ -739,6 +770,14 @@ struct ComposeView: View {
             ) { result in
                 if case .success(let urls) = result { vm.addFiles(urls: urls) }
             }
+        }
+    }
+
+    private func persistDraft() {
+        guard !paranoia else { return }
+        let draft = ComposeDraft(text: text, subject: subject, sage: sage, opMark: opMark)
+        if let data = draft.encoded() {
+            UserDefaults.standard.set(data, forKey: draftKey)
         }
     }
 
