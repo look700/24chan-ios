@@ -276,7 +276,7 @@ func styledComment(html: String, revealSpoilers: Bool) -> AttributedString {
         case "a":
             stack.append((name, style))
             if let href = htmlAttribute("href", in: attrs) {
-                style.href = API.shared.url(decodeEntities(href))
+                style.href = API.shared.externalURL(decodeEntities(href))
             }
         default:
             break
