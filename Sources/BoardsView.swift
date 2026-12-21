@@ -19,15 +19,15 @@ final class BoardsVM: ObservableObject {
         offline = false
         if selectedSource == 1 {
             if let list = await API.shared.fourBoards(),
-               loadGeneration.isCurrent(request) {
+               !Task.isCancelled, loadGeneration.isCurrent(request) {
                 fourBoards = list
-            } else if loadGeneration.isCurrent(request) {
+            } else if !Task.isCancelled, loadGeneration.isCurrent(request) {
                 offline = true
             }
         } else if let list = await API.shared.boards(),
-                  loadGeneration.isCurrent(request) {
+                  !Task.isCancelled, loadGeneration.isCurrent(request) {
             boards = list
-        } else if loadGeneration.isCurrent(request) {
+        } else if !Task.isCancelled, loadGeneration.isCurrent(request) {
             offline = true
         }
     }
