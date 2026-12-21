@@ -130,7 +130,7 @@ enum DiskCache {
             at: offlineRoot,
             includingPropertiesForKeys: nil
         ) {
-            for item in items where item.lastPathComponent != "archiveThreads" {
+            for item in items where !["archiveThreads", "archiveMedia"].contains(item.lastPathComponent) {
                 try? FileManager.default.removeItem(at: item)
             }
         }
