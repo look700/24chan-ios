@@ -24,9 +24,9 @@ enum TranslationPlan {
     private static func plainFragment(_ html: String, preserveFormatting: Bool = true) -> String {
         var s = html
         s = s.replacingOccurrences(
-            of: "<(script|style)\\b[^>]*>.*?</\\1\\s*>",
+            of: "<(script|style)\\b[^>]*>[\\s\\S]*?</\\1\\s*>",
             with: "",
-            options: [.regularExpression, .caseInsensitive, .dotMatchesLineSeparators]
+            options: [.regularExpression, .caseInsensitive]
         )
         s = s.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(
