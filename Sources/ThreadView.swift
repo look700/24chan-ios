@@ -16,6 +16,7 @@ struct LoadGeneration {
 final class ThreadVM: ObservableObject {
     @Published var posts: [Post] = []
     @Published private(set) var postsRevision = 0
+    @Published private(set) var mediaCount = 0
     @Published var loading = false
     @Published var error: String?
     @Published var status: String?
@@ -45,6 +46,7 @@ final class ThreadVM: ObservableObject {
             statusTask?.cancel()
             statusTask = nil
             posts = []
+            mediaCount = 0
             postsRevision += 1
             lookup = PostLookup()
             error = nil
@@ -116,6 +118,7 @@ final class ThreadVM: ObservableObject {
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
         if loaded != posts {
             posts = loaded
+            mediaCount = loaded.reduce(0) { $0 + $1.files.count }
             postsRevision += 1
             lookup = PostLookup(posts: loaded)
         }
@@ -286,8 +289,19 @@ struct ThreadView: View {
 
     // Derived once when source data or filter settings change, not on every SwiftUI body pass.
     @State private var cachedVisiblePosts: [Post] = []
+    @State private var visiblePostPositions: [Int: Int] = [:]
 
     private var visiblePosts: [Post] { cachedVisiblePosts }
+
+    private func setVisiblePosts(_ posts: [Post]) {
+        cachedVisiblePosts = posts
+        var positions: [Int: Int] = [:]
+        positions.reserveCapacity(posts.count)
+        for (index, post) in posts.enumerated() {
+            positions[post.num] = index
+        }
+        visiblePostPositions = positions
+    }
 
     private func rebuildVisiblePosts() {
         let unfiltered = showFilteredPosts
@@ -296,10 +310,10 @@ struct ThreadView: View {
         let base = mediaOnly ? unfiltered.filter { !$0.files.isEmpty } : unfiltered
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
-            cachedVisiblePosts = base
+            setVisiblePosts(base)
             return
         }
-        cachedVisiblePosts = base.filter { post in
+        setVisiblePosts(base.filter { post in
             post.plain.localizedCaseInsensitiveContains(query)
                 || post.subject.localizedCaseInsensitiveContains(query)
                 || post.name.localizedCaseInsensitiveContains(query)
@@ -307,7 +321,7 @@ struct ThreadView: View {
                     $0.path.localizedCaseInsensitiveContains(query)
                         || $0.id.localizedCaseInsensitiveContains(query)
                 }
-        }
+        })
     }
 
     var body: some View {
@@ -433,9 +447,9 @@ struct ThreadView: View {
                             Button {
                                 sheet = .gallery
                             } label: {
-                                Label("Галерея (\(vm.posts.reduce(0) { $0 + $1.files.count }))", systemImage: "photo.on.rectangle")
+                                Label("Галерея (\(vm.mediaCount))", systemImage: "photo.on.rectangle")
                             }
-                            .disabled(vm.posts.allSatisfy { $0.files.isEmpty })
+                            .disabled(vm.mediaCount == 0)
 
                             Button {
                                 mediaOnly.toggle()
@@ -634,7 +648,8 @@ struct ThreadView: View {
         } else {
             ScrollView(showsIndicators: visiblePosts.count <= 25) {
                 LazyVStack(alignment: .leading, spacing: readingDensity == 0 ? 5 : (readingDensity == 2 ? 14 : 10)) {
-                    ForEach(Array(visiblePosts.enumerated()), id: \.element.num) { idx, post in
+                    ForEach(visiblePosts) { post in
+                        let idx = visiblePostPositions[post.num] ?? 0
                         PostView(
                             post: post,
                             replyCount: vm.lookup.replies[post.num]?.count ?? 0,
