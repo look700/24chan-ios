@@ -192,7 +192,10 @@ struct ThreadView: View {
     @State private var viewer: ViewerState?
     @State private var sheet: ThreadSheet?
     @State private var search = ""
+    @State private var searchIndex = 0
     @State private var mediaOnly = false
+    @AppStorage("readingDensity") private var readingDensity = 1
+    @AppStorage("readingHideMedia") private var readingHideMedia = false
     @State private var position = 0
     @State private var translations: [Int: String] = [:]
     @State private var plans: [Int: [TPiece]] = [:]
@@ -209,10 +212,13 @@ struct ThreadView: View {
     private var visiblePosts: [Post] {
         let unfiltered = vm.posts.filter { !store.isHidden($0, board: ref.board) }
         let base = mediaOnly ? unfiltered.filter { !$0.files.isEmpty } : unfiltered
-        if search.isEmpty { return base }
-        return base.filter {
-            $0.plain.localizedCaseInsensitiveContains(search)
-                || $0.subject.localizedCaseInsensitiveContains(search)
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return base }
+        return base.filter { post in
+            post.plain.localizedCaseInsensitiveContains(query)
+                || post.subject.localizedCaseInsensitiveContains(query)
+                || post.name.localizedCaseInsensitiveContains(query)
+                || post.files.contains { $0.path.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }
         }
     }
 
@@ -236,6 +242,22 @@ struct ThreadView: View {
                     }
                 }
                 .overlay(alignment: .trailing) { scrubber(proxy) }
+                .overlay(alignment: .bottomLeading) {
+                    if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !visiblePosts.isEmpty {
+                        HStack(spacing: 10) {
+                            Text("\(min(searchIndex + 1, visiblePosts.count)) из \(visiblePosts.count)")
+                                .font(.caption.monospacedDigit().bold())
+                            Button { moveSearch(-1, proxy: proxy) } label: { Image(systemName: "chevron.up") }
+                                .accessibilityLabel("Предыдущее совпадение")
+                            Button { moveSearch(1, proxy: proxy) } label: { Image(systemName: "chevron.down") }
+                                .accessibilityLabel("Следующее совпадение")
+                        }
+                        .buttonStyle(.bordered)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.leading, 14)
+                        .padding(.bottom, 12)
+                    }
+                }
                 .background {
                     if FourChan.isFour(ref.board) {
                         if #available(iOS 18.0, *) {
@@ -298,7 +320,7 @@ struct ThreadView: View {
                                 )
                             }
 
-                            if FourChan.isFour(ref.board) {
+                            Picker("Плотность постов", selection: $readingDensity) {\n                                Text("Компактно").tag(0)\n                                Text("Обычно").tag(1)\n                                Text("Подробно").tag(2)\n                            }\n                            Toggle("Скрывать медиа при чтении", isOn: $readingHideMedia)\n\n                            if FourChan.isFour(ref.board) {
                                 Button {
                                     toggleTranslation()
                                 } label: {
@@ -346,7 +368,8 @@ struct ThreadView: View {
         }
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Поиск по треду")
+        .searchable(text: $search, prompt: "Поиск по тексту, автору и файлам")
+        .onChange(of: search) { _ in searchIndex = 0 }
         .refreshable { await vm.load(ref) }
         .onDisappear {
             TabBarHideView.suspended = false
@@ -437,7 +460,7 @@ struct ThreadView: View {
             .frame(maxWidth: .infinity, minHeight: 320)
         } else {
             ScrollView(showsIndicators: visiblePosts.count <= 25) {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: readingDensity == 0 ? 5 : (readingDensity == 2 ? 14 : 10)) {
                     ForEach(Array(visiblePosts.enumerated()), id: \.element.num) { idx, post in
                         PostView(
                             post: post,
@@ -445,6 +468,8 @@ struct ThreadView: View {
                             lookup: vm.lookup,
                             mediaOnly: mediaOnly,
                             expand: expandThreads,
+                            density: readingDensity,
+                            hideMedia: readingHideMedia,
                             onOpen: { idx in openViewer(post: post, idx: idx) },
                             onReplies: { sheet = .branch(BranchNode(num: post.num, mode: .replies)) },
                             onLink: { sheet = .branch(BranchNode(num: $0, mode: .post)) },
@@ -529,7 +554,7 @@ struct ThreadView: View {
         }
     }
 
-    /// Бегунок у правого края для быстрой прокрутки больших тредов.
+    private func moveSearch(_ delta: Int, proxy: ScrollViewProxy) {\n        let count = visiblePosts.count\n        guard count > 0 else { return }\n        searchIndex = (searchIndex + delta + count) % count\n        let target = visiblePosts[searchIndex].num\n        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .top) }\n    }\n\n    /// Бегунок у правого края для быстрой прокрутки больших тредов.
     @ViewBuilder
     private func scrubber(_ proxy: ScrollViewProxy) -> some View {
         let posts = visiblePosts
@@ -622,6 +647,8 @@ struct PostView: View {
     var lookup: PostLookup? = nil
     var mediaOnly = false
     var expand = false
+    var density = 1
+    var hideMedia = false
     let onOpen: (Int) -> Void
     var onReplies: () -> Void = {}
     var onLink: (Int) -> Void = { _ in }
@@ -656,7 +683,7 @@ struct PostView: View {
     private var hasSpoiler: Bool { post.html.contains("spoiler") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: density == 0 ? 5 : (density == 2 ? 12 : 8)) {
             HStack {
                 HStack(spacing: 6) {
                     Text("№ \(String(post.num))")
@@ -678,8 +705,7 @@ struct PostView: View {
                     }
                 }
                 Spacer()
-                Text(post.dateText)
-                    .font(.caption)
+                if density != 0 {\n                    Text(post.dateText)\n                        .font(.caption)\n                }
                 if let reply = onReply {
                     Button(action: reply) {
                         Image(systemName: "arrowshape.turn.up.left")
@@ -712,7 +738,7 @@ struct PostView: View {
                 }
             }
 
-            if !post.files.isEmpty {
+            if !post.files.isEmpty && !hideMedia {
                 if expand && !disableMedia {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(post.files.enumerated()), id: \.element.id) { idx, f in
@@ -769,7 +795,7 @@ struct PostView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(density == 0 ? 7 : (density == 2 ? 14 : 10))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
         .contextMenu {
