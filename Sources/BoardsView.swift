@@ -268,15 +268,18 @@ struct BoardsView: View {
             }
             .refreshable { await vm.load() }
             .task(id: source) { await vm.load() }
-            .appDestinations()
         }
+        // Все переходы живут в одном NavigationStack: доска -> каталог -> тред.
+        .navigationDestination(for: Board.self) { board in
+            CatalogView(board: board)
+                .onAppear { store.visitBoard(board.id, source: source) }
+        }
+        .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
     }
 
     private func boardRow(_ board: Board) -> some View {
         let fav = store.isFavBoard(board.id)
-        return NavigationLink(destination: CatalogView(board: board).onAppear {
-            store.visitBoard(board.id, source: source)
-        }) {
+        return NavigationLink(value: board) {
             HStack(spacing: 12) {
                 Text("/\(FourChan.raw(board.id))/")
                     .font(.system(.caption, design: .monospaced).bold())

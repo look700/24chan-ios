@@ -274,8 +274,23 @@ struct CatalogView: View {
         List(threads) { t in
             let r = ref(t)
             let fav = store.isFavThread(r)
-            NavigationLink(value: r) {
-                ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+            HStack(spacing: 8) {
+                NavigationLink(value: r) {
+                    ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    store.toggleBookmarkedThread(r)
+                } label: {
+                    Image(systemName: store.isBookmarkedThread(r) ? "bookmark.fill" : "bookmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(store.isBookmarkedThread(r) ? Color.accentColor : Color.secondary)
+                        .frame(width: 34, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки")
             }
             .swipeActions(edge: .leading) {
                 if !disableQuickFav {
@@ -311,11 +326,33 @@ struct CatalogView: View {
             ) {
                 ForEach(threads) { t in
                     let r = ref(t)
-                    NavigationLink(value: r) {
-                        GridCard(thread: t, visited: visited(t))
+                    ZStack(alignment: .topTrailing) {
+                        NavigationLink(value: r) {
+                            GridCard(thread: t, visited: visited(t))
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            store.toggleBookmarkedThread(r)
+                        } label: {
+                            Image(systemName: store.isBookmarkedThread(r) ? "bookmark.fill" : "bookmark")
+                                .font(.caption.bold())
+                                .foregroundStyle(store.isBookmarkedThread(r) ? Color.accentColor : Color.primary)
+                                .padding(8)
+                                .background(.regularMaterial, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки")
+                        .padding(6)
                     }
-                    .buttonStyle(.plain)
                     .contextMenu {
+                        Button {
+                            store.toggleBookmarkedThread(r)
+                        } label: {
+                            Label(
+                                store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки",
+                                systemImage: store.isBookmarkedThread(r) ? "bookmark.slash" : "bookmark"
+                            )
+                        }
                         Button {
                             store.toggleFavThread(r)
                         } label: {

@@ -51,6 +51,10 @@ final class AppStore: ObservableObject {
     @Published var favThreads: [FavThread] = [] {
         didSet { AppStore.save(favThreads, "favThreads") }
     }
+    /// Закладки — отдельный список: в него попадают только треды, выбранные пользователем.
+    @Published var bookmarkedThreads: [FavThread] = [] {
+        didSet { AppStore.save(bookmarkedThreads, "bookmarkedThreads") }
+    }
     @Published var history: [HistoryEntry] = [] {
         didSet { AppStore.save(history, "history") }
     }
@@ -84,6 +88,7 @@ final class AppStore: ObservableObject {
         pinnedBoards = AppStore.load("pinnedBoards", [String]())
         recentBoards = AppStore.load("recentBoards", [String]())
         favThreads = AppStore.load("favThreads", [FavThread]())
+        bookmarkedThreads = AppStore.load("bookmarkedThreads", [FavThread]())
         history = AppStore.load("history", [HistoryEntry]())
         hiddenWords = AppStore.load("hiddenWords", [String]())
         hiddenThreads = AppStore.load("hiddenThreads", Set<String>())
@@ -201,6 +206,22 @@ final class AppStore: ObservableObject {
         } else {
             favThreads.insert(FavThread(board: ref.board, num: ref.num, title: ref.title), at: 0)
         }
+    }
+
+    func isBookmarkedThread(_ ref: ThreadRef) -> Bool {
+        bookmarkedThreads.contains { $0.board == ref.board && $0.num == ref.num }
+    }
+
+    func toggleBookmarkedThread(_ ref: ThreadRef) {
+        if let index = bookmarkedThreads.firstIndex(where: { $0.board == ref.board && $0.num == ref.num }) {
+            bookmarkedThreads.remove(at: index)
+        } else {
+            bookmarkedThreads.insert(FavThread(board: ref.board, num: ref.num, title: ref.title), at: 0)
+        }
+    }
+
+    func clearBookmarkedThreads() {
+        bookmarkedThreads = []
     }
 
     // MARK: История

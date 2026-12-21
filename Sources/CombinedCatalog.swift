@@ -221,23 +221,37 @@ struct CombinedCatalogView: View {
                         }
                     }
                     ForEach(displayedItems) { item in
-                        NavigationLink(value: item.ref) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack(spacing: 6) {
-                                    Text(displayBoard(item.board.id))
-                                        .font(.system(.caption, design: .monospaced).bold())
-                                        .foregroundStyle(.tint)
-                                    Text(item.board.name)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                        HStack(spacing: 8) {
+                            NavigationLink(value: item.ref) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        Text(displayBoard(item.board.id))
+                                            .font(.system(.caption, design: .monospaced).bold())
+                                            .foregroundStyle(.tint)
+                                        Text(item.board.name)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    ThreadCard(
+                                        thread: item.thread,
+                                        visited: ReadStore.shared.isVisited(board: item.board.id, num: item.thread.num),
+                                        thumb: 76
+                                    )
                                 }
-                                ThreadCard(
-                                    thread: item.thread,
-                                    visited: ReadStore.shared.isVisited(board: item.board.id, num: item.thread.num),
-                                    thumb: 76
-                                )
                             }
+                            .buttonStyle(.plain)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Button {
+                                store.toggleBookmarkedThread(item.ref)
+                            } label: {
+                                Image(systemName: store.isBookmarkedThread(item.ref) ? "bookmark.fill" : "bookmark")
+                                    .foregroundStyle(store.isBookmarkedThread(item.ref) ? Color.accentColor : Color.secondary)
+                                    .frame(width: 34, height: 40)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(store.isBookmarkedThread(item.ref) ? "Убрать из закладок" : "Добавить в закладки")
                         }
                     }
                 }

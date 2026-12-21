@@ -48,7 +48,7 @@ struct RootView: View {
             FavoritesView()
                 .tabItem { Label("Избранное", systemImage: "star.fill") }
             OpenThreadsView()
-                .tabItem { Label("Треды", systemImage: "rectangle.stack") }
+                .tabItem { Label("Закладки", systemImage: "bookmark.fill") }
             HistoryView()
                 .tabItem { Label("История", systemImage: "clock.arrow.circlepath") }
             SettingsView()

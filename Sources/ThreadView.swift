@@ -485,6 +485,14 @@ struct ThreadView: View {
                             }
 
                             Button {
+                                store.toggleBookmarkedThread(ref)
+                            } label: {
+                                Label(
+                                    store.isBookmarkedThread(ref) ? "Убрать из закладок" : "Добавить в закладки",
+                                    systemImage: store.isBookmarkedThread(ref) ? "bookmark.fill" : "bookmark"
+                                )
+                            }
+                            Button {
                                 store.toggleFavThread(ref)
                             } label: {
                                 Label(

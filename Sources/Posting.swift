@@ -110,7 +110,7 @@ enum AttachmentLimits {
 
     static func rejectionReason(fileCount: Int, totalBytes: Int, incomingBytes: Int) -> String? {
         guard incomingBytes > 0 else { return "Файл пустой" }
-        guard fileCount < maxFiles else { return "Максимум файлов: \\(maxFiles)" }
+        guard fileCount < maxFiles else { return "Максимум файлов: \(maxFiles)" }
         let remaining = max(0, maxBytes - totalBytes)
         guard incomingBytes <= remaining else {
             return "Общий размер вложений не должен превышать 40 МБ"
@@ -560,7 +560,7 @@ final class ComposeVM: ObservableObject {
         for item in items {
             guard !Task.isCancelled else { return }
             if files.count >= Self.maxFiles {
-                message = "Максимум файлов: \\(Self.maxFiles)"
+                message = "Максимум файлов: \(Self.maxFiles)"
                 break
             }
             do {
@@ -573,7 +573,7 @@ final class ComposeVM: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                message = "Не удалось загрузить вложение: \\(error.localizedDescription)"
+                message = "Не удалось загрузить вложение: \(error.localizedDescription)"
             }
         }
     }
@@ -587,7 +587,7 @@ final class ComposeVM: ObservableObject {
         for url in urls {
             guard !Task.isCancelled else { return }
             if files.count >= Self.maxFiles {
-                message = "Максимум файлов: \\(Self.maxFiles)"
+                message = "Максимум файлов: \(Self.maxFiles)"
                 break
             }
             let access = url.startAccessingSecurityScopedResource()
@@ -613,7 +613,7 @@ final class ComposeVM: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                message = "Не удалось прочитать файл: \\(error.localizedDescription)"
+                message = "Не удалось прочитать файл: \(error.localizedDescription)"
             }
         }
     }

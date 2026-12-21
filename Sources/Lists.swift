@@ -715,13 +715,18 @@ struct MyPostsView: View {
 
 struct OpenThreadsView: View {
     @StateObject private var tabs = OpenThreadStore.shared
+    @ObservedObject private var store = AppStore.shared
     @State private var search = ""
-    @State private var confirmCloseAll = false
+    @State private var confirmClearBookmarks = false
     @AppStorage("openThreadSort") private var sortMode = 0
 
-    private var filtered: [OpenThreadEntry] {
+    private var activityByID: [String: OpenThreadEntry] {
+        Dictionary(tabs.threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private var filtered: [FavThread] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matching = tabs.threads.filter {
+        let matching = store.bookmarkedThreads.filter {
             query.isEmpty
                 || $0.title.localizedCaseInsensitiveContains(query)
                 || $0.board.localizedCaseInsensitiveContains(query)
@@ -730,32 +735,38 @@ struct OpenThreadsView: View {
         }
         switch sortMode {
         case 1:
-            return matching.sorted { $0.unreadCount == $1.unreadCount
-                ? ($0.lastActivity ?? $0.lastOpened) > ($1.lastActivity ?? $1.lastOpened)
-                : $0.unreadCount > $1.unreadCount }
+            return matching.sorted {
+                let lhs = activityByID[$0.id]
+                let rhs = activityByID[$1.id]
+                let leftCount = lhs?.unreadCount ?? 0
+                let rightCount = rhs?.unreadCount ?? 0
+                if leftCount != rightCount { return leftCount > rightCount }
+                return (lhs?.lastActivity ?? .distantPast) > (rhs?.lastActivity ?? .distantPast)
+            }
         case 2:
-            return matching.sorted { ($0.lastActivity ?? $0.lastOpened) > ($1.lastActivity ?? $1.lastOpened) }
+            return matching.sorted {
+                (activityByID[$0.id]?.lastActivity ?? .distantPast)
+                    > (activityByID[$1.id]?.lastActivity ?? .distantPast)
+            }
         default:
-            return matching.sorted { $0.lastOpened > $1.lastOpened }
+            return matching
         }
     }
 
-    private func delete(at offsets: IndexSet, from displayed: [OpenThreadEntry]) {
+    private func delete(at offsets: IndexSet, from displayed: [FavThread]) {
         let ids = Set(offsets.compactMap { displayed.indices.contains($0) ? displayed[$0].id : nil })
-        for entry in tabs.threads where ids.contains(entry.id) {
-            tabs.close(entry)
-        }
+        store.bookmarkedThreads.removeAll { ids.contains($0.id) }
     }
 
     var body: some View {
         let displayedThreads = filtered
         return NavigationStack {
             Group {
-                if tabs.threads.isEmpty {
+                if store.bookmarkedThreads.isEmpty {
                     EmptyStateView(
-                        icon: "rectangle.stack",
-                        title: "Нет открытых тредов",
-                        message: "Открывайте треды — они появятся здесь. Можно быстро переключаться между ними, а список восстановится после перезапуска."
+                        icon: "bookmark",
+                        title: "Нет закладок",
+                        message: "Добавляйте нужные треды через меню с тремя точками внутри треда или значок закладки в каталоге."
                     )
                 } else if displayedThreads.isEmpty {
                     EmptyStateView(
@@ -765,40 +776,8 @@ struct OpenThreadsView: View {
                     )
                 } else {
                     List {
-                        ForEach(displayedThreads) { entry in
-                            NavigationLink(value: entry.ref) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
-                                        .lineLimit(2)
-                                    HStack(spacing: 6) {
-                                        Text("/\(entry.board)/")
-                                            .font(.system(.caption, design: .monospaced))
-                                        Text("№ \(entry.num)")
-                                            .font(.caption.monospacedDigit())
-                                        Text("·")
-                                        Text(entry.lastOpened, style: .relative)
-                                            .font(.caption)
-                                        if let activity = entry.lastActivity {
-                                            Text("·")
-                                            Image(systemName: "arrow.clockwise")
-                                                .font(.caption2)
-                                            Text(activity, style: .relative)
-                                                .font(.caption)
-                                        }
-                                        Label(entry.activityStatus.title, systemImage: entry.activityStatus.symbol)
-                                            .font(.caption2)
-                                            .foregroundStyle(entry.activityStatus == .active ? Color.green : Color.secondary)
-                                        if entry.unreadCount > 0 {
-                                            Text("+\(entry.unreadCount)")
-                                                .font(.caption2.bold().monospacedDigit())
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 3)
-                                                .background(Color.accentColor.opacity(0.13), in: Capsule())
-                                        }
-                                    }
-                                    .foregroundStyle(.secondary)
-                                }
-                            }
+                        ForEach(displayedThreads) { thread in
+                            BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
                         }
                         .onDelete { delete(at: $0, from: displayedThreads) }
                     }
@@ -807,8 +786,8 @@ struct OpenThreadsView: View {
                     .background(Color(uiColor: .systemGroupedBackground))
                 }
             }
-            .navigationTitle("Открытые треды")
-            .searchable(text: $search, prompt: "Поиск по тредам")
+            .navigationTitle("Закладки")
+            .searchable(text: $search, prompt: "Поиск по закладкам")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     NavigationLink(destination: MyPostsView()) {
@@ -825,35 +804,78 @@ struct OpenThreadsView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Picker("Сортировка", selection: $sortMode) {
-                            Text("Недавно открытые").tag(0)
+                            Text("Недавно добавленные").tag(0)
                             Text("Сначала с новыми ответами").tag(1)
-                            Text("По активности").tag(2)
+                            Text("По последней активности").tag(2)
                         }
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
                     }
-                    .accessibilityLabel("Сортировка открытых тредов")
+                    .accessibilityLabel("Сортировка закладок")
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    if !tabs.threads.isEmpty {
+                    if !store.bookmarkedThreads.isEmpty {
                         Button(role: .destructive) {
-                            confirmCloseAll = true
+                            confirmClearBookmarks = true
                         } label: {
                             Image(systemName: "xmark.circle")
                         }
-                        .accessibilityLabel("Закрыть все треды")
+                        .accessibilityLabel("Очистить закладки")
                     }
                 }
             }
             .confirmationDialog(
-                "Закрыть все открытые треды?",
-                isPresented: $confirmCloseAll,
+                "Удалить все закладки?",
+                isPresented: $confirmClearBookmarks,
                 titleVisibility: .visible
             ) {
-                Button("Закрыть все", role: .destructive) { tabs.closeAll() }
+                Button("Удалить все", role: .destructive) { store.clearBookmarkedThreads() }
                 Button("Отмена", role: .cancel) {}
             }
             .appDestinations()
+        }
+    }
+}
+
+private struct BookmarkedThreadRow: View {
+    let thread: FavThread
+    let activity: OpenThreadEntry?
+
+    var body: some View {
+        NavigationLink(value: thread.ref) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(thread.title.isEmpty ? "Тред №\(thread.num)" : thread.title)
+                        .lineLimit(2)
+                    Text("/\(thread.board)/ · № \(thread.num)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Image(systemName: activity?.activityStatus.symbol ?? "questionmark.circle")
+                        Text(activity?.activityStatus.title ?? "Нет данных")
+                        if let lastActivity = activity?.lastActivity {
+                            Text("·")
+                            Text(lastActivity, style: .relative)
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(activity?.activityStatus == .active ? Color.green : Color.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                }
+                Spacer(minLength: 4)
+                if let count = activity?.unreadCount, count > 0 {
+                    Text("+\(count)")
+                        .font(.caption2.bold().monospacedDigit())
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        .fixedSize()
+                        .accessibilityLabel("\(count) новых ответов")
+                }
+            }
+            .contentShape(Rectangle())
         }
     }
 }

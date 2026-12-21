@@ -19,7 +19,7 @@ enum TranslationPlan {
         pattern: "href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))",
         options: .caseInsensitive
     )
-    private static let keepRegex = try? NSRegularExpression(pattern: "\u{E000}.*?\u{E001}|https?://[^\\s<>\"']+|>>\\d+")
+    private static let keepRegex = try? NSRegularExpression(pattern: "\u{E000}[0-9A-F]+\u{E001}|https?://[^\\s<>\"']+|>>\\d+")
 
     private static func plainFragment(_ html: String, preserveFormatting: Bool = true) -> String {
         var s = html
@@ -70,7 +70,10 @@ enum TranslationPlan {
                     markup = lower
                 }
                 guard let range = Range(match.range, in: s) else { continue }
-                s.replaceSubrange(range, with: "\u{E000}" + markup + "\u{E001}")
+                // Не помещаем HTML внутрь маркера: следующий этап удаляет все теги.
+                // Кодируем разметку в hex, чтобы она пережила очистку HTML.
+                let encoded = markup.utf8.map { String(format: "%02X", $0) }.joined()
+                s.replaceSubrange(range, with: "\u{E000}" + encoded + "\u{E001}")
             }
         }
         s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
@@ -108,7 +111,21 @@ enum TranslationPlan {
                     }
                     let preserved = lns.substring(with: m.range)
                     if preserved.hasPrefix("\u{E000}"), preserved.hasSuffix("\u{E001}") {
-                        result.append(.markup(String(preserved.dropFirst().dropLast())))
+                        let hex = String(preserved.dropFirst().dropLast())
+                        var bytes: [UInt8] = []
+                        var cursor = hex.startIndex
+                        while cursor < hex.endIndex {
+                            let next = hex.index(cursor, offsetBy: 2, limitedBy: hex.endIndex) ?? hex.endIndex
+                            guard next > cursor, let byte = UInt8(hex[cursor..<next], radix: 16) else {
+                                bytes.removeAll()
+                                break
+                            }
+                            bytes.append(byte)
+                            cursor = next
+                        }
+                        if let markup = String(bytes: bytes, encoding: .utf8), !markup.isEmpty {
+                            result.append(.markup(markup))
+                        }
                     } else {
                         result.append(.fixed(preserved))
                     }
