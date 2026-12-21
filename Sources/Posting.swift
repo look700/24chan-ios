@@ -513,7 +513,7 @@ final class ComposeVM: ObservableObject {
         }
     }
 
-        /// Заранее берёт капчу, пока человек пишет текст: после «Отправить» она уже готова.
+    /// Заранее берёт капчу, пока человек пишет текст: после «Отправить» она уже готова.
     func prefetch() {
         guard prefetched == nil, !prefetching else { return }
         prefetching = true
@@ -541,7 +541,7 @@ final class ComposeVM: ObservableObject {
         if stage == .captcha { stage = .editing }
     }
 
-        func loadCaptcha(fresh: Bool = false) async {
+    func loadCaptcha(fresh: Bool = false) async {
         busy = true
         defer { busy = false }
         step = nil
@@ -568,7 +568,7 @@ final class ComposeVM: ObservableObject {
         }
     }
 
-        private func apply(_ b: PostingAPI.Begin) async {
+    private func apply(_ b: PostingAPI.Begin) async {
         switch b {
         case .captcha(let s, let st):
             session = s
@@ -600,7 +600,7 @@ final class ComposeVM: ObservableObject {
         }
     }
 
-        private func startCooldown(_ seconds: Int) {
+    private func startCooldown(_ seconds: Int) {
         cooldownTask?.cancel()
         cooldown = seconds
         cooldownTask = Task { [weak self] in
@@ -628,6 +628,7 @@ final class ComposeVM: ObservableObject {
         operationTask?.cancel()
         operationTask = Task { [weak self] in
             guard let self else { return }
+            defer { self.busy = false }
             do {
                 let result = try await PostingAPI.click(session: s, number: number)
                 guard !Task.isCancelled else { return }
@@ -643,11 +644,10 @@ final class ComposeVM: ObservableObject {
             } catch {
                 if !Task.isCancelled { self.message = error.localizedDescription }
             }
-            self.busy = false
         }
     }
 
-        private func send(token: String, reuse: Int? = nil, cached: Bool = false) async {
+    private func send(token: String, reuse: Int? = nil, cached: Bool = false) async {
         guard let d = draft, stage != .editing || cached else { return }
         stage = .sending
         busy = true
@@ -686,7 +686,7 @@ final class ComposeVM: ObservableObject {
         }
     }
 
-        func backToEditing() {
+    func backToEditing() {
         guard stage != .sending else { return }
         operationTask?.cancel()
         operationTask = nil
