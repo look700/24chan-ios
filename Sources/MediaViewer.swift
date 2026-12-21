@@ -29,20 +29,29 @@ enum ViewerPresenter {
 /// Загрузка картинки через общий кэш (память → диск → сеть).
 enum ImageLoader {
     static func load(_ url: URL) async -> UIImage? {
-        if let c = ImageCache.image(for: url) { return c }
+        guard !Task.isCancelled else { return nil }
+        if let cached = ImageCache.image(for: url) { return cached }
+
         let key = url.absoluteString
         let disk = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            guard let d = DiskCache.read("img", key: key) else { return nil }
-            return UIImage(data: d)
+            guard let data = DiskCache.read("img", key: key) else { return nil }
+            return UIImage(data: data)
         }.value
+        guard !Task.isCancelled else { return nil }
         if let disk {
             ImageCache.store(disk, for: url)
             return disk
         }
-        guard let data = try? await API.shared.data(url), let img = UIImage(data: data) else { return nil }
-        ImageCache.store(img, for: url)
-        Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
-        return img
+
+        do {
+            let data = try await API.shared.data(url)
+            guard !Task.isCancelled, let image = UIImage(data: data) else { return nil }
+            ImageCache.store(image, for: url)
+            Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
+            return image
+        } catch {
+            return nil
+        }
     }
 }
 
@@ -460,38 +469,66 @@ struct ZoomableImage: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> ZoomScrollView {
-        let v = ZoomScrollView()
-        context.coordinator.view = v
-        v.onZoomChange = { z in DispatchQueue.main.async { isZoomed = z } }
-        context.coordinator.start(url)
-        return v
+        let view = ZoomScrollView()
+        context.coordinator.view = view
+        view.onZoomChange = { zoomed in DispatchQueue.main.async { isZoomed = zoomed } }
+        if isActive {
+            context.coordinator.activate(url)
+        } else {
+            context.coordinator.prepare(url)
+        }
+        return view
     }
 
-    func updateUIView(_ v: ZoomScrollView, context: Context) {
-        v.onZoomChange = { z in DispatchQueue.main.async { isZoomed = z } }
-        if context.coordinator.url != url { context.coordinator.start(url) }
-        // Страница ушла с экрана: возвращаем масштаб, чтобы при возврате картинка была целой
-        if !isActive { v.resetZoom() }
+    func updateUIView(_ view: ZoomScrollView, context: Context) {
+        view.onZoomChange = { zoomed in DispatchQueue.main.async { isZoomed = zoomed } }
+        if isActive {
+            context.coordinator.activate(url)
+        } else {
+            context.coordinator.prepare(url)
+            context.coordinator.deactivate()
+        }
     }
 
-    static func dismantleUIView(_ uiView: ZoomScrollView, coordinator: Coordinator) {
-        coordinator.task?.cancel()
+    static func dismantleUIView(_ view: ZoomScrollView, coordinator: Coordinator) {
+        coordinator.deactivate()
     }
 
+    @MainActor
     final class Coordinator {
         var url: URL?
         weak var view: ZoomScrollView?
         var task: Task<Void, Never>?
+        private var isActive = false
+        private var didAttemptCurrentURL = false
 
-        func start(_ url: URL) {
-            self.url = url
+        func prepare(_ url: URL) {
+            guard self.url != url else { return }
             task?.cancel()
+            task = nil
+            self.url = url
+            didAttemptCurrentURL = false
             view?.showLoading()
+        }
+
+        func activate(_ url: URL) {
+            prepare(url)
+            isActive = true
+            guard !didAttemptCurrentURL, task == nil else { return }
             task = Task { [weak self] in
-                let img = await ImageLoader.load(url)
-                if Task.isCancelled { return }
-                await MainActor.run { self?.view?.setImage(img) }
+                let image = await ImageLoader.load(url)
+                guard !Task.isCancelled, let self, self.isActive, self.url == url else { return }
+                self.view?.setImage(image)
+                self.didAttemptCurrentURL = true
+                self.task = nil
             }
+        }
+
+        func deactivate() {
+            isActive = false
+            task?.cancel()
+            task = nil
+            view?.resetZoom()
         }
     }
 }
