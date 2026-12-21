@@ -386,7 +386,10 @@ struct ThreadView: View {
                         }
                     }
                 }
-                .task(id: "\(ref.board)-\(ref.num)") { await start(proxy) }
+                .task(id: "\(ref.board)-\(ref.num)") {
+                    OpenThreadStore.shared.open(ref)
+                    await start(proxy)
+                }
         }
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
