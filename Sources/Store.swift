@@ -279,6 +279,42 @@ final class AppStore: ObservableObject {
 }
 
 /// Сохранённые вкладки тредов. Список переживает перезапуск приложения.
+enum ThreadActivityStatus {
+    case active, recent, quiet, stale, unknown
+
+    init(lastActivity: Date?) {
+        guard let lastActivity else { self = .unknown; return }
+        let age = max(0, Date().timeIntervalSince(lastActivity))
+        switch age {
+        case ..<60 * 60: self = .active
+        case ..<6 * 60 * 60: self = .recent
+        case ..<24 * 60 * 60: self = .quiet
+        default: self = .stale
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .active: return "Активный"
+        case .recent: return "Недавно отвечали"
+        case .quiet: return "Затихает"
+        case .stale: return "Давно без ответов"
+        case .unknown: return "Нет данных"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .active: return "bolt.fill"
+        case .recent: return "clock"
+        case .quiet: return "moon"
+        case .stale: return "zzz"
+        case .unknown: return "questionmark.circle"
+        }
+    }
+}
+
+/// Сохранённые вкладки тредов. Список переживает перезапуск приложения.
 struct OpenThreadEntry: Codable, Hashable, Identifiable {
     let board: String
     let num: Int
@@ -291,6 +327,7 @@ struct OpenThreadEntry: Codable, Hashable, Identifiable {
     var id: String { "\(board)/\(num)" }
     var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
     var unreadCount: Int { max(0, newReplyCount ?? 0) }
+    var activityStatus: ThreadActivityStatus { ThreadActivityStatus(lastActivity: lastActivity) }
 }
 
 final class OpenThreadStore: ObservableObject {
@@ -334,12 +371,16 @@ final class OpenThreadStore: ObservableObject {
         guard !UserDefaults.standard.bool(forKey: "disableHistory"),
               !UserDefaults.standard.bool(forKey: "paranoia"),
               let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }),
-              let latest = posts.map(\.num).max() else { return }
+              let latest = posts.max(by: { $0.num < $1.num }) else { return }
 
         var entry = threads[index]
-        if entry.lastPostNum != latest {
-            entry.lastActivity = Date()
-            entry.lastPostNum = latest
+        if entry.lastPostNum != latest.num {
+            // Используем серверное время поста, а не момент обновления списка:
+            // повторное открытие старого треда не делает его «активным».
+            entry.lastActivity = latest.timestamp > 0
+                ? Date(timeIntervalSince1970: TimeInterval(latest.timestamp))
+                : Date()
+            entry.lastPostNum = latest.num
         }
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
         entry.newReplyCount = lastRead > 0

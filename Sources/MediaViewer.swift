@@ -346,7 +346,16 @@ struct VideoPage: View {
     var body: some View {
         VideoPlayer(player: player)
             .overlay {
-                HStack {
+                ZStack {
+                    HStack(spacing: 0) {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) { seek(by: -10) }
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) { seek(by: 10) }
+                    }
+                    HStack {
                     Button {
                         seek(by: -10)
                     } label: {
@@ -370,6 +379,7 @@ struct VideoPage: View {
                     .accessibilityLabel("Вперёд на 10 секунд")
                 }
                 .padding(.horizontal, 28)
+                }
             }
             .onAppear {
                 if isActive { startPlayback() }

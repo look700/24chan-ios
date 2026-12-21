@@ -1030,9 +1030,22 @@ struct ComposeView: View {
             Section {
                 if !vm.files.isEmpty {
                     ForEach(vm.files) { f in
-                        HStack {
-                            Image(systemName: f.isVideo ? "film" : "photo")
-                            VStack(alignment: .leading) {
+                        HStack(spacing: 10) {
+                            if !f.isVideo, let image = UIImage(data: f.data) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 54, height: 54)
+                                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                                    .accessibilityLabel("Предпросмотр вложения")
+                            } else {
+                                Image(systemName: f.isVideo ? "film" : "doc")
+                                    .font(.title2)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 54, height: 54)
+                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(f.name).font(.footnote)
                                 Text(f.sizeText).font(.caption).foregroundStyle(.secondary)
                             }

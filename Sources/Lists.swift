@@ -413,7 +413,25 @@ struct OfflineArchiveView: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    Text("Архив не удаляется автоматической очисткой кэша. Удаляйте ненужные треды вручную.")
+                    let missingThreads = archive.entries.filter {
+                        API.shared.cachedArchivedThread(board: $0.board, num: $0.num) == nil
+                    }.count
+                    let missingFiles = archive.entries.reduce(0) { total, entry in
+                        total + (archive.missingMediaCount(entry) ?? 0)
+                    }
+                    HStack {
+                        Label("Тредов: \(archive.entries.count)", systemImage: "text.bubble")
+                        Spacer()
+                        if missingThreads + missingFiles == 0 {
+                            Label("Проверка пройдена", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        } else {
+                            Label("Проблем: \(missingThreads + missingFiles)", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.caption)
+                    Text("Архив не удаляется автоматической очисткой кэша. Удаляйте ненужные треды вручную; недостающие вложения можно дозагрузить через контекстное меню.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -633,6 +651,9 @@ struct OpenThreadsView: View {
                                             Text(activity, style: .relative)
                                                 .font(.caption)
                                         }
+                                        Label(entry.activityStatus.title, systemImage: entry.activityStatus.symbol)
+                                            .font(.caption2)
+                                            .foregroundStyle(entry.activityStatus == .active ? Color.green : Color.secondary)
                                         if entry.unreadCount > 0 {
                                             Text("+\(entry.unreadCount)")
                                                 .font(.caption2.bold().monospacedDigit())
