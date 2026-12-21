@@ -103,7 +103,11 @@ final class ThreadVM: ObservableObject {
             if firstLoad, lastRead > (loaded.first?.num ?? 0) {
                 restoreTarget = lastRead
             }
+        } else {
+            newCount = 0
+            firstNew = nil
         }
+        OpenThreadStore.shared.updateActivity(ref, posts: loaded)
         firstLoad = false
     }
 
@@ -112,6 +116,7 @@ final class ThreadVM: ObservableObject {
         guard num > maxSeen else { return }
         maxSeen = num
         ReadStore.shared.setLastRead(board: ref.board, num: ref.num, post: num)
+        OpenThreadStore.shared.updateReadProgress(ref, posts: posts)
         if let f = firstNew, num >= f {
             firstNew = nil
             newCount = 0
@@ -334,6 +339,30 @@ struct ThreadView: View {
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
                         RefreshButton { await vm.load(ref) }
+                    }
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Menu {
+                            let recent = store.history.filter { $0.id != "\(ref.board)/\(ref.num)" }.prefix(8)
+                            if recent.isEmpty {
+                                Text("Других тредов пока нет")
+                            } else {
+                                ForEach(Array(recent)) { item in
+                                    NavigationLink(value: item.ref) {
+                                        VStack(alignment: .leading) {
+                                            Text(item.title.isEmpty ? "Тред №\(item.num)" : item.title)
+                                            Text("/\(item.board)/ · № \(item.num)")
+                                                .font(.caption)
+                                        }
+                                    }
+                                }
+                            }
+                            NavigationLink(destination: HistoryView()) {
+                                Label("Вся история", systemImage: "clock.arrow.circlepath")
+                            }
+                        } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                        }
+                        .accessibilityLabel("Недавно открытые треды")
                     }
                     if !FourChan.isFour(ref.board) {
                         ToolbarItem(placement: .navigationBarTrailing) {

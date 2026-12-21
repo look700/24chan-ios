@@ -284,9 +284,13 @@ struct OpenThreadEntry: Codable, Hashable, Identifiable {
     let num: Int
     var title: String
     var lastOpened: Date
+    var lastActivity: Date? = nil
+    var lastPostNum: Int? = nil
+    var newReplyCount: Int? = nil
 
     var id: String { "\(board)/\(num)" }
     var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
+    var unreadCount: Int { max(0, newReplyCount ?? 0) }
 }
 
 final class OpenThreadStore: ObservableObject {
@@ -322,6 +326,33 @@ final class OpenThreadStore: ObservableObject {
         if threads.count > maximumTabs {
             threads.removeLast(threads.count - maximumTabs)
         }
+        save()
+    }
+
+    /// Обновляет снимок активности, не сбрасывая время последнего открытия вкладки.
+    func updateActivity(_ ref: ThreadRef, posts: [Post]) {
+        guard !UserDefaults.standard.bool(forKey: "disableHistory"),
+              !UserDefaults.standard.bool(forKey: "paranoia"),
+              let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }),
+              let latest = posts.map(\.num).max() else { return }
+
+        var entry = threads[index]
+        if entry.lastPostNum != latest {
+            entry.lastActivity = Date()
+            entry.lastPostNum = latest
+        }
+        let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
+        entry.newReplyCount = posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
+        threads[index] = entry
+        save()
+    }
+
+    func updateReadProgress(_ ref: ThreadRef, posts: [Post]) {
+        guard let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }) else { return }
+        var entry = threads[index]
+        let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
+        entry.newReplyCount = posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
+        threads[index] = entry
         save()
     }
 
