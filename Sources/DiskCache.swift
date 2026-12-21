@@ -1,6 +1,13 @@
 import Foundation
 import CryptoKit
 
+/// Общий переключатель приватности для локального хранения и повторного использования данных.
+enum PrivacyMode {
+    static var isEnabled: Bool {
+        UserDefaults.standard.bool(forKey: "paranoia")
+    }
+}
+
 /// Простой кэш на диске (папка Caches): миниатюры, картинки, копии тредов и каталогов.
 enum DiskCache {
     private static let root: URL = {
@@ -22,12 +29,14 @@ enum DiskCache {
     }
 
     static func read(_ bucket: String, key: String) -> Data? {
+        // Не используем ранее сохранённые данные в режиме паранойи.
+        guard !PrivacyMode.isEnabled else { return nil }
         let url = folder(bucket).appendingPathComponent(fileName(key))
         return try? Data(contentsOf: url)
     }
 
     static func write(_ bucket: String, key: String, data: Data) {
-        if UserDefaults.standard.bool(forKey: "paranoia") { return }
+        guard !PrivacyMode.isEnabled else { return }
         let url = folder(bucket).appendingPathComponent(fileName(key))
         try? data.write(to: url, options: .atomic)
     }
