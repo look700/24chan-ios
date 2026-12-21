@@ -237,4 +237,6 @@ struct ThreadRef: Hashable {
     let board: String
     let num: Int
     let title: String
+    /// Необязательная точка входа в тред, например собственный пост из раздела «Мои посты».
+    var targetPost: Int? = nil
 }

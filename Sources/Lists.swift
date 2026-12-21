@@ -466,7 +466,12 @@ struct MyPostsView: View {
                 .listRowBackground(Color.clear)
             } else {
                 ForEach(filtered) { entry in
-                    NavigationLink(value: ThreadRef(board: entry.board, num: entry.num, title: "Мой пост №\(entry.num)")) {
+                    NavigationLink(value: ThreadRef(
+                        board: entry.board,
+                        num: entry.num,
+                        title: "Мой пост №\(entry.num)",
+                        targetPost: entry.num
+                    )) {
                         HStack(spacing: 12) {
                             Image(systemName: "person.crop.rectangle.fill")
                                 .foregroundStyle(.tint)
@@ -485,9 +490,6 @@ struct MyPostsView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .simultaneousGesture(TapGesture().onEnded {
-                        ReadStore.shared.setScrollPosition(board: entry.board, num: entry.num, post: entry.num)
-                    })
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
                             MyPosts.remove(entry)
