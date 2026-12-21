@@ -257,6 +257,22 @@ final class AppStore: ObservableObject {
                 return rule.matches(post.name)
             case .threadText:
                 return false
+            case .mediaName:
+                return post.files.contains { rule.matches($0.name + "\n" + $0.path) }
+            case .mediaType:
+                return post.files.contains { file in
+                    let type: String
+                    switch file.kind {
+                    case .image: type = "изображение"
+                    case .gif: type = "gif"
+                    case .video: type = "видео"
+                    case .audio: type = "аудио"
+                    case .vlc:
+                        type = ["ogg", "opus", "flac"].contains(file.ext) ? "аудио" : "видео"
+                    case .other: type = "прочее"
+                    }
+                    return rule.matches(type)
+                }
             }
         }
     }

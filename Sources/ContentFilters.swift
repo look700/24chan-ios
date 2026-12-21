@@ -5,6 +5,8 @@ enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable {
     case postText
     case author
     case threadText
+    case mediaName
+    case mediaType
 
     var id: String { rawValue }
 
@@ -13,6 +15,8 @@ enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable {
         case .postText: return "Текст поста"
         case .author: return "Имя / tripcode"
         case .threadText: return "Заголовок и текст треда"
+        case .mediaName: return "Имя файла / путь вложения"
+        case .mediaType: return "Тип вложения"
         }
     }
 
@@ -21,6 +25,8 @@ enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable {
         case .postText: return "Скрывает отдельные посты с совпадением."
         case .author: return "Скрывает посты автора с совпадением имени."
         case .threadText: return "Скрывает тред целиком в каталоге."
+        case .mediaName: return "Скрывает посты с вложениями, в имени или пути которых есть совпадение."
+        case .mediaType: return "Скрывает посты с выбранным типом вложения: изображение, GIF, видео, аудио или прочее."
         }
     }
 }
