@@ -11,4 +11,11 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertTrue(DiskCache.shouldPrune(writeCount: DiskCache.pruneInterval))
         XCTAssertTrue(DiskCache.shouldPrune(writeCount: DiskCache.pruneInterval + 1))
     }
+
+    func testOfflineSnapshotsUsePersistentStorageWhileMediaRemainsTemporary() {
+        XCTAssertTrue(DiskCache.persistentBuckets.contains("boards"))
+        XCTAssertTrue(DiskCache.persistentBuckets.contains("catalog"))
+        XCTAssertTrue(DiskCache.persistentBuckets.contains("threads"))
+        XCTAssertFalse(DiskCache.persistentBuckets.contains("img"))
+    }
 }
