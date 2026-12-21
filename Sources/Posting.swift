@@ -1021,8 +1021,10 @@ struct ComposeView: View {
                 importTask?.cancel()
                 importTask = Task {
                     await vm.addPicked(items)
-                    pickerItems = []
-                    importTask = nil
+                    if !Task.isCancelled {
+                        pickerItems = []
+                        importTask = nil
+                    }
                 }
             }
             .fileImporter(
@@ -1034,7 +1036,7 @@ struct ComposeView: View {
                     importTask?.cancel()
                     importTask = Task {
                         await vm.addFiles(urls: urls)
-                        importTask = nil
+                        if !Task.isCancelled { importTask = nil }
                     }
                 }
             }
