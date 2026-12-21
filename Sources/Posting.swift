@@ -500,6 +500,9 @@ final class ComposeVM: ObservableObject {
         draft = PostDraft(board: board, thread: thread, name: name, email: email,
                           subject: subject, comment: comment, files: files, opMark: opMark)
         operationTask?.cancel()
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetching = false
         cachedToken = nil
         session = nil
         step = nil
