@@ -120,6 +120,33 @@ final class ThreadVM: ObservableObject {
         await flash(message)
     }
 
+    private func saveToFiles(_ list: [MediaFile]) async {
+        let items = list.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }
+        guard !items.isEmpty else {
+            await flash("Нечего сохранять: в Файлы попадают картинки, GIF и mp4/mov")
+            return
+        }
+
+        saving = true
+        defer { saving = false }
+        let urls = items.compactMap { API.shared.url($0.path) }
+        let invalid = items.count - urls.count
+        let result = await Downloader.saveBatchToDocuments(
+            urls,
+            folder: "Галерея",
+            maxConcurrent: 3
+        ) { completed, total in
+            status = "Сохраняю в Файлы \(completed) из \(total)…"
+        }
+
+        selecting = false
+        selected = []
+        let failed = result.failed + invalid
+        var message = "В Файлы сохранено: \(result.saved) из \(items.count)"
+        if failed > 0 { message += " (ошибок: \(failed))" }
+        await flash(message)
+    }
+
     private func flash(_ text: String) async {
         status = text
         try? await Task.sleep(nanoseconds: 6_000_000_000)
@@ -815,6 +842,12 @@ struct GalleryView: View {
                                 Label("Все в Фото (\(savable.count))", systemImage: "square.and.arrow.down.on.square")
                             }
                             .disabled(savable.isEmpty || saving)
+                            Button {
+                                Task { await saveToFiles(savable) }
+                            } label: {
+                                Label("Все в Файлы (\(savable.count))", systemImage: "folder")
+                            }
+                            .disabled(savable.isEmpty || saving)
                         } label: {
                             Text("Сохранить")
                         }
@@ -825,8 +858,13 @@ struct GalleryView: View {
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
-                        Button("Все") { selected = Set(files.map { $0.id }) }
+                        Button("Все") { selected = Set(savable.map { $0.id }) }
                         Spacer()
+                        Button("В Файлы (\(selected.count))") {
+                            let picked = files.filter { selected.contains($0.id) }
+                            Task { await saveToFiles(picked) }
+                        }
+                        .disabled(selected.isEmpty || saving)
                         Button("В Фото (\(selected.count))") {
                             let picked = files.filter { selected.contains($0.id) }
                             Task { await save(picked) }
