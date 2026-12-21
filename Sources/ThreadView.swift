@@ -361,6 +361,20 @@ struct ThreadView: View {
                         .font(.footnote)
                 }
             }
+        } else if visiblePosts.isEmpty {
+            VStack(spacing: 8) {
+                EmptyStateView(
+                    icon: "line.3.horizontal.decrease.circle",
+                    title: "Нет подходящих постов",
+                    message: "Попробуйте изменить поиск или отключить фильтр «Только с медиа». Посты также могут скрываться правилами фильтрации."
+                )
+                Button("Сбросить поиск и фильтр") {
+                    search = ""
+                    mediaOnly = false
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, minHeight: 320)
         } else {
             ScrollView(showsIndicators: visiblePosts.count <= 25) {
                 LazyVStack(alignment: .leading, spacing: 10) {
@@ -389,7 +403,6 @@ struct ThreadView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 .readableWidth()
-                
                 .background(TabBarAutoHide(navBar: hideTopBar))
             }
         }
