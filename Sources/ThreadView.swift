@@ -844,7 +844,7 @@ struct PostView: View {
 
             if let hideAuthor = onHideAuthor, !post.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button(role: .destructive, action: hideAuthor) {
-                    Label("Скрыть автора «\\(post.name)»", systemImage: "person.crop.circle.badge.xmark")
+                    Label("Скрыть автора «\(post.name)»", systemImage: "person.crop.circle.badge.xmark")
                 }
             }
         }
