@@ -1,4 +1,5 @@
 import XCTest
+import WebKit
 @testable import Reader2ch
 
 final class NetworkPolicyTests: XCTestCase {
