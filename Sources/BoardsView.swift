@@ -115,7 +115,7 @@ struct BoardsView: View {
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
             .background(TabBarAutoHide())
-            .navigationTitle(host)
+            .navigationTitle(source == 1 ? "4chan" : "2ch.su")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: "Поиск доски")
             .toolbar {
