@@ -35,6 +35,9 @@ final class AppStore: ObservableObject {
     @Published var pinnedBoards: [String] = [] {
         didSet { AppStore.save(pinnedBoards, "pinnedBoards") }
     }
+    @Published var recentBoards: [String] = [] {
+        didSet { AppStore.save(recentBoards, "recentBoards") }
+    }
     @Published var favThreads: [FavThread] = [] {
         didSet { AppStore.save(favThreads, "favThreads") }
     }
@@ -57,6 +60,7 @@ final class AppStore: ObservableObject {
     func reload() {
         favBoards = AppStore.load("favBoards", [String]())
         pinnedBoards = AppStore.load("pinnedBoards", [String]())
+        recentBoards = AppStore.load("recentBoards", [String]())
         favThreads = AppStore.load("favThreads", [FavThread]())
         history = AppStore.load("history", [HistoryEntry]())
         hiddenWords = AppStore.load("hiddenWords", [String]())
@@ -104,6 +108,17 @@ final class AppStore: ObservableObject {
 
     func movePinnedBoards(from source: IndexSet, to destination: Int) {
         pinnedBoards.move(fromOffsets: source, toOffset: destination)
+    }
+
+    func visitBoard(_ id: String, source: Int) {
+        let key = Self.pinnedBoardKey(id, source: source)
+        recentBoards.removeAll { $0 == key }
+        recentBoards.insert(key, at: 0)
+        if recentBoards.count > 12 { recentBoards.removeLast(recentBoards.count - 12) }
+    }
+
+    func clearRecentBoards() {
+        recentBoards = []
     }
 
     static func pinnedBoardKey(_ id: String, source: Int) -> String {
