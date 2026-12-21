@@ -129,7 +129,7 @@ struct ContentFiltersView: View {
                 Text("Для доски указывайте ID без слэшей: например, b. Для 4chan используйте формат 4:g. Регулярные выражения используют синтаксис ICU.")
             }
 
-            Section("Активные правила · \(store.filterRules.filter(\.isEnabled).count)") {
+            Section {
                 if store.filterRules.isEmpty {
                     Text("Пока правил нет.")
                         .foregroundStyle(.secondary)
@@ -157,7 +157,7 @@ struct ContentFiltersView: View {
                     .onDelete { store.filterRules.remove(atOffsets: $0) }
                 }
             } header: {
-                Text("Активные правила · \\(store.filterRules.filter(\\.isEnabled).count)")
+                Text("Активные правила · \(store.filterRules.filter(\.isEnabled).count)")
             } footer: {
                 Text("Отключённые правила сохраняются. Смахните правило влево, чтобы удалить его.")
             }
