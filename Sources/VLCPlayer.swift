@@ -43,6 +43,15 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.media = media
     }
 
+    /// Создаём VLCMedia только для активной страницы галереи.
+    func activate(_ url: URL) {
+        if player.media == nil {
+            load(url)
+            resumeSeconds = PlaybackMemory.position(for: url)
+        }
+        play()
+    }
+
     func play() {
         if !player.isPlaying { player.play() }
     }
@@ -145,17 +154,15 @@ struct VLCPage: View {
             controls
         }
         .onAppear {
-            vc.load(url)
             vc.muted = muted
-            vc.resumeSeconds = PlaybackMemory.position(for: url)
-            if isActive { vc.play() }
+            if isActive { vc.activate(url) }
         }
         .onChange(of: isActive) { active in
             if active {
-                vc.play()
+                vc.activate(url)
             } else {
                 vc.remember(url)
-                vc.pause()
+                vc.releaseMedia()
             }
         }
         .onChange(of: muted) { value in vc.muted = value }
