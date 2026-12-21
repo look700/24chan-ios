@@ -19,11 +19,11 @@
 ## Сборка IPA без Mac
 
 1. Загрузите содержимое репозитория на GitHub вместе со скрытой папкой `.github`.
-2. Откройте **Actions**. Workflow `Build and test iOS app` запускается после push, pull request или вручную.
+2. Откройте **Actions**. Workflow `Build iOS app` автоматически запускает Release-сборку после push и pull request.
 3. После успешного завершения скачайте артефакт `Reader2ch-unsigned-ipa`.
 4. Подпишите IPA своим способом (например, AltStore или Sideloadly) и установите на устройство.
 
-Workflow генерирует Xcode-проект через XcodeGen, устанавливает MobileVLCKit через CocoaPods, запускает unit-тесты и собирает неподписанную IPA.
+Workflow генерирует Xcode-проект через XcodeGen, устанавливает MobileVLCKit через CocoaPods и собирает неподписанную IPA. Полный набор unit-тестов запускается отдельно вручную: откройте workflow `Build iOS app`, выберите **Run workflow** и включите параметр `run_tests`.
 
 ## Локальная сборка
 
