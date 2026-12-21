@@ -441,7 +441,6 @@ struct OfflineArchiveView: View {
 struct MyPostsView: View {
     @State private var entries = MyPosts.entries()
     @State private var search = ""
-    @State private var selected: MyPostEntry?
     @State private var confirmClear = false
 
     private var filtered: [MyPostEntry] {
@@ -467,10 +466,7 @@ struct MyPostsView: View {
                 .listRowBackground(Color.clear)
             } else {
                 ForEach(filtered) { entry in
-                    Button {
-                        ReadStore.shared.setScrollPosition(board: entry.board, num: entry.num, post: entry.num)
-                        selected = entry
-                    } label: {
+                    NavigationLink(value: ThreadRef(board: entry.board, num: entry.num, title: "Мой пост №\(entry.num)")) {
                         HStack(spacing: 12) {
                             Image(systemName: "person.crop.rectangle.fill")
                                 .foregroundStyle(.tint)
@@ -489,7 +485,9 @@ struct MyPostsView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .simultaneousGesture(TapGesture().onEnded {
+                        ReadStore.shared.setScrollPosition(board: entry.board, num: entry.num, post: entry.num)
+                    })
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
                             MyPosts.remove(entry)
@@ -517,9 +515,6 @@ struct MyPostsView: View {
                 entries = []
             }
             Button("Отмена", role: .cancel) {}
-        }
-        .navigationDestination(item: $selected) { entry in
-            ThreadView(ref: ThreadRef(board: entry.board, num: entry.num, title: "Мой пост №\(entry.num)"))
         }
         .onAppear { entries = MyPosts.entries() }
     }

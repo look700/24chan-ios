@@ -71,7 +71,9 @@ struct Attachment: Identifiable {
                     width: max(1, Int((Double(width) * factor).rounded())),
                     height: max(1, Int((Double(height) * factor).rounded()))
                 )
-                let renderer = UIGraphicsImageRenderer(size: size)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let renderer = UIGraphicsImageRenderer(size: size, format: format)
                 let resized = renderer.image { image.draw(in: CGRect(origin: .zero, size: size)) }
                 if ext == "png", let png = resized.pngData() {
                     payload = png
