@@ -411,6 +411,8 @@ final class ComposeVM: ObservableObject {
     private var prefetching = false
     private var cachedToken: (token: String, challenge: Int?, date: Date)?
     private var cooldownTask: Task<Void, Never>?
+    private var operationTask: Task<Void, Never>?
+    private var prefetchTask: Task<Void, Never>?
 
     // MARK: Файлы
 
@@ -494,47 +496,80 @@ final class ComposeVM: ObservableObject {
 
     func submit(board: String, thread: Int, name: String, email: String, subject: String,
                 comment: String, opMark: Bool) {
+        guard stage == .editing, !busy else { return }
         draft = PostDraft(board: board, thread: thread, name: name, email: email,
                           subject: subject, comment: comment, files: files, opMark: opMark)
+        operationTask?.cancel()
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetching = false
         cachedToken = nil
+        session = nil
+        step = nil
         canRetry = false
         cooldownTask?.cancel()
         cooldown = 0
         message = nil
         stage = .captcha
-        Task { await self.loadCaptcha() }
+        operationTask = Task { [weak self] in
+            guard let self else { return }
+            await self.loadCaptcha()
+        }
     }
 
     /// Заранее берёт капчу, пока человек пишет текст: после «Отправить» она уже готова.
     func prefetch() {
         guard prefetched == nil, !prefetching else { return }
         prefetching = true
-        Task {
-            let b = try? await PostingAPI.begin()
+        prefetchTask?.cancel()
+        prefetchTask = Task { [weak self] in
+            let result = try? await PostingAPI.begin()
+            guard !Task.isCancelled, let self else { return }
             self.prefetching = false
-            if let b { self.prefetched = (b, Date()) }
+            if let result { self.prefetched = (result, Date()) }
         }
+    }
+
+    /// Отменяет только подготовительные запросы. Отправку уже начатого поста
+    /// не прерываем: отмена HTTP-запроса не гарантирует, что сервер его не принял.
+    func cancelPendingWork() {
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetching = false
+        guard stage != .sending else { return }
+        operationTask?.cancel()
+        operationTask = nil
+        busy = false
+        session = nil
+        step = nil
+        if stage == .captcha { stage = .editing }
     }
 
     func loadCaptcha(fresh: Bool = false) async {
         busy = true
+        defer { busy = false }
         step = nil
         message = nil
         clicks = 0
+        guard !Task.isCancelled else { return }
+
         if !fresh, let p = prefetched, Date().timeIntervalSince(p.date) < 120 {
             prefetched = nil
             await apply(p.begin)
-            busy = false
             return
         }
         prefetched = nil
         do {
-            await apply(try await PostingAPI.begin())
+            let result = try await PostingAPI.begin()
+            guard !Task.isCancelled else { return }
+            await apply(result)
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             message = error.localizedDescription
             AppLog.add("captcha", error.localizedDescription)
         }
-        busy = false
     }
 
     private func apply(_ b: PostingAPI.Begin) async {
@@ -551,15 +586,23 @@ final class ComposeVM: ObservableObject {
     /// Повторная отправка того же поста. Если капча ещё свежая, берём её же,
     /// если сайт её не принял, сразу показываем новую.
     func retry() {
-        guard draft != nil, cooldown == 0 else { return }
+        guard draft != nil, cooldown == 0, !busy, stage == .editing else { return }
         message = nil
         canRetry = false
+        busy = true
+        operationTask?.cancel()
         if let c = cachedToken, Date().timeIntervalSince(c.date) < 240 {
-            Task { await self.send(token: c.token, reuse: c.challenge, cached: true) }
+            operationTask = Task { [weak self] in
+                guard let self else { return }
+                await self.send(token: c.token, reuse: c.challenge, cached: true)
+            }
         } else {
             cachedToken = nil
             stage = .captcha
-            Task { await self.loadCaptcha(fresh: true) }
+            operationTask = Task { [weak self] in
+                guard let self else { return }
+                await self.loadCaptcha(fresh: true)
+            }
         }
     }
 
@@ -585,29 +628,36 @@ final class ComposeVM: ObservableObject {
     }
 
     func pick(number: Int) {
-        guard let s = session, !busy else { return }
+        guard let s = session, !busy, stage == .captcha else { return }
         busy = true
         message = nil
-        Task {
+        operationTask?.cancel()
+        operationTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.busy = false }
             do {
-                let r = try await PostingAPI.click(session: s, number: number)
-                switch r {
-                case .step(let st):
-                    self.step = st
+                let result = try await PostingAPI.click(session: s, number: number)
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .step(let next):
+                    self.step = next
                     self.clicks += 1
                 case .success(let token):
                     await self.send(token: token)
                 }
+            } catch is CancellationError {
+                // Возврат к редактору отменяет запрос капчи без показа ошибки.
             } catch {
-                self.message = error.localizedDescription
+                if !Task.isCancelled { self.message = error.localizedDescription }
             }
-            self.busy = false
         }
     }
 
     private func send(token: String, reuse: Int? = nil, cached: Bool = false) async {
-        guard let d = draft else { return }
+        guard let d = draft, stage != .editing || cached else { return }
         stage = .sending
+        busy = true
+        defer { busy = false }
         var solved = reuse
         if !cached, let c = session?.challenge {
             solved = await Task.detached { PostingAPI.solve(c) }.value
@@ -617,13 +667,14 @@ final class ComposeVM: ObservableObject {
             MyPosts.add(board: d.board, num: num)
             cachedToken = nil
             postedNum = num
+        } catch is CancellationError {
+            return
         } catch {
             let text = error.localizedDescription
             AppLog.add("post", "\(d.board)/\(d.thread): \(text)")
             let lower = text.lowercased()
             let captchaProblem = lower.contains("капч") || lower.contains("captcha")
             if cached && captchaProblem {
-                // старая капча не подошла: берём новую
                 cachedToken = nil
                 stage = .captcha
                 await loadCaptcha(fresh: true)
@@ -642,8 +693,13 @@ final class ComposeVM: ObservableObject {
     }
 
     func backToEditing() {
-        stage = .editing
+        guard stage != .sending else { return }
+        operationTask?.cancel()
+        operationTask = nil
+        busy = false
+        session = nil
         step = nil
+        stage = .editing
     }
 }
 
@@ -790,6 +846,7 @@ struct ComposeView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Отмена") { dismiss() }
+                        .disabled(vm.stage == .sending)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if vm.stage == .editing {
@@ -805,13 +862,15 @@ struct ComposeView: View {
                             )
                         }
                         .bold()
-                        .disabled(!canSend)
+                        .disabled(!canSend || vm.busy)
                     } else if vm.stage == .captcha {
                         Button("Назад") { vm.backToEditing() }
                     }
                 }
             }
             .onAppear { vm.prefetch() }
+            .onDisappear { vm.cancelPendingWork() }
+            .interactiveDismissDisabled(vm.stage == .sending)
             .sheet(isPresented: $previewing) {
                 PostPreviewView(subject: isNew ? subject : "", text: text, files: vm.files)
             }
