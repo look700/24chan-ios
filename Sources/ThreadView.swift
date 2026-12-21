@@ -64,9 +64,13 @@ final class ThreadVM: ObservableObject {
         }
 
         // Сначала показываем сохранённую копию, пока грузится свежая
-        if posts.isEmpty, let cached = API.shared.cachedThread(board: ref.board, num: ref.num) {
-            apply(cached, ref: ref)
-            showingCached = true
+        if posts.isEmpty {
+            let cached = await API.shared.cachedThreadAsync(board: ref.board, num: ref.num)
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+            if let cached {
+                apply(cached, ref: ref)
+                showingCached = true
+            }
         }
 
         do {

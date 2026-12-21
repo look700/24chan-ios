@@ -294,7 +294,7 @@ final class API {
 
     // MARK: Каталог
 
-    private struct CatalogResponse: Decodable {
+    private struct CatalogResponse: Decodable, Sendable {
         let threads: [CatalogThread]
     }
 
@@ -321,7 +321,7 @@ final class API {
         return threads
     }
 
-    /// Сохранённая копия каталога (если нет сети).
+    /// Синхронный вариант для фоновых вызывающих участков.
     func cachedCatalog(board: String, byNum: Bool) -> [CatalogThread]? {
         let file = byNum ? "catalog_num.json" : "catalog.json"
         let cacheKey = cacheStorageKey(board: board, resource: file)
@@ -329,10 +329,20 @@ final class API {
         return try? JSONDecoder().decode(CatalogResponse.self, from: d).threads
     }
 
+    /// Чтение и JSON-декодирование кэшированного каталога вне главного потока.
+    func cachedCatalogAsync(board: String, byNum: Bool) async -> [CatalogThread]? {
+        let file = byNum ? "catalog_num.json" : "catalog.json"
+        let cacheKey = cacheStorageKey(board: board, resource: file)
+        return await Task.detached(priority: .utility) {
+            guard let data = DiskCache.read("catalog", key: cacheKey) else { return nil }
+            return try? JSONDecoder().decode(CatalogResponse.self, from: data).threads
+        }.value
+    }
+
     // MARK: Тред
 
-    private struct ThreadResponse: Decodable {
-        struct Inner: Decodable { let posts: [Post] }
+    private struct ThreadResponse: Decodable, Sendable {
+        struct Inner: Decodable, Sendable { let posts: [Post] }
         let threads: [Inner]
     }
 
@@ -445,5 +455,21 @@ final class API {
                   let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
             return posts
         }()
+    }
+
+    /// Офлайн-снимок треда может быть большим: читаем и декодируем его на utility-потоке.
+    func cachedThreadAsync(board: String, num: Int) async -> [Post]? {
+        let cacheKey = cacheStorageKey(board: board, resource: String(num))
+        return await Task.detached(priority: .utility) {
+            if let data = DiskCache.read("archiveThreads", key: cacheKey),
+               let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: data),
+               let posts = decoded.threads.first?.posts, !posts.isEmpty {
+                return posts
+            }
+            guard let data = DiskCache.read("threads", key: cacheKey),
+                  let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: data),
+                  let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
+            return posts
+        }.value
     }
 }

@@ -40,7 +40,7 @@ private let postDateFormatter: DateFormatter = {
 
 // MARK: - Доска
 
-struct Board: Identifiable, Hashable, Codable {
+struct Board: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let name: String
     let category: String
@@ -97,11 +97,11 @@ struct Board: Identifiable, Hashable, Codable {
 
 // MARK: - Медиафайл
 
-enum MediaKind {
+enum MediaKind: Sendable {
     case image, gif, video, vlc, audio, other
 }
 
-struct MediaFile: Identifiable, Hashable, Decodable {
+struct MediaFile: Identifiable, Hashable, Decodable, Sendable {
     let path: String
     let thumbnail: String
     let name: String
@@ -148,7 +148,7 @@ struct MediaFile: Identifiable, Hashable, Decodable {
 
 // MARK: - Пост
 
-struct Post: Identifiable, Hashable, Decodable {
+struct Post: Identifiable, Hashable, Decodable, Sendable {
     let num: Int
     let subject: String
     let name: String
@@ -194,7 +194,7 @@ struct Post: Identifiable, Hashable, Decodable {
 
 // MARK: - Тред в каталоге
 
-struct CatalogThread: Identifiable, Hashable, Decodable {
+struct CatalogThread: Identifiable, Hashable, Decodable, Sendable {
     let num: Int
     let subject: String
     let plain: String

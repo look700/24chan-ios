@@ -82,7 +82,9 @@ final class CatalogVM: ObservableObject {
             threads = []
             error = nil
             offline = false
-            if let cached = API.shared.cachedCatalog(board: board, byNum: byNum) {
+            let cached = await API.shared.cachedCatalogAsync(board: board, byNum: byNum)
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+            if let cached {
                 threads = cached
                 offline = true
             }
@@ -99,7 +101,9 @@ final class CatalogVM: ObservableObject {
             offline = false
         } catch {
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
-            if threads.isEmpty, let cached = API.shared.cachedCatalog(board: board, byNum: byNum) {
+            if threads.isEmpty,
+               let cached = await API.shared.cachedCatalogAsync(board: board, byNum: byNum),
+               !Task.isCancelled, loadGeneration.isCurrent(request) {
                 threads = cached
                 self.error = nil
                 offline = true

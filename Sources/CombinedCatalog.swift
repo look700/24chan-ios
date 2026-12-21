@@ -69,7 +69,7 @@ private final class CombinedCatalogVM: ObservableObject {
                         let threads = try await API.shared.catalog(board: board.id, byNum: false)
                         return CombinedCatalogResult(board: board, threads: threads, error: nil, usedCache: false)
                     } catch {
-                        if let cached = API.shared.cachedCatalog(board: board.id, byNum: false) {
+                        if let cached = await API.shared.cachedCatalogAsync(board: board.id, byNum: false) {
                             return CombinedCatalogResult(board: board, threads: cached, error: nil, usedCache: true)
                         }
                         return CombinedCatalogResult(
