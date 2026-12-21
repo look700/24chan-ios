@@ -512,7 +512,8 @@ final class ComposeVM: ObservableObject {
         message = nil
         stage = .captcha
         operationTask = Task { [weak self] in
-            await self?.loadCaptcha()
+            guard let self else { return }
+            await self.loadCaptcha()
         }
     }
 
@@ -592,13 +593,15 @@ final class ComposeVM: ObservableObject {
         operationTask?.cancel()
         if let c = cachedToken, Date().timeIntervalSince(c.date) < 240 {
             operationTask = Task { [weak self] in
-                await self?.send(token: c.token, reuse: c.challenge, cached: true)
+                guard let self else { return }
+                await self.send(token: c.token, reuse: c.challenge, cached: true)
             }
         } else {
             cachedToken = nil
             stage = .captcha
             operationTask = Task { [weak self] in
-                await self?.loadCaptcha(fresh: true)
+                guard let self else { return }
+                await self.loadCaptcha(fresh: true)
             }
         }
     }
