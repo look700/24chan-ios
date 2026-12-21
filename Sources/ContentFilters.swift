@@ -1,0 +1,165 @@
+import SwiftUI
+import Foundation
+
+enum ContentFilterField: String, Codable, CaseIterable, Identifiable {
+    case postText
+    case author
+    case threadText
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .postText: return "Текст поста"
+        case .author: return "Имя / tripcode"
+        case .threadText: return "Заголовок и текст треда"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .postText: return "Скрывает отдельные посты с совпадением."
+        case .author: return "Скрывает посты автора с совпадением имени."
+        case .threadText: return "Скрывает тред целиком в каталоге."
+        }
+    }
+}
+
+struct ContentFilterRule: Codable, Hashable, Identifiable {
+    var id: UUID = UUID()
+    var pattern: String
+    var field: ContentFilterField
+    var board: String = ""
+    var usesRegex = false
+    var isEnabled = true
+
+    func applies(to boardID: String) -> Bool {
+        let scope = board.trimmingCharacters(in: .whitespacesAndNewlines)
+        return scope.isEmpty || scope.caseInsensitiveCompare(boardID) == .orderedSame
+    }
+
+    func matches(_ value: String) -> Bool {
+        guard !pattern.isEmpty else { return false }
+        if usesRegex {
+            guard let regex = try? NSRegularExpression(
+                pattern: pattern,
+                options: [.caseInsensitive]
+            ) else { return false }
+            let range = NSRange(value.startIndex..<value.endIndex, in: value)
+            return regex.firstMatch(in: value, range: range) != nil
+        }
+        return value.localizedCaseInsensitiveContains(pattern)
+    }
+
+    static func isValidRegex(_ pattern: String) -> Bool {
+        !pattern.isEmpty && (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])) != nil
+    }
+}
+
+struct ContentFiltersView: View {
+    @ObservedObject private var store = AppStore.shared
+    @State private var pattern = ""
+    @State private var field = ContentFilterField.postText
+    @State private var board = ""
+    @State private var usesRegex = false
+    @State private var validationMessage: String?
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Слово или выражение", text: $pattern)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Picker("Где искать", selection: $field) {
+                    ForEach(ContentFilterField.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+
+                TextField("Доска (пусто — все)", text: $board)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Toggle("Регулярное выражение", isOn: $usesRegex)
+
+                Text(field.explanation)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                if let validationMessage {
+                    Text(validationMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+
+                Button {
+                    addRule()
+                } label: {
+                    Label("Добавить правило", systemImage: "plus.circle.fill")
+                }
+                .disabled(pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } header: {
+                Text("Новое правило")
+            } footer: {
+                Text("Для доски указывайте ID без слэшей: например, b. Для 4chan используйте формат 4:g. Регулярные выражения используют синтаксис ICU.")
+            }
+
+            Section("Активные правила · \(store.filterRules.filter(\.isEnabled).count)") {
+                if store.filterRules.isEmpty {
+                    Text("Пока правил нет.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach($store.filterRules) { $rule in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Toggle(isOn: $rule.isEnabled) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(rule.pattern)
+                                        .font(.body.monospaced())
+                                        .lineLimit(3)
+                                    HStack(spacing: 6) {
+                                        Text(rule.field.title)
+                                        if rule.usesRegex { Text("· regex") }
+                                        if !rule.board.isEmpty { Text("· /\(rule.board)/") }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(.accentColor)
+                        }
+                        .padding(.vertical, 3)
+                    }
+                    .onDelete { store.filterRules.remove(atOffsets: $0) }
+                }
+            } footer: {
+                Text("Отключённые правила сохраняются. Смахните правило влево, чтобы удалить его.")
+            }
+        }
+        .navigationTitle("Правила фильтрации")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func addRule() {
+        let value = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        if usesRegex && !ContentFilterRule.isValidRegex(value) {
+            validationMessage = "Некорректное регулярное выражение. Проверьте скобки и специальные символы."
+            return
+        }
+
+        let scope = board.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        store.filterRules.append(
+            ContentFilterRule(
+                pattern: value,
+                field: field,
+                board: scope,
+                usesRegex: usesRegex,
+                isEnabled: true
+            )
+        )
+        pattern = ""
+        validationMessage = nil
+    }
+}
