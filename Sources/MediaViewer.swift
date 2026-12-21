@@ -101,8 +101,8 @@ struct MediaViewer: View {
                     .opacity(max(0, 1 - Double(dragOffset) / 150))
 
                 TabView(selection: $index) {
-                    ForEach(Array(state.files.enumerated()), id: \.offset) { i, f in
-                        page(for: f, active: i == index).tag(i)
+                    ForEach(state.files.indices, id: \.self) { i in
+                        page(for: state.files[i], active: i == index).tag(i)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))

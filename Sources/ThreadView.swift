@@ -17,6 +17,7 @@ final class ThreadVM: ObservableObject {
     @Published var posts: [Post] = []
     @Published private(set) var postsRevision = 0
     @Published private(set) var mediaCount = 0
+    @Published private(set) var mediaFiles: [MediaFile] = []
     @Published var loading = false
     @Published var error: String?
     @Published var status: String?
@@ -47,6 +48,7 @@ final class ThreadVM: ObservableObject {
             statusTask = nil
             posts = []
             mediaCount = 0
+            mediaFiles = []
             postsRevision += 1
             lookup = PostLookup()
             error = nil
@@ -118,7 +120,8 @@ final class ThreadVM: ObservableObject {
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
         if loaded != posts {
             posts = loaded
-            mediaCount = loaded.reduce(0) { $0 + $1.files.count }
+            mediaFiles = loaded.flatMap { $0.files }
+            mediaCount = mediaFiles.count
             postsRevision += 1
             lookup = PostLookup(posts: loaded)
         }
@@ -527,7 +530,7 @@ struct ThreadView: View {
                                     systemImage: vm.isDownloading ? "xmark.circle" : "square.and.arrow.down"
                                 )
                             }
-                            .disabled(vm.posts.flatMap { $0.files }.isEmpty && !vm.isDownloading)
+                            .disabled(vm.mediaCount == 0 && !vm.isDownloading)
 
                             if let url = API.shared.webURL(board: ref.board, num: ref.num) {
                                 ShareLink(item: url) {
@@ -580,7 +583,7 @@ struct ThreadView: View {
             case .branch(let node):
                 BranchSheet(initial: node, lookup: vm.lookup)
             case .gallery:
-                GalleryView(files: vm.posts.flatMap { $0.files }, folder: "\(ref.board)-\(ref.num)")
+                GalleryView(files: vm.mediaFiles, folder: "\(ref.board)-\(ref.num)")
             case .compose(let text):
                 ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
                     Task { await vm.load(ref) }
@@ -1144,24 +1147,24 @@ struct GalleryView: View {
         }
     }
 
-    private func tapped(_ idx: Int, _ f: MediaFile) {
+    private func tapped(_ idx: Int, _ f: MediaFile, visible: [MediaFile]) {
         if selecting {
             guard f.kind == .image || f.kind == .gif || f.kind == .video else { return }
             if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
         } else {
-            viewer = ViewerState(files: visibleFiles, index: idx)
+            viewer = ViewerState(files: visible, index: idx)
         }
     }
 
     @ViewBuilder
-    private func cell(_ idx: Int, _ f: MediaFile) -> some View {
+    private func cell(_ idx: Int, _ f: MediaFile, visible: [MediaFile]) -> some View {
         Group {
             if expand {
-                ExpandedMedia(file: f) { tapped(idx, f) }
+                ExpandedMedia(file: f) { tapped(idx, f, visible: visible) }
             } else {
                 Thumb(file: f)
                     .contentShape(Rectangle())
-                    .onTapGesture { tapped(idx, f) }
+                    .onTapGesture { tapped(idx, f, visible: visible) }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -1180,9 +1183,11 @@ struct GalleryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        let displayedFiles = visibleFiles
+        let savableFiles = savable
+        return NavigationStack {
             ScrollView {
-                if visibleFiles.isEmpty {
+                if displayedFiles.isEmpty {
                     EmptyStateView(
                         icon: "photo.on.rectangle.angled",
                         title: "Нет файлов этого типа",
@@ -1191,8 +1196,8 @@ struct GalleryView: View {
                     .frame(minHeight: 280)
                 } else if expand {
                     LazyVStack(spacing: 8) {
-                        ForEach(Array(visibleFiles.enumerated()), id: \.element.id) { idx, f in
-                            cell(idx, f)
+                        ForEach(displayedFiles.indices, id: \.self) { idx in
+                            cell(idx, displayedFiles[idx], visible: displayedFiles)
                         }
                     }
                     .padding(4)
@@ -1201,8 +1206,8 @@ struct GalleryView: View {
                         columns: [GridItem(.adaptive(minimum: CGFloat(thumbSize) * 0.8), spacing: 4)],
                         spacing: 4
                     ) {
-                        ForEach(Array(visibleFiles.enumerated()), id: \.element.id) { idx, f in
-                            cell(idx, f)
+                        ForEach(displayedFiles.indices, id: \.self) { idx in
+                            cell(idx, displayedFiles[idx], visible: displayedFiles)
                         }
                     }
                     .padding(4)
@@ -1220,13 +1225,13 @@ struct GalleryView: View {
                                 Label("Выбрать файлы", systemImage: "checkmark.circle")
                             }
                             Button {
-                                Task { await save(savable) }
+                                Task { await save(savableFiles) }
                             } label: {
-                                Label("Все в Фото (\(savable.count))", systemImage: "square.and.arrow.down.on.square")
+                                Label("Все в Фото (\(savableFiles.count))", systemImage: "square.and.arrow.down.on.square")
                             }
-                            .disabled(savable.isEmpty || saving)
+                            .disabled(savableFiles.isEmpty || saving)
                             Button {
-                                Task { await saveToFiles(savable) }
+                                Task { await saveToFiles(savableFiles) }
                             } label: {
                                 Label("Все в Файлы (\(savable.count))", systemImage: "folder")
                             }
