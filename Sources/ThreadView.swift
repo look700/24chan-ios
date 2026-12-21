@@ -186,7 +186,6 @@ struct ThreadView: View {
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
     @AppStorage("autoRefresh") private var autoRefresh = true
-    @AppStorage("host") private var host = "2ch.su"
     @AppStorage("slowConnection") private var slow = false
     @AppStorage("hideTopBar") private var hideTopBar = true
     @AppStorage("expandThreads") private var expandThreads = false
@@ -327,7 +326,7 @@ struct ThreadView: View {
                         }
                     }
                 }
-                .task(id: "\(host)-\(ref.board)-\(ref.num)") { await start(proxy) }
+                .task(id: "\(ref.board)-\(ref.num)") { await start(proxy) }
         }
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
