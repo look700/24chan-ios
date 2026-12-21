@@ -38,10 +38,18 @@ final class API {
         return id
     }
 
-    private func isLatestCacheRequest(_ id: UUID, for key: String) -> Bool {
+    private func writeCacheIfLatest(
+        _ id: UUID,
+        for requestKey: String,
+        category: String,
+        key: String,
+        data: Data
+    ) {
+        // Проверка и запись атомарны относительно запуска следующего запроса.
         cacheRequestLock.lock()
         defer { cacheRequestLock.unlock() }
-        return cacheRequestIDs[key] == id
+        guard cacheRequestIDs[requestKey] == id else { return }
+        DiskCache.write(category, key: key, data: data)
     }
 
     private func finishCacheRequest(_ id: UUID, for key: String) {
@@ -215,17 +223,13 @@ final class API {
             let raw = try await data(u)
             let converted = try FourChan.catalogJSON(raw, board: board, byNum: byNum)
             let list = try decode(CatalogResponse.self, from: converted, what: "каталог \(board)").threads
-            if isLatestCacheRequest(requestID, for: "catalog:\(cacheKey)") {
-                DiskCache.write("catalog", key: cacheKey, data: converted)
-            }
+            writeCacheIfLatest(requestID, for: "catalog:\(cacheKey)", category: "catalog", key: cacheKey, data: converted)
             return list
         }
         guard let url = url("/\(board)/\(file)") else { throw APIError.badURL }
         let d = try await data(url)
         let threads = try decode(CatalogResponse.self, from: d, what: "каталог \(board)").threads
-        if isLatestCacheRequest(requestID, for: "catalog:\(cacheKey)") {
-            DiskCache.write("catalog", key: cacheKey, data: d)
-        }
+        writeCacheIfLatest(requestID, for: "catalog:\(cacheKey)", category: "catalog", key: cacheKey, data: d)
         return threads
     }
 
@@ -254,18 +258,14 @@ final class API {
             let converted = try FourChan.threadJSON(raw, board: board)
             let posts = try decode(ThreadResponse.self, from: converted, what: "тред \(board)/\(num)").threads.first?.posts ?? []
             if posts.isEmpty { throw APIError.empty }
-            if isLatestCacheRequest(requestID, for: "thread:\(cacheKey)") {
-                DiskCache.write("threads", key: cacheKey, data: converted)
-            }
+            writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
             return posts
         }
         guard let url = url("/\(board)/res/\(num).json") else { throw APIError.badURL }
         let d = try await data(url)
         let posts = try decode(ThreadResponse.self, from: d, what: "тред \(board)/\(num)").threads.first?.posts ?? []
         if posts.isEmpty { throw APIError.empty }
-        if isLatestCacheRequest(requestID, for: "thread:\(cacheKey)") {
-            DiskCache.write("threads", key: cacheKey, data: d)
-        }
+        writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: d)
         return posts
     }
 
