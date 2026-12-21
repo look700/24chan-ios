@@ -1,0 +1,374 @@
+import SwiftUI
+
+private struct CombinedCatalogItem: Identifiable {
+    let board: Board
+    let thread: CatalogThread
+    var id: String { "\(board.id)/\(thread.num)" }
+
+    var ref: ThreadRef {
+        ThreadRef(board: board.id, num: thread.num, title: thread.title)
+    }
+}
+
+private struct CombinedCatalogResult {
+    let board: Board
+    let threads: [CatalogThread]
+    let error: String?
+    let usedCache: Bool
+}
+
+@MainActor
+private final class CombinedCatalogVM: ObservableObject {
+    @Published var boards: [Board] = []
+    @Published var items: [CombinedCatalogItem] = []
+    @Published var loadingBoards = false
+    @Published var loadingCatalogs = false
+    @Published var boardLoadOffline = false
+    @Published var failedBoards: [String] = []
+    @Published var usedOfflineCache = false
+
+    private var generation = 0
+
+    func loadBoards() async {
+        loadingBoards = true
+        defer { loadingBoards = false }
+
+        async let twoTask = API.shared.boards()
+        async let fourTask = API.shared.fourBoards()
+        let (two, four) = await (twoTask, fourTask)
+
+        let twoBoards = two ?? API.shared.cachedBoards(isFourChan: false) ?? Board.fallback
+        let fourBoards = four ?? API.shared.cachedBoards(isFourChan: true) ?? []
+        var seen = Set<String>()
+        boards = (twoBoards + fourBoards).filter { seen.insert($0.id).inserted }
+        boardLoadOffline = two == nil || four == nil
+    }
+
+    func loadCatalogs(for selected: [Board]) async {
+        generation += 1
+        let request = generation
+        guard !selected.isEmpty else {
+            items = []
+            failedBoards = []
+            usedOfflineCache = false
+            loadingCatalogs = false
+            return
+        }
+
+        loadingCatalogs = true
+        failedBoards = []
+        usedOfflineCache = false
+        items = []
+
+        await withTaskGroup(of: CombinedCatalogResult.self) { group in
+            var iterator = selected.makeIterator()
+
+            func enqueue(_ board: Board, into group: inout TaskGroup<CombinedCatalogResult>) {
+                group.addTask {
+                    do {
+                        let threads = try await API.shared.catalog(board: board.id, byNum: false)
+                        return CombinedCatalogResult(board: board, threads: threads, error: nil, usedCache: false)
+                    } catch {
+                        if let cached = API.shared.cachedCatalog(board: board.id, byNum: false) {
+                            return CombinedCatalogResult(board: board, threads: cached, error: nil, usedCache: true)
+                        }
+                        return CombinedCatalogResult(
+                            board: board,
+                            threads: [],
+                            error: error.localizedDescription,
+                            usedCache: false
+                        )
+                    }
+                }
+            }
+
+            for _ in 0..<min(3, selected.count) {
+                guard let board = iterator.next() else { break }
+                enqueue(board, into: &group)
+            }
+
+            while let result = await group.next() {
+                guard request == generation, !Task.isCancelled else {
+                    group.cancelAll()
+                    break
+                }
+
+                if result.error != nil {
+                    failedBoards.append(result.board.id)
+                }
+                if result.usedCache { usedOfflineCache = true }
+                items.append(contentsOf: result.threads.map {
+                    CombinedCatalogItem(board: result.board, thread: $0)
+                })
+
+                if let next = iterator.next() {
+                    enqueue(next, into: &group)
+                }
+            }
+        }
+
+        guard request == generation else { return }
+        items.sort {
+            if $0.thread.timestamp != $1.thread.timestamp {
+                return $0.thread.timestamp > $1.thread.timestamp
+            }
+            return $0.thread.num > $1.thread.num
+        }
+        loadingCatalogs = false
+    }
+}
+
+struct CombinedCatalogView: View {
+    @StateObject private var vm = CombinedCatalogVM()
+    @ObservedObject private var store = AppStore.shared
+    @AppStorage("combinedCatalogBoards") private var savedSelection = ""
+    @State private var selectedBoardIDs: Set<String> = []
+    @State private var showingBoardPicker = false
+    @State private var boardsReady = false
+    @State private var search = ""
+    @State private var sort = 0
+
+    private var selectedBoards: [Board] {
+        vm.boards.filter { selectedBoardIDs.contains($0.id) }
+    }
+
+    private var visibleItems: [CombinedCatalogItem] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = vm.items.filter { item in
+            !store.isHidden(item.thread, board: item.board.id)
+                && (query.isEmpty
+                    || item.thread.subject.localizedCaseInsensitiveContains(query)
+                    || item.thread.plain.localizedCaseInsensitiveContains(query)
+                    || item.board.id.localizedCaseInsensitiveContains(query)
+                    || item.board.name.localizedCaseInsensitiveContains(query)
+                    || String(item.thread.num).contains(query))
+        }
+
+        switch sort {
+        case 1:
+            return filtered.sorted {
+                $0.thread.postsCount == $1.thread.postsCount
+                    ? $0.thread.timestamp > $1.thread.timestamp
+                    : $0.thread.postsCount > $1.thread.postsCount
+            }
+        case 2:
+            return filtered.sorted {
+                $0.thread.filesCount == $1.thread.filesCount
+                    ? $0.thread.timestamp > $1.thread.timestamp
+                    : $0.thread.filesCount > $1.thread.filesCount
+            }
+        case 3:
+            return filtered.sorted {
+                $0.thread.views == $1.thread.views
+                    ? $0.thread.timestamp > $1.thread.timestamp
+                    : $0.thread.views > $1.thread.views
+            }
+        default:
+            return filtered
+        }
+    }
+
+    var body: some View {
+        Group {
+            if vm.loadingBoards && vm.boards.isEmpty {
+                ProgressView("Загрузка списка досок…")
+            } else if selectedBoardIDs.isEmpty {
+                EmptyStateView(
+                    icon: "square.stack.3d.up",
+                    title: "Выберите доски",
+                    message: "Общий каталог объединяет треды выбранных досок 2ch и 4chan в одной ленте."
+                )
+            } else if vm.loadingCatalogs && vm.items.isEmpty {
+                ProgressView("Загрузка каталогов…")
+            } else if visibleItems.isEmpty && !vm.loadingCatalogs {
+                EmptyStateView(
+                    icon: "text.magnifyingglass",
+                    title: "Нет тредов",
+                    message: "Проверьте выбранные доски, поисковый запрос или подключение к интернету."
+                )
+            } else {
+                List {
+                    if !vm.failedBoards.isEmpty {
+                        Section {
+                            Label(
+                                "Не удалось загрузить: " + vm.failedBoards.map { displayBoard($0) }.joined(separator: ", "),
+                                systemImage: "exclamationmark.triangle"
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(visibleItems) { item in
+                        NavigationLink(value: item.ref) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Text(displayBoard(item.board.id))
+                                        .font(.system(.caption, design: .monospaced).bold())
+                                        .foregroundStyle(.tint)
+                                    Text(item.board.name)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                ThreadCard(
+                                    thread: item.thread,
+                                    visited: ReadStore.shared.isVisited(board: item.board.id, num: item.thread.num),
+                                    thumb: 76
+                                )
+                            }
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .background(Color(uiColor: .systemGroupedBackground))
+                .overlay(alignment: .top) {
+                    if vm.usedOfflineCache || vm.boardLoadOffline {
+                        Text("Часть данных загружена из сохранённой копии или недоступна")
+                            .font(.footnote)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.top, 5)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Общий каталог")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Поиск по тредам и доскам")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                RefreshButton {
+                    await vm.loadCatalogs(for: selectedBoards)
+                }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Menu {
+                    Picker("Сортировка", selection: $sort) {
+                        Text("Сначала новые").tag(0)
+                        Text("По ответам").tag(1)
+                        Text("По файлам").tag(2)
+                        Text("По просмотрам").tag(3)
+                    }
+                    Button {
+                        showingBoardPicker = true
+                    } label: {
+                        Label("Выбрать доски", systemImage: "checklist")
+                    }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+            }
+        }
+        .sheet(isPresented: $showingBoardPicker, onDismiss: reloadSelected) {
+            CombinedBoardPicker(boards: vm.boards, selection: $selectedBoardIDs)
+        }
+        .refreshable { await vm.loadCatalogs(for: selectedBoards) }
+        .task {
+            if selectedBoardIDs.isEmpty, !savedSelection.isEmpty {
+                selectedBoardIDs = Set(savedSelection.split(separator: ",").map(String.init))
+            }
+            await vm.loadBoards()
+            boardsReady = true
+            if selectedBoardIDs.isEmpty {
+                let favorites = store.favBoards.filter { id in vm.boards.contains { $0.id == id } }
+                selectedBoardIDs = Set(favorites.prefix(5))
+            }
+            if selectedBoardIDs.isEmpty {
+                showingBoardPicker = true
+            } else {
+                await vm.loadCatalogs(for: selectedBoards)
+            }
+        }
+        .onChange(of: selectedBoardIDs) { value in
+            savedSelection = value.sorted().joined(separator: ",")
+        }
+    }
+
+    private func reloadSelected() {
+        guard boardsReady, !selectedBoardIDs.isEmpty else { return }
+        Task { await vm.loadCatalogs(for: selectedBoards) }
+    }
+}
+
+private struct CombinedBoardPicker: View {
+    let boards: [Board]
+    @Binding var selection: Set<String>
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    private var filtered: [Board] {
+        guard !search.isEmpty else { return boards }
+        return boards.filter {
+            $0.id.localizedCaseInsensitiveContains(search)
+                || $0.name.localizedCaseInsensitiveContains(search)
+                || $0.category.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    private var groups: [(String, [Board])] {
+        let grouped = Dictionary(grouping: filtered, by: \.category)
+        return grouped.keys.sorted().map { ($0, grouped[$0] ?? []) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Отметьте несколько досок. Их каталоги будут объединены в общую ленту.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("Выбрано: \(selection.count)")
+                        Spacer()
+                        Button("Снять все") { selection.removeAll() }
+                            .font(.footnote)
+                    }
+                }
+                ForEach(groups, id: \.0) { group in
+                    Section(group.0) {
+                        ForEach(group.1) { board in
+                            Button {
+                                if selection.contains(board.id) {
+                                    selection.remove(board.id)
+                                } else {
+                                    selection.insert(board.id)
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(displayBoard(board.id))
+                                            .font(.system(.subheadline, design: .monospaced))
+                                        Text(board.name)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if selection.contains(board.id) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.tint)
+                                    } else {
+                                        Image(systemName: "circle")
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Доски каталога")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, prompt: "Поиск доски")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") { dismiss() }
+                }
+            }
+        }
+    }
+}
