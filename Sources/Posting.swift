@@ -74,7 +74,7 @@ struct Attachment: Identifiable {
                 let format = UIGraphicsImageRendererFormat()
                 format.scale = 1
                 let renderer = UIGraphicsImageRenderer(size: size, format: format)
-                let resized = renderer.image { image.draw(in: CGRect(origin: .zero, size: size)) }
+                let resized = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
                 if ext == "png", let png = resized.pngData() {
                     payload = png
                 } else if let jpg = resized.jpegData(compressionQuality: 0.88) {
