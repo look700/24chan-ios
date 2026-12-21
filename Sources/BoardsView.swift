@@ -108,7 +108,7 @@ struct BoardsView: View {
 
     var body: some View {
         let visibleBoards = visible
-        let boardByID = Dictionary(uniqueKeysWithValues: visibleBoards.map { ($0.id, $0) })
+        let boardByID = Dictionary(visibleBoards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let favoriteBoards = store.favBoards.compactMap { boardByID[$0] }
         let prefix = source == 1 ? "4:" : "2:"
         let pinnedBoards = store.pinnedBoards
