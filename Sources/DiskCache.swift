@@ -22,6 +22,8 @@ enum DiskCache {
     static let persistentBuckets: Set<String> = ["boards", "catalog", "threads", "archiveThreads", "archiveMedia"]
     static let pruneInterval = 16
     private static let maintenanceLock = NSLock()
+    private static let offlineRootLock = NSLock()
+    private static var offlineRootReady = false
     private static var writesSincePrune: [String: Int] = [:]
 
     static func shouldPrune(writeCount: Int) -> Bool {
@@ -43,11 +45,21 @@ enum DiskCache {
     /// Вызывается и после очистки: заново созданная папка тоже должна быть
     /// исключена из резервного копирования iCloud/iTunes.
     private static func ensureOfflineRoot() {
-        try? FileManager.default.createDirectory(at: offlineRoot, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        var mutableURL = offlineRoot
-        try? mutableURL.setResourceValues(values)
+        offlineRootLock.lock()
+        defer { offlineRootLock.unlock() }
+        // Создание каталога и установка backup-флага — одноразовая операция.
+        // Раньше она выполнялась при каждом чтении любого офлайн-файла.
+        guard !offlineRootReady else { return }
+        do {
+            try FileManager.default.createDirectory(at: offlineRoot, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var mutableURL = offlineRoot
+            try mutableURL.setResourceValues(values)
+            offlineRootReady = true
+        } catch {
+            // При временной ошибке повторим настройку при следующем обращении.
+        }
     }
 
     static var persistentStorageExcludedFromBackup: Bool {
