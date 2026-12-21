@@ -501,41 +501,65 @@ struct ZoomableImage: UIViewRepresentable {
 struct WebMediaView: UIViewRepresentable {
     let url: URL
     let isVideo: Bool
+    let isActive: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    static func makeConfiguration(privacyMode: Bool) -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        if privacyMode {
+            // GIF загружается самим WebKit, поэтому используем непостоянное хранилище.
+            config.websiteDataStore = .nonPersistent()
+        }
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        return config
+    }
+
     func makeUIView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        cfg.allowsInlineMediaPlayback = true
-        cfg.mediaTypesRequiringUserActionForPlayback = []
-        let web = WKWebView(frame: .zero, configuration: cfg)
+        let web = WKWebView(frame: .zero, configuration: Self.makeConfiguration(privacyMode: PrivacyMode.isEnabled))
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.backgroundColor = .black
-        context.coordinator.load(url, isVideo: isVideo, in: web)
+        if isActive {
+            context.coordinator.load(url, isVideo: isVideo, in: web)
+        }
         return web
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        context.coordinator.load(url, isVideo: isVideo, in: uiView)
+    func updateUIView(_ web: WKWebView, context: Context) {
+        context.coordinator.update(url, isVideo: isVideo, isActive: isActive, in: web)
     }
 
-    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
-        coordinator.stop(uiView)
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.stop(web)
     }
 
     final class Coordinator {
         private var loadedURL: URL?
         private var loadedAsVideo: Bool?
+        private var wasActive = false
+
+        func update(_ url: URL, isVideo: Bool, isActive: Bool, in web: WKWebView) {
+            let changed = loadedURL != url || loadedAsVideo != isVideo
+            let becameActive = isActive && !wasActive
+            let becameInactive = !isActive && wasActive
+            wasActive = isActive
+
+            if isActive && (changed || becameActive) {
+                load(url, isVideo: isVideo, in: web)
+            } else if becameInactive {
+                stop(web)
+            }
+        }
 
         func load(_ url: URL, isVideo: Bool, in web: WKWebView) {
-            guard loadedURL != url || loadedAsVideo != isVideo else { return }
             loadedURL = url
             loadedAsVideo = isVideo
+            wasActive = true
             web.stopLoading()
 
             let style = "width:100%;height:100%;object-fit:contain"
-            // URL берётся из модели, но экранируется как значение HTML-атрибута.
             let src = url.absoluteString
                 .replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "\"", with: "&quot;")
@@ -554,6 +578,7 @@ struct WebMediaView: UIViewRepresentable {
         func stop(_ web: WKWebView) {
             web.stopLoading()
             web.loadHTMLString("<html><body style='margin:0;background:#000'></body></html>", baseURL: nil)
+            wasActive = false
             loadedURL = nil
             loadedAsVideo = nil
         }
