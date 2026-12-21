@@ -507,7 +507,7 @@ struct WebMediaView: UIViewRepresentable {
         <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
         </head><body style="margin:0;background:#000;height:100vh">\(tag)</body></html>
         """
-        web.loadHTMLString(html, baseURL: URL(string: API.shared.referer(for: url)) ?? API.shared.baseURL)
+        web.loadHTMLString(html, baseURL: API.shared.referer(for: url).flatMap { URL(string: $0) } ?? API.shared.baseURL)
         return web
     }
 
