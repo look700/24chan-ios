@@ -5,6 +5,7 @@ final class BoardsVM: ObservableObject {
     @Published var boards: [Board] = Board.fallback
     @Published var fourBoards: [Board] = []
     @Published var loading = false
+    @Published var offline = false
     private var loadGeneration = LoadGeneration()
     private var loadedHost: String?
 
@@ -21,14 +22,19 @@ final class BoardsVM: ObservableObject {
             if loadGeneration.isCurrent(request) { loading = false }
         }
 
+        offline = false
         if selectedSource == 1 {
             if let list = await API.shared.fourBoards(),
                loadGeneration.isCurrent(request) {
                 fourBoards = list
+            } else if loadGeneration.isCurrent(request) {
+                offline = true
             }
         } else if let list = await API.shared.boards(),
                   loadGeneration.isCurrent(request) {
             boards = list
+        } else if loadGeneration.isCurrent(request) {
+            offline = true
         }
     }
 }
@@ -100,6 +106,19 @@ struct BoardsView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                }
+                if source == 0 && vm.offline {
+                    HStack(spacing: 8) {
+                        Image(systemName: "wifi.slash")
+                            .foregroundStyle(.secondary)
+                        Text("Нет связи. Показан встроенный список досок.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Повторить") { Task { await vm.load() } }
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .padding(.vertical, 6)
                 }
                 if source == 1 && vm.fourBoards.isEmpty {
                     Text(vm.loading
