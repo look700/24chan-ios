@@ -22,6 +22,14 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertNotNil(API.shared.url("/b/res/123.json"))
     }
 
+    func testPrivacyModeUsesEphemeralWebKitWebsiteDataStore() {
+        let privateConfig = WebMediaView.makeConfiguration(privacyMode: true)
+        XCTAssertFalse(privateConfig.websiteDataStore.isPersistent)
+
+        let normalConfig = WebMediaView.makeConfiguration(privacyMode: false)
+        XCTAssertTrue(normalConfig.websiteDataStore.isPersistent)
+    }
+
     func testPrivacyModeDisablesURLRequestCaching() {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "paranoia")
