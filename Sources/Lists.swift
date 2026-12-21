@@ -392,12 +392,12 @@ struct OpenThreadsView: View {
                         ForEach(filtered) { entry in
                             NavigationLink(value: entry.ref) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.title.isEmpty ? "Тред №\\(entry.num)" : entry.title)
+                                    Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
                                         .lineLimit(2)
                                     HStack(spacing: 6) {
-                                        Text("/\\(entry.board)/")
+                                        Text("/\(entry.board)/")
                                             .font(.system(.caption, design: .monospaced))
-                                        Text("№ \\(entry.num)")
+                                        Text("№ \(entry.num)")
                                             .font(.caption.monospacedDigit())
                                         Text("·")
                                         Text(entry.lastOpened, style: .relative)
