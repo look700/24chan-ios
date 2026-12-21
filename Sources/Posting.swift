@@ -907,6 +907,7 @@ struct ComposeView: View {
     @State private var opMark = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var importing = false
+    @State private var importTask: Task<Void, Never>?
     @State private var previewing = false
     @AppStorage("stripMetadata") private var stripMetadata = true
 
@@ -995,7 +996,11 @@ struct ComposeView: View {
                 }
             }
             .onAppear { vm.prefetch() }
-            .onDisappear { vm.cancelPendingWork() }
+            .onDisappear {
+                importTask?.cancel()
+                importTask = nil
+                vm.cancelPendingWork()
+            }
             .interactiveDismissDisabled(vm.stage == .sending)
             .sheet(isPresented: $previewing) {
                 PostPreviewView(subject: isNew ? subject : "", text: text, files: vm.files)
@@ -1013,9 +1018,11 @@ struct ComposeView: View {
             .onChange(of: opMark) { _ in persistDraft() }
             .onChange(of: pickerItems) { items in
                 guard !items.isEmpty else { return }
-                Task {
+                importTask?.cancel()
+                importTask = Task {
                     await vm.addPicked(items)
                     pickerItems = []
+                    importTask = nil
                 }
             }
             .fileImporter(
@@ -1024,7 +1031,11 @@ struct ComposeView: View {
                 allowsMultipleSelection: true
             ) { result in
                 if case .success(let urls) = result {
-                    Task { await vm.addFiles(urls: urls) }
+                    importTask?.cancel()
+                    importTask = Task {
+                        await vm.addFiles(urls: urls)
+                        importTask = nil
+                    }
                 }
             }
         }
