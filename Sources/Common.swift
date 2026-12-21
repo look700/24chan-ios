@@ -8,6 +8,16 @@ enum ImageCache {
         c.countLimit = 400
         return c
     }()
+
+    static func image(for url: URL) -> UIImage? {
+        guard !PrivacyMode.isEnabled else { return nil }
+        return shared.object(forKey: url as NSURL)
+    }
+
+    static func store(_ image: UIImage, for url: URL) {
+        guard !PrivacyMode.isEnabled else { return }
+        shared.setObject(image, forKey: url as NSURL)
+    }
 }
 
 struct RemoteImage: View {
@@ -36,7 +46,7 @@ struct RemoteImage: View {
 
     private func load() async {
         guard let url else { failed = true; return }
-        if let cached = ImageCache.shared.object(forKey: url as NSURL) {
+        if let cached = ImageCache.image(for: url) {
             image = cached
             return
         }
@@ -46,14 +56,14 @@ struct RemoteImage: View {
             return UIImage(data: d)
         }.value
         if let fromDisk {
-            ImageCache.shared.setObject(fromDisk, forKey: url as NSURL)
+            ImageCache.store(fromDisk, for: url)
             image = fromDisk
             return
         }
         do {
             let data = try await API.shared.data(url)
             guard let img = UIImage(data: data) else { failed = true; return }
-            ImageCache.shared.setObject(img, forKey: url as NSURL)
+            ImageCache.store(img, for: url)
             image = img
             Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
         } catch {
