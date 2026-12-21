@@ -396,84 +396,83 @@ struct OfflineArchiveView: View {
     @StateObject private var archive = OfflineArchiveStore.shared
 
     var body: some View {
-        Group {
+        List {
             if archive.entries.isEmpty {
                 EmptyStateView(
                     icon: "archivebox",
                     title: "Архив пуст",
                     message: "Откройте тред и выберите «Сохранить тред офлайн». Его копия останется доступна без интернета."
                 )
+                .listRowBackground(Color.clear)
             } else {
-                List {
-                    Section {
-                        HStack {
-                            Label("Размер архива", systemImage: "externaldrive")
-                            Spacer()
-                            Text(DiskCache.sizeText(DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Text("Архив не удаляется автоматической очисткой кэша. Удаляйте ненужные треды вручную.")
-                            .font(.caption)
+                Section {
+                    HStack {
+                        Label("Размер архива", systemImage: "externaldrive")
+                        Spacer()
+                        Text(DiskCache.sizeText(DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")))
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(archive.entries) { entry in
-                        NavigationLink(value: entry.ref) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text(entry.title.isEmpty ? "Тред №\\(entry.num)" : entry.title)
-                                        .lineLimit(2)
-                                    Spacer(minLength: 4)
-                                    if let missing = archive.missingMediaCount(entry) {
-                                        if missing == 0 {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(.green)
-                                                .accessibilityLabel("Все вложения сохранены")
-                                        } else {
-                                            Text("Нет файлов: \\(missing)")
-                                                .font(.caption2.bold())
-                                                .foregroundStyle(.orange)
-                                        }
+                    Text("Архив не удаляется автоматической очисткой кэша. Удаляйте ненужные треды вручную.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(archive.entries) { entry in
+                    NavigationLink(value: entry.ref) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
+                                    .lineLimit(2)
+                                Spacer(minLength: 4)
+                                if let missing = archive.missingMediaCount(entry) {
+                                    if missing == 0 {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.green)
+                                            .accessibilityLabel("Все вложения сохранены")
                                     } else {
-                                        Image(systemName: "exclamationmark.triangle.fill")
+                                        Text("Нет файлов: \(missing)")
+                                            .font(.caption2.bold())
                                             .foregroundStyle(.orange)
-                                            .accessibilityLabel("Нет сохранённой копии треда")
                                     }
+                                } else {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                        .accessibilityLabel("Нет сохранённой копии треда")
                                 }
-                                HStack(spacing: 6) {
-                                    Text("/\\(entry.board)/")
-                                        .font(.system(.caption, design: .monospaced))
-                                    Text("№ \\(entry.num)")
-                                        .font(.caption.monospacedDigit())
-                                    Text("·")
-                                    Text("Сохранён ")
-                                        .font(.caption)
-                                    Text(entry.archivedAt, style: .relative)
-                                        .font(.caption)
-                                }
-                                .foregroundStyle(.secondary)
                             }
-                        }
-                        .contextMenu {
-                            Button {
-                                Task {
-                                    if let _ = try? await API.shared.archiveThread(board: entry.board, num: entry.num) {
-                                        archive.add(entry.ref)
-                                    }
-                                }
-                            } label: {
-                                Label("Дозагрузить недостающие файлы", systemImage: "arrow.down.circle")
+                            HStack(spacing: 6) {
+                                Text("/\(entry.board)/")
+                                    .font(.system(.caption, design: .monospaced))
+                                Text("№ \(entry.num)")
+                                    .font(.caption.monospacedDigit())
+                                Text("·")
+                                Text("Сохранён ")
+                                    .font(.caption)
+                                Text(entry.archivedAt, style: .relative)
+                                    .font(.caption)
                             }
+                            .foregroundStyle(.secondary)
                         }
                     }
-                    .onDelete { offsets in
-                        let entries = offsets.compactMap { archive.entries.indices.contains($0) ? archive.entries[$0] : nil }
-                        for entry in entries { archive.remove(entry) }
+                    .contextMenu {
+                        Button {
+                            Task {
+                                if let _ = try? await API.shared.archiveThread(board: entry.board, num: entry.num) {
+                                    archive.add(entry.ref)
+                                }
+                            }
+                        } label: {
+                            Label("Дозагрузить недостающие файлы", systemImage: "arrow.down.circle")
+                        }
                     }
                 }
-                .listStyle(.insetGrouped)
+                .onDelete { offsets in
+                    let entries = offsets.compactMap { archive.entries.indices.contains($0) ? archive.entries[$0] : nil }
+                    for entry in entries { archive.remove(entry) }
+                }
             }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle("Офлайн-архив")
         .appDestinations()
     }
