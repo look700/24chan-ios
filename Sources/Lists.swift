@@ -1,5 +1,20 @@
 import SwiftUI
 
+private struct FavFetchResult: Sendable {
+    let id: String
+    let postNums: [Int]?
+    let isGone: Bool
+}
+
+private func fetchFavoriteThread(id: String, board: String, num: Int) async -> FavFetchResult {
+    do {
+        let posts = try await API.shared.thread(board: board, num: num)
+        return FavFetchResult(id: id, postNums: posts.map { $0.num }, isGone: false)
+    } catch {
+        return FavFetchResult(id: id, postNums: nil, isGone: error.isNotFound)
+    }
+}
+
 /// Проверка избранных тредов: сколько в них новых постов.
 @MainActor
 final class FavStatusVM: ObservableObject {
@@ -8,21 +23,57 @@ final class FavStatusVM: ObservableObject {
     @Published var checking = false
     private var lastCheck = Date.distantPast
 
+    private static let maxConcurrentRequests = 3
+
     func refresh(_ threads: [FavThread], force: Bool) async {
         guard !checking else { return }
         if !force && Date().timeIntervalSince(lastCheck) < 30 { return }
+        guard !threads.isEmpty else {
+            lastCheck = Date()
+            return
+        }
+
         checking = true
         defer { checking = false }
-        for t in threads {
-            if Task.isCancelled { return }
-            do {
-                let posts = try await API.shared.thread(board: t.board, num: t.num)
-                nums[t.id] = posts.map { $0.num }
-                gone.remove(t.id)
-            } catch {
-                if error.isNotFound { gone.insert(t.id) }
+
+        // Не создаём сотни одновременных запросов: поддерживаем небольшое
+        // фиксированное число workers и запускаем следующий тред по мере завершения.
+        await withTaskGroup(of: FavFetchResult.self) { group in
+            var iterator = threads.makeIterator()
+
+            func enqueue(_ thread: FavThread, into group: inout TaskGroup<FavFetchResult>) {
+                let id = thread.id
+                let board = thread.board
+                let num = thread.num
+                group.addTask {
+                    await fetchFavoriteThread(id: id, board: board, num: num)
+                }
+            }
+
+            for _ in 0..<min(Self.maxConcurrentRequests, threads.count) {
+                guard let thread = iterator.next() else { break }
+                enqueue(thread, into: &group)
+            }
+
+            while let result = await group.next() {
+                if Task.isCancelled {
+                    group.cancelAll()
+                    break
+                }
+                if let postNums = result.postNums {
+                    nums[result.id] = postNums
+                    gone.remove(result.id)
+                } else if result.isGone {
+                    gone.insert(result.id)
+                }
+
+                if let next = iterator.next() {
+                    enqueue(next, into: &group)
+                }
             }
         }
+
+        guard !Task.isCancelled else { return }
         lastCheck = Date()
         if UserDefaults.standard.bool(forKey: "autoRemoveGone") {
             let ids = gone
