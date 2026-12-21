@@ -128,6 +128,9 @@ struct SettingsView: View {
                     NavigationLink("Скрытые слова (\(store.hiddenWords.count))") {
                         HiddenWordsView()
                     }
+                    NavigationLink("Правила фильтрации (\(store.filterRules.count))") {
+                        ContentFiltersView()
+                    }
                     Button("Вернуть скрытые треды (\(store.hiddenThreads.count))") {
                         store.hiddenThreads = []
                         info = "Скрытые треды возвращены"
