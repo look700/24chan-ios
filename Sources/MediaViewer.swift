@@ -69,6 +69,7 @@ struct MediaViewer: View {
     @State private var dragIsVertical: Bool?
     @State private var zoomed = false
     @AppStorage("playerMuted") private var muted = false
+    @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
     @AppStorage("paranoia") private var privacyMode = false
 
     init(state: ViewerState, onClose: @escaping (Bool) -> Void) {
@@ -179,6 +180,19 @@ struct MediaViewer: View {
                 }
                 .padding(.trailing, 6)
             }
+            if current?.kind == .video {
+                Menu {
+                    Picker("Скорость", selection: $playbackSpeed) {
+                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                            Text("\(rate, specifier: "%.2g")×").tag(rate)
+                        }
+                    }
+                } label: {
+                    Text("\(playbackSpeed, specifier: "%.2g")×")
+                        .font(.subheadline.bold())
+                }
+                .padding(.trailing, 6)
+            }
             if busy {
                 ProgressView().tint(.white)
             } else {
@@ -212,7 +226,7 @@ struct MediaViewer: View {
                 WebMediaView(url: url, isVideo: false, isActive: active)
                     .id(privacyMode)
             case .video:
-                VideoPage(url: url, isActive: active, muted: muted)
+                VideoPage(url: url, isActive: active, muted: muted, speed: playbackSpeed)
             case .vlc:
                 VLCPage(url: url, isActive: active, muted: muted)
             case .audio:
@@ -277,6 +291,7 @@ struct VideoPage: View {
     let url: URL
     let isActive: Bool
     var muted: Bool = false
+    var speed: Double = 1.0
     @State private var player: AVPlayer?
     @State private var playerURL: URL?
 
@@ -300,6 +315,9 @@ struct VideoPage: View {
                 }
             }
             .onChange(of: muted) { value in player?.isMuted = value }
+            .onChange(of: speed) { value in
+                if let player, player.rate > 0 { player.rate = Float(value) }
+            }
             .onDisappear {
                 releasePlayback()
             }
@@ -321,6 +339,7 @@ struct VideoPage: View {
         playerURL = url
         player = newPlayer
         newPlayer.play()
+        newPlayer.rate = Float(speed)
     }
 
     /// Сохраняем позицию именно для того URL, который создал текущий AVPlayer.
