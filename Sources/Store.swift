@@ -32,6 +32,9 @@ final class AppStore: ObservableObject {
     @Published var favBoards: [String] = [] {
         didSet { AppStore.save(favBoards, "favBoards") }
     }
+    @Published var pinnedBoards: [String] = [] {
+        didSet { AppStore.save(pinnedBoards, "pinnedBoards") }
+    }
     @Published var favThreads: [FavThread] = [] {
         didSet { AppStore.save(favThreads, "favThreads") }
     }
@@ -53,6 +56,7 @@ final class AppStore: ObservableObject {
     /// Перечитывает данные из UserDefaults (после восстановления из резервной копии).
     func reload() {
         favBoards = AppStore.load("favBoards", [String]())
+        pinnedBoards = AppStore.load("pinnedBoards", [String]())
         favThreads = AppStore.load("favThreads", [FavThread]())
         history = AppStore.load("history", [HistoryEntry]())
         hiddenWords = AppStore.load("hiddenWords", [String]())
@@ -82,6 +86,28 @@ final class AppStore: ObservableObject {
         } else {
             favBoards.append(id)
         }
+    }
+
+    // Закрепления разделены по источникам: одинаковые ID досок 2ch и 4chan не конфликтуют.
+    func isPinnedBoard(_ id: String, source: Int) -> Bool {
+        pinnedBoards.contains(Self.pinnedBoardKey(id, source: source))
+    }
+
+    func togglePinnedBoard(_ id: String, source: Int) {
+        let key = Self.pinnedBoardKey(id, source: source)
+        if let index = pinnedBoards.firstIndex(of: key) {
+            pinnedBoards.remove(at: index)
+        } else {
+            pinnedBoards.append(key)
+        }
+    }
+
+    func movePinnedBoards(from source: IndexSet, to destination: Int) {
+        pinnedBoards.move(fromOffsets: source, toOffset: destination)
+    }
+
+    static func pinnedBoardKey(_ id: String, source: Int) -> String {
+        "\(source == 1 ? "4" : "2"):\(id)"
     }
 
     func isFavThread(_ ref: ThreadRef) -> Bool {
