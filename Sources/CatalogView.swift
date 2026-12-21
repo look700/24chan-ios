@@ -320,6 +320,9 @@ struct GridCard: View {
             HStack(spacing: 8) {
                 Label("\(thread.postsCount)", systemImage: "bubble.left")
                 Label("\(thread.filesCount)", systemImage: "photo")
+                if thread.views > 0 {
+                    Label("\(thread.views)", systemImage: "eye")
+                }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -364,6 +367,12 @@ struct ThreadCard: View {
                 HStack(spacing: 4) {
                     Image(systemName: "photo.on.rectangle")
                     Text("\(thread.filesCount)")
+                }
+                if thread.views > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "eye")
+                        Text("\(thread.views)")
+                    }
                 }
                 if visited {
                     HStack(spacing: 4) {
