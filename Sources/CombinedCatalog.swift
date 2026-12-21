@@ -36,6 +36,7 @@ private final class CombinedCatalogVM: ObservableObject {
         async let twoTask = API.shared.boards()
         async let fourTask = API.shared.fourBoards()
         let (two, four) = await (twoTask, fourTask)
+        guard !Task.isCancelled else { return }
 
         let twoBoards: [Board]
         if let two {
@@ -49,6 +50,7 @@ private final class CombinedCatalogVM: ObservableObject {
         } else {
             fourBoards = await API.shared.cachedBoardsAsync(isFourChan: true) ?? []
         }
+        guard !Task.isCancelled else { return }
         var seen = Set<String>()
         boards = (twoBoards + fourBoards).filter { seen.insert($0.id).inserted }
         boardLoadOffline = two == nil || four == nil
@@ -66,6 +68,9 @@ private final class CombinedCatalogVM: ObservableObject {
         }
 
         loadingCatalogs = true
+        defer {
+            if request == generation { loadingCatalogs = false }
+        }
         failedBoards = []
         usedOfflineCache = false
         items = []
@@ -79,8 +84,15 @@ private final class CombinedCatalogVM: ObservableObject {
                         let threads = try await API.shared.catalog(board: board.id, byNum: false)
                         return CombinedCatalogResult(board: board, threads: threads, error: nil, usedCache: false)
                     } catch {
-                        if let cached = await API.shared.cachedCatalogAsync(board: board.id, byNum: false) {
+                        guard !Task.isCancelled else {
+                            return CombinedCatalogResult(board: board, threads: [], error: nil, usedCache: false)
+                        }
+                        if let cached = await API.shared.cachedCatalogAsync(board: board.id, byNum: false),
+                           !Task.isCancelled {
                             return CombinedCatalogResult(board: board, threads: cached, error: nil, usedCache: true)
+                        }
+                        guard !Task.isCancelled else {
+                            return CombinedCatalogResult(board: board, threads: [], error: nil, usedCache: false)
                         }
                         return CombinedCatalogResult(
                             board: board,
@@ -117,14 +129,13 @@ private final class CombinedCatalogVM: ObservableObject {
             }
         }
 
-        guard request == generation else { return }
+        guard request == generation, !Task.isCancelled else { return }
         items.sort {
             if $0.thread.timestamp != $1.thread.timestamp {
                 return $0.thread.timestamp > $1.thread.timestamp
             }
             return $0.thread.num > $1.thread.num
         }
-        loadingCatalogs = false
     }
 }
 

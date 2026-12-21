@@ -178,12 +178,19 @@ final class API {
     /// и не декодируем JSON на главном потоке при сетевой ошибке.
     func cachedBoardsAsync(isFourChan: Bool) async -> [Board]? {
         let source = isFourChan ? "4chan" : "2ch"
-        return await Task.detached(priority: .utility) {
-            guard let data = DiskCache.read("boards", key: source),
+        let worker = Task.detached(priority: .utility) {
+            guard !Task.isCancelled,
+                  let data = DiskCache.read("boards", key: source),
+                  !Task.isCancelled,
                   let boards = try? JSONDecoder().decode([Board].self, from: data),
                   !boards.isEmpty else { return nil }
             return boards
-        }.value
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     /// Повторяет только безопасные GET-запросы при временных сетевых и серверных сбоях.
@@ -345,10 +352,17 @@ final class API {
     func cachedCatalogAsync(board: String, byNum: Bool) async -> [CatalogThread]? {
         let file = byNum ? "catalog_num.json" : "catalog.json"
         let cacheKey = cacheStorageKey(board: board, resource: file)
-        return await Task.detached(priority: .utility) {
-            guard let data = DiskCache.read("catalog", key: cacheKey) else { return nil }
+        let worker = Task.detached(priority: .utility) {
+            guard !Task.isCancelled,
+                  let data = DiskCache.read("catalog", key: cacheKey),
+                  !Task.isCancelled else { return nil }
             return try? JSONDecoder().decode(CatalogResponse.self, from: data).threads
-        }.value
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     // MARK: Тред
@@ -472,16 +486,25 @@ final class API {
     /// Офлайн-снимок треда может быть большим: читаем и декодируем его на utility-потоке.
     func cachedThreadAsync(board: String, num: Int) async -> [Post]? {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
-        return await Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) {
+            if Task.isCancelled { return nil }
             if let data = DiskCache.read("archiveThreads", key: cacheKey),
+               !Task.isCancelled,
                let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: data),
                let posts = decoded.threads.first?.posts, !posts.isEmpty {
                 return posts
             }
-            guard let data = DiskCache.read("threads", key: cacheKey),
+            guard !Task.isCancelled,
+                  let data = DiskCache.read("threads", key: cacheKey),
+                  !Task.isCancelled,
                   let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: data),
                   let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
             return posts
-        }.value
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 }

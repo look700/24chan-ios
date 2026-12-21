@@ -9,7 +9,7 @@ private struct FavFetchResult: Sendable {
 private func fetchFavoriteThread(id: String, board: String, num: Int) async -> FavFetchResult {
     do {
         let posts = try await API.shared.thread(board: board, num: num)
-        return FavFetchResult(id: id, postNums: posts.map { $0.num }, isGone: false)
+        return FavFetchResult(id: id, postNums: posts.map { $0.num }.sorted(), isGone: false)
     } catch {
         return FavFetchResult(id: id, postNums: nil, isGone: error.isNotFound)
     }
@@ -38,6 +38,8 @@ final class FavStatusVM: ObservableObject {
 
         // Не создаём сотни одновременных запросов: поддерживаем небольшое
         // фиксированное число workers и запускаем следующий тред по мере завершения.
+        var updatedNums = nums
+        var updatedGone = gone
         await withTaskGroup(of: FavFetchResult.self) { group in
             var iterator = threads.makeIterator()
 
@@ -61,10 +63,10 @@ final class FavStatusVM: ObservableObject {
                     break
                 }
                 if let postNums = result.postNums {
-                    nums[result.id] = postNums
-                    gone.remove(result.id)
+                    updatedNums[result.id] = postNums
+                    updatedGone.remove(result.id)
                 } else if result.isGone {
-                    gone.insert(result.id)
+                    updatedGone.insert(result.id)
                 }
 
                 if let next = iterator.next() {
@@ -74,9 +76,11 @@ final class FavStatusVM: ObservableObject {
         }
 
         guard !Task.isCancelled else { return }
+        nums = updatedNums
+        gone = updatedGone
         lastCheck = Date()
         if UserDefaults.standard.bool(forKey: "autoRemoveGone") {
-            let ids = gone
+            let ids = updatedGone
             AppStore.shared.favThreads.removeAll { ids.contains($0.id) }
         }
     }
@@ -86,7 +90,19 @@ final class FavStatusVM: ObservableObject {
         guard let list = nums[t.id] else { return nil }
         let last = ReadStore.shared.lastRead(board: t.board, num: t.num) ?? 0
         if last == 0 { return nil }
-        return list.filter { $0 > last }.count
+        // Номера постов отсортированы при загрузке: считаем непрочитанные
+        // бинарным поиском, не создавая временный массив для каждой строки.
+        var low = 0
+        var high = list.count
+        while low < high {
+            let middle = low + (high - low) / 2
+            if list[middle] <= last {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return list.count - low
     }
 
     func total(_ t: FavThread) -> Int? {
@@ -192,7 +208,7 @@ struct FavoritesView: View {
                     )
                 } else {
                     List {
-                        if !filteredBoards.isEmpty {
+                        if !displayedBoards.isEmpty {
                             Section("Доски") {
                                 ForEach(displayedBoards, id: \.self) { id in
                                     let b = board(id)
@@ -222,7 +238,7 @@ struct FavoritesView: View {
                                 .onDelete(perform: deleteBoards)
                             }
                         }
-                        if !filteredThreads.isEmpty {
+                        if !displayedThreads.isEmpty {
                             if favGroup {
                                 ForEach(groupedThreads, id: \.0) { group in
                                     Section(displayBoard(group.0)) {
@@ -349,13 +365,14 @@ struct HistoryView: View {
         }
     }
 
-    private func deleteHistory(at offsets: IndexSet) {
-        let ids = offsets.compactMap { filteredHistory.indices.contains($0) ? filteredHistory[$0].id : nil }
+    private func deleteHistory(at offsets: IndexSet, from displayed: [HistoryEntry]) {
+        let ids = Set(offsets.compactMap { displayed.indices.contains($0) ? displayed[$0].id : nil })
         store.history.removeAll { ids.contains($0.id) }
     }
 
     var body: some View {
-        NavigationStack {
+        let displayedHistory = filteredHistory
+        return NavigationStack {
             Group {
                 if store.history.isEmpty {
                     EmptyStateView(
@@ -363,7 +380,7 @@ struct HistoryView: View {
                         title: "История пока пуста",
                         message: "Открытые треды будут появляться здесь. Историю можно отключить в настройках приватности."
                     )
-                } else if filteredHistory.isEmpty {
+                } else if displayedHistory.isEmpty {
                     EmptyStateView(
                         icon: "magnifyingglass",
                         title: "Ничего не найдено",
@@ -371,7 +388,7 @@ struct HistoryView: View {
                     )
                 } else {
                     List {
-                        ForEach(filteredHistory) { h in
+                        ForEach(displayedHistory) { h in
                             NavigationLink(value: h.ref) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(h.title).lineLimit(2)
@@ -385,7 +402,7 @@ struct HistoryView: View {
                                 }
                             }
                         }
-                        .onDelete(perform: deleteHistory)
+                        .onDelete { deleteHistory(at: $0, from: displayedHistory) }
                     }
                     .listStyle(.insetGrouped)
                     .scrollContentBackground(.hidden)
@@ -550,10 +567,11 @@ struct OfflineArchiveView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Офлайн-архив")
         .task(id: archive.entries) {
+            integrity = nil
             let entries = archive.entries.map {
                 ArchiveEntryLookup(id: $0.id, board: $0.board, num: $0.num)
             }
-            let snapshot = await Task.detached(priority: .utility) { () -> ArchiveIntegritySnapshot in
+            let worker = Task.detached(priority: .utility) { () -> ArchiveIntegritySnapshot in
                 let bytes = DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")
                 let freeBytes = DiskCache.availableCapacityBytes()
                 var missingThreads = Set<String>()
@@ -561,18 +579,23 @@ struct OfflineArchiveView: View {
                 var allMissingFiles = Set<String>()
 
                 for entry in entries {
+                    guard !Task.isCancelled else { break }
                     guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else {
                         missingThreads.insert(entry.id)
                         continue
                     }
                     var entryMissing = Set<String>()
-                    for file in posts.flatMap({ $0.files }) {
-                        let key = API.shared.url(file.path)?.absoluteString
-                            ?? "invalid:\(entry.id):\(file.path)"
-                        if key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil {
-                            entryMissing.insert(key)
-                            allMissingFiles.insert(key)
+                    for post in posts {
+                        for file in post.files {
+                            guard !Task.isCancelled else { break }
+                            let key = API.shared.url(file.path)?.absoluteString
+                                ?? "invalid:\(entry.id):\(file.path)"
+                            if key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil {
+                                entryMissing.insert(key)
+                                allMissingFiles.insert(key)
+                            }
                         }
+                        if Task.isCancelled { break }
                     }
                     missingByEntry[entry.id] = entryMissing.count
                 }
@@ -584,7 +607,12 @@ struct OfflineArchiveView: View {
                     missingByEntry: missingByEntry,
                     missingFiles: allMissingFiles.count
                 )
-            }.value
+            }
+            let snapshot = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
             guard !Task.isCancelled else { return }
             integrity = snapshot
         }
@@ -616,8 +644,9 @@ struct MyPostsView: View {
     }
 
     var body: some View {
-        List {
-            if filtered.isEmpty {
+        let displayedEntries = filtered
+        return List {
+            if displayedEntries.isEmpty {
                 EmptyStateView(
                     icon: "person.crop.rectangle",
                     title: entries.isEmpty ? "Своих постов пока нет" : "Ничего не найдено",
@@ -627,7 +656,7 @@ struct MyPostsView: View {
                 )
                 .listRowBackground(Color.clear)
             } else {
-                ForEach(filtered) { entry in
+                ForEach(displayedEntries) { entry in
                     NavigationLink(value: ThreadRef(
                         board: entry.board,
                         num: entry.num,
@@ -711,15 +740,16 @@ struct OpenThreadsView: View {
         }
     }
 
-    private func delete(at offsets: IndexSet) {
-        let ids = offsets.compactMap { filtered.indices.contains($0) ? filtered[$0].id : nil }
+    private func delete(at offsets: IndexSet, from displayed: [OpenThreadEntry]) {
+        let ids = Set(offsets.compactMap { displayed.indices.contains($0) ? displayed[$0].id : nil })
         for entry in tabs.threads where ids.contains(entry.id) {
             tabs.close(entry)
         }
     }
 
     var body: some View {
-        NavigationStack {
+        let displayedThreads = filtered
+        return NavigationStack {
             Group {
                 if tabs.threads.isEmpty {
                     EmptyStateView(
@@ -727,7 +757,7 @@ struct OpenThreadsView: View {
                         title: "Нет открытых тредов",
                         message: "Открывайте треды — они появятся здесь. Можно быстро переключаться между ними, а список восстановится после перезапуска."
                     )
-                } else if filtered.isEmpty {
+                } else if displayedThreads.isEmpty {
                     EmptyStateView(
                         icon: "magnifyingglass",
                         title: "Ничего не найдено",
@@ -735,7 +765,7 @@ struct OpenThreadsView: View {
                     )
                 } else {
                     List {
-                        ForEach(filtered) { entry in
+                        ForEach(displayedThreads) { entry in
                             NavigationLink(value: entry.ref) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
@@ -770,7 +800,7 @@ struct OpenThreadsView: View {
                                 }
                             }
                         }
-                        .onDelete(perform: delete)
+                        .onDelete { delete(at: $0, from: displayedThreads) }
                     }
                     .listStyle(.insetGrouped)
                     .scrollContentBackground(.hidden)
