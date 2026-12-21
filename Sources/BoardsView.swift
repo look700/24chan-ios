@@ -6,10 +6,16 @@ final class BoardsVM: ObservableObject {
     @Published var fourBoards: [Board] = []
     @Published var loading = false
     private var loadGeneration = LoadGeneration()
+    private var loadedHost: String?
 
     func load() async {
         let request = loadGeneration.begin()
         let selectedSource = UserDefaults.standard.integer(forKey: "source")
+        let selectedHost = API.shared.host
+        if selectedSource == 0 && loadedHost != selectedHost {
+            loadedHost = selectedHost
+            boards = Board.fallback
+        }
         loading = true
         defer {
             if loadGeneration.isCurrent(request) { loading = false }
