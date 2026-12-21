@@ -45,23 +45,36 @@ struct RemoteImage: View {
     }
 
     private func load() async {
-        guard let url else { failed = true; return }
+        // Сбрасываем состояние при смене URL: старое изображение не должно
+        // оставаться на экране, если новая загрузка завершится ошибкой.
+        image = nil
+        failed = false
+        guard let url, !Task.isCancelled else {
+            if url == nil { failed = true }
+            return
+        }
+
         if let cached = ImageCache.image(for: url) {
+            guard !Task.isCancelled else { return }
             image = cached
             return
         }
+
         let key = url.absoluteString
         let fromDisk: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             guard let d = DiskCache.read("img", key: key) else { return nil }
             return UIImage(data: d)
         }.value
+        guard !Task.isCancelled else { return }
         if let fromDisk {
             ImageCache.store(fromDisk, for: url)
             image = fromDisk
             return
         }
+
         do {
             let data = try await API.shared.data(url)
+            guard !Task.isCancelled else { return }
             guard let img = UIImage(data: data) else { failed = true; return }
             ImageCache.store(img, for: url)
             image = img
