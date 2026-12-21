@@ -49,10 +49,8 @@ struct RemoteImage: View {
         // оставаться на экране, если новая загрузка завершится ошибкой.
         image = nil
         failed = false
-        guard let url, !Task.isCancelled else {
-            if url == nil { failed = true }
-            return
-        }
+        guard let url else { failed = true; return }
+        guard !Task.isCancelled else { return }
 
         if let cached = ImageCache.image(for: url) {
             guard !Task.isCancelled else { return }
