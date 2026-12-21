@@ -76,6 +76,23 @@ struct Attachment: Identifiable {
     }
 }
 
+/// Общие лимиты вложений для UI и тестов. Проверяем размер до сохранения
+/// файла в черновике, чтобы не удерживать заведомо лишние данные в памяти.
+enum AttachmentLimits {
+    static let maxFiles = 4
+    static let maxBytes = 40 * 1024 * 1024
+
+    static func rejectionReason(fileCount: Int, totalBytes: Int, incomingBytes: Int) -> String? {
+        guard incomingBytes > 0 else { return "Файл пустой" }
+        guard fileCount < maxFiles else { return "Максимум файлов: \\(maxFiles)" }
+        let remaining = max(0, maxBytes - totalBytes)
+        guard incomingBytes <= remaining else {
+            return "Общий размер вложений не должен превышать 40 МБ"
+        }
+        return nil
+    }
+}
+
 // MARK: - Мои посты
 
 enum MyPosts {
@@ -371,9 +388,9 @@ struct PostDraft {
 @MainActor
 final class ComposeVM: ObservableObject {
     enum Stage { case editing, captcha, sending }
-    static let maxFiles = 4
+    static let maxFiles = AttachmentLimits.maxFiles
     static let maxChars = 15000
-    static let maxBytes = 40 * 1024 * 1024
+    static let maxBytes = AttachmentLimits.maxBytes
 
     var totalBytes: Int { files.reduce(0) { $0 + $1.data.count } }
 
@@ -397,22 +414,75 @@ final class ComposeVM: ObservableObject {
 
     // MARK: Файлы
 
+    private func appendAttachment(data: Data, ext: String) {
+        if let reason = AttachmentLimits.rejectionReason(
+            fileCount: files.count,
+            totalBytes: totalBytes,
+            incomingBytes: data.count
+        ) {
+            message = reason
+            return
+        }
+        guard let attachment = Attachment.make(data: data, ext: ext) else {
+            message = "Не удалось обработать файл этого типа"
+            return
+        }
+        if let reason = AttachmentLimits.rejectionReason(
+            fileCount: files.count,
+            totalBytes: totalBytes,
+            incomingBytes: attachment.data.count
+        ) {
+            message = reason
+            return
+        }
+        files.append(attachment)
+    }
+
     func addPicked(_ items: [PhotosPickerItem]) async {
-        for it in items {
-            if files.count >= Self.maxFiles { message = "Максимум файлов: \(Self.maxFiles)"; break }
-            guard let d = try? await it.loadTransferable(type: Data.self) else { continue }
-            let ext = it.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-            if let a = Attachment.make(data: d, ext: ext) { files.append(a) }
+        for item in items {
+            if files.count >= Self.maxFiles {
+                message = "Максимум файлов: \\(Self.maxFiles)"
+                break
+            }
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self) else {
+                    message = "Не удалось прочитать выбранный файл"
+                    continue
+                }
+                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                appendAttachment(data: data, ext: ext)
+            } catch {
+                message = "Не удалось загрузить вложение: \\(error.localizedDescription)"
+            }
         }
     }
 
     func addFiles(urls: [URL]) {
         for url in urls {
-            if files.count >= Self.maxFiles { message = "Максимум файлов: \(Self.maxFiles)"; break }
+            if files.count >= Self.maxFiles {
+                message = "Максимум файлов: \\(Self.maxFiles)"
+                break
+            }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            guard let d = try? Data(contentsOf: url) else { continue }
-            if let a = Attachment.make(data: d, ext: url.pathExtension) { files.append(a) }
+
+            if let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+               let size = values.fileSize,
+               let reason = AttachmentLimits.rejectionReason(
+                    fileCount: files.count,
+                    totalBytes: totalBytes,
+                    incomingBytes: size
+               ) {
+                message = reason
+                continue
+            }
+
+            do {
+                let data = try Data(contentsOf: url)
+                appendAttachment(data: data, ext: url.pathExtension)
+            } catch {
+                message = "Не удалось прочитать файл: \\(error.localizedDescription)"
+            }
         }
     }
 
