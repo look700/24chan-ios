@@ -62,8 +62,18 @@ enum DiskCache {
     static func read(_ bucket: String, key: String) -> Data? {
         // Не используем ранее сохранённые данные в режиме паранойи.
         guard !PrivacyMode.isEnabled else { return nil }
-        let url = folder(bucket).appendingPathComponent(fileName(key))
-        return try? Data(contentsOf: url)
+        let name = fileName(key)
+        let url = folder(bucket).appendingPathComponent(name)
+        if let data = try? Data(contentsOf: url) { return data }
+
+        // Однократно переносим старые снимки из Caches в постоянное хранилище,
+        // чтобы обновление приложения не уничтожало уже накопленные офлайн-копии.
+        guard persistentBuckets.contains(bucket) else { return nil }
+        let legacyURL = cacheRoot.appendingPathComponent(bucket, isDirectory: true)
+            .appendingPathComponent(name)
+        guard let legacyData = try? Data(contentsOf: legacyURL) else { return nil }
+        write(bucket, key: key, data: legacyData)
+        return legacyData
     }
 
     static func write(_ bucket: String, key: String, data: Data) {
