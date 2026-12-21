@@ -78,7 +78,8 @@ enum Downloader {
         if FileManager.default.fileExists(atPath: dest.path) { return }
 
         let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
-        if let h = resp as? HTTPURLResponse, h.statusCode >= 400 {
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
             throw APIError.http(h.statusCode)
         }
         try FileManager.default.moveItem(at: tmp, to: dest)
