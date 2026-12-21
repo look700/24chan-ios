@@ -294,8 +294,10 @@ struct VideoPage: View {
             }
             .onChange(of: url) { _ in
                 // SwiftUI может переиспользовать страницу плеера для другого файла.
-                releasePlayback()
-                if isActive { startPlayback() }
+                if playerURL != url {
+                    releasePlayback()
+                    if isActive { startPlayback() }
+                }
             }
             .onChange(of: muted) { value in player?.isMuted = value }
             .onDisappear {
