@@ -783,8 +783,12 @@ struct ThreadView: View {
         store.addHistory(ref)
         ReadStore.shared.visit(board: ref.board, num: ref.num)
         await vm.load(ref)
+        // Если сохранённый пост удалили/скрыли при обновлении треда,
+        // возвращаемся к ближайшему существующему посту, а не в начало.
         let restorePost = savedPosition.flatMap { saved in
-            vm.posts.contains(where: { $0.num == saved }) ? saved : nil
+            vm.posts.first(where: { $0.num == saved })?.num
+                ?? vm.posts.filter { $0.num <= saved }.max(by: { $0.num < $1.num })?.num
+                ?? vm.posts.first?.num
         } ?? vm.restoreTarget
 
         if let target = restorePost {

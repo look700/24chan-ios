@@ -12,9 +12,14 @@ struct PostLookup {
         firstNum = posts.first?.num
         for p in posts { byNum[p.num] = p }
         for p in posts {
-            for n in p.refs where n != p.num && byNum[n] != nil {
+            // Один пост может цитировать один номер несколько раз — в списке
+            // ответов он всё равно должен встречаться только один раз.
+            for n in Set(p.refs) where n != p.num && byNum[n] != nil {
                 replies[n, default: []].append(p.num)
             }
+        }
+        for key in replies.keys {
+            replies[key] = Array(Set(replies[key] ?? [])).sorted()
         }
     }
 }

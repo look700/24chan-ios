@@ -410,14 +410,13 @@ final class OfflineArchiveStore: ObservableObject {
 
     func contains(_ entry: OfflineArchiveEntry) -> Bool {
         let key = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
-        return DiskCache.read("archiveThreads", key: key) != nil
+        return API.shared.cachedArchivedThread(board: entry.board, num: entry.num) != nil
     }
 
     /// Число вложений, которых не хватает в постоянном архиве.
     func missingMediaCount(_ entry: OfflineArchiveEntry) -> Int? {
         let key = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
-        guard DiskCache.read("archiveThreads", key: key) != nil,
-              let posts = API.shared.cachedThread(board: entry.board, num: entry.num) else { return nil }
+        guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else { return nil }
         let urls = Set(posts.flatMap { $0.files }.compactMap { API.shared.url($0.path)?.absoluteString })
         return urls.filter { DiskCache.localURL("archiveMedia", key: $0) == nil }.count
     }
@@ -426,7 +425,7 @@ final class OfflineArchiveStore: ObservableObject {
         entries.removeAll { $0.id == entry.id }
         let cacheKey = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
         // Считываем посты до удаления JSON: по ним определяем, какие вложения принадлежат архиву.
-        let posts = API.shared.cachedThread(board: entry.board, num: entry.num) ?? []
+        let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) ?? []
         DiskCache.remove("archiveThreads", key: cacheKey)
 
         // Вложения могут встречаться в нескольких тредах. Удаляем файл только
@@ -436,7 +435,9 @@ final class OfflineArchiveStore: ObservableObject {
         })
         for mediaKey in mediaKeys {
             let isStillUsed = entries.contains { other in
-                let otherPosts = API.shared.cachedThread(board: other.board, num: other.num) ?? []
+                guard let otherPosts = API.shared.cachedArchivedThread(board: other.board, num: other.num) else {
+                    return false
+                }
                 return otherPosts.contains { post in
                     post.files.contains { API.shared.url($0.path)?.absoluteString == mediaKey }
                 }

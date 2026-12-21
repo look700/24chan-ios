@@ -372,13 +372,17 @@ final class API {
         var seen = Set<String>()
         var totalBytes = data.count
         var missingFiles = 0
-        for file in files where seen.insert(file.path).inserted {
+        for file in files {
             try Task.checkCancellation()
             guard let mediaURL = url(file.path) else {
-                missingFiles += 1
+                let invalidKey = "invalid:\(file.path)"
+                if seen.insert(invalidKey).inserted { missingFiles += 1 }
                 continue
             }
             let mediaKey = mediaURL.absoluteString
+            // Разные варианты пути могут указывать на один и тот же URL.
+            // Считаем и скачиваем такой файл только один раз.
+            guard seen.insert(mediaKey).inserted else { continue }
             if let existing = DiskCache.read("archiveMedia", key: mediaKey) {
                 totalBytes += existing.count
                 continue
@@ -401,13 +405,23 @@ final class API {
         return ArchiveResult(bytes: totalBytes, missingFiles: missingFiles)
     }
 
-    /// Сохранённая копия треда: сначала ищем в постоянном архиве, затем в обычном кэше.
-    func cachedThread(board: String, num: Int) -> [Post]? {
+    /// Только постоянная копия треда из архива — без подмены обычным кэшем.
+    func cachedArchivedThread(board: String, num: Int) -> [Post]? {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
-        guard let d = DiskCache.read("archiveThreads", key: cacheKey)
-            ?? DiskCache.read("threads", key: cacheKey) else { return nil }
-        guard let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
+        guard let d = DiskCache.read("archiveThreads", key: cacheKey),
+              let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
               let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
         return posts
+    }
+
+    /// Сохранённая копия треда: сначала ищем в постоянном архиве, затем в обычном кэше.
+    func cachedThread(board: String, num: Int) -> [Post]? {
+        cachedArchivedThread(board: board, num: num) ?? {
+            let cacheKey = cacheStorageKey(board: board, resource: String(num))
+            guard let d = DiskCache.read("threads", key: cacheKey),
+                  let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
+                  let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
+            return posts
+        }()
     }
 }
