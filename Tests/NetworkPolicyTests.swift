@@ -3,18 +3,20 @@ import WebKit
 @testable import Reader2ch
 
 final class NetworkPolicyTests: XCTestCase {
-    func testNormalizesSupportedHostInput() {
-        XCTAssertEqual(API.normalizedHost("2ch.su"), "2ch.su")
-        XCTAssertEqual(API.normalizedHost(" HTTPS://2CH.SU/ "), "2ch.su")
-        XCTAssertEqual(API.normalizedHost("2ch.hk"), "2ch.hk")
-    }
+    func testOnlySupportedHostIsUsedRegardlessOfLegacyPreference() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "host")
+        defer {
+            if let previous { defaults.set(previous, forKey: "host") }
+            else { defaults.removeObject(forKey: "host") }
+        }
 
-    func testRejectsHostWithPathPortOrCredentials() {
-        XCTAssertNil(API.normalizedHost("2ch.su/thread"))
-        XCTAssertNil(API.normalizedHost("2ch.su:8443"))
-        XCTAssertNil(API.normalizedHost("https://user:pass@2ch.su"))
-        XCTAssertNil(API.normalizedHost("https://2ch.su/path"))
-        XCTAssertNil(API.normalizedHost(""))
+        defaults.set("2ch.hk", forKey: "host")
+        XCTAssertEqual(API.shared.host, "2ch.su")
+        XCTAssertEqual(API.shared.baseURL.absoluteString, "https://2ch.su")
+
+        defaults.set("another.example", forKey: "host")
+        XCTAssertEqual(API.shared.host, "2ch.su")
     }
 
     func testURLBuilderRejectsInsecureAndCrossHostRelativeURLs() {
@@ -31,7 +33,7 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertTrue(normalConfig.websiteDataStore.isPersistent)
     }
 
-    func testCatalogAndThreadCacheKeysAreScopedToHost() {
+    func testCacheKeysUseFixed2chHostAndSeparate4chan() {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "host")
         defer {
@@ -39,14 +41,13 @@ final class NetworkPolicyTests: XCTestCase {
             else { defaults.removeObject(forKey: "host") }
         }
 
-        defaults.set("one.example", forKey: "host")
-        let first = API.shared.cacheStorageKey(board: "b", resource: "catalog.json")
-        defaults.set("two.example", forKey: "host")
-        let second = API.shared.cacheStorageKey(board: "b", resource: "catalog.json")
+        defaults.set("2ch.hk", forKey: "host")
+        let legacyHostKey = API.shared.cacheStorageKey(board: "b", resource: "catalog.json")
+        defaults.set("another.example", forKey: "host")
+        let otherLegacyHostKey = API.shared.cacheStorageKey(board: "b", resource: "catalog.json")
 
-        XCTAssertNotEqual(first, second)
-        XCTAssertTrue(first.hasPrefix("one.example/"))
-        XCTAssertTrue(second.hasPrefix("two.example/"))
+        XCTAssertEqual(legacyHostKey, otherLegacyHostKey)
+        XCTAssertTrue(legacyHostKey.hasPrefix("2ch.su/b/"))
 
         let fourChanKey = API.shared.cacheStorageKey(board: "4:g", resource: "catalog.json")
         XCTAssertTrue(fourChanKey.hasPrefix(FourChan.apiHost + "/"))
