@@ -31,9 +31,28 @@ final class ThreadVM: ObservableObject {
     private var showingCached = false
     private var loadGeneration = LoadGeneration()
     private var statusTask: Task<Void, Never>?
+    private var loadedThreadKey: String?
 
     func load(_ ref: ThreadRef) async {
         let request = loadGeneration.begin()
+        let threadKey = API.shared.cacheStorageKey(board: ref.board, resource: String(ref.num))
+        if loadedThreadKey != threadKey {
+            loadedThreadKey = threadKey
+            statusTask?.cancel()
+            statusTask = nil
+            posts = []
+            lookup = PostLookup()
+            error = nil
+            status = nil
+            notice = nil
+            newCount = 0
+            firstNew = nil
+            restoreTarget = nil
+            maxSeen = 0
+            firstLoad = true
+            showingCached = false
+            gone = false
+        }
         loading = true
         defer {
             if loadGeneration.isCurrent(request) { loading = false }
@@ -167,6 +186,7 @@ struct ThreadView: View {
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
     @AppStorage("autoRefresh") private var autoRefresh = true
+    @AppStorage("host") private var host = "2ch.su"
     @AppStorage("slowConnection") private var slow = false
     @AppStorage("hideTopBar") private var hideTopBar = true
     @AppStorage("expandThreads") private var expandThreads = false
@@ -307,7 +327,7 @@ struct ThreadView: View {
                         }
                     }
                 }
-                .task { await start(proxy) }
+                .task(id: "\(host)-\(ref.board)-\(ref.num)") { await start(proxy) }
         }
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
