@@ -1183,9 +1183,10 @@ struct GalleryView: View {
         var denied = false
         for f in items {
             status = "Сохраняю \(done + failed + 1) из \(items.count)…"
-            guard let url = API.shared.url(f.path) else { failed += 1; continue }
+            guard let remoteURL = API.shared.url(f.path) else { failed += 1; continue }
+            let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
             do {
-                try await Downloader.saveToPhotos(url, kind: f.kind)
+                try await Downloader.saveToPhotos(url, kind: f.kind, fileName: f.name)
                 done += 1
             } catch SaveError.denied {
                 denied = true
@@ -1214,12 +1215,19 @@ struct GalleryView: View {
 
         saving = true
         defer { saving = false }
-        let urls = items.compactMap { API.shared.url($0.path) }
+        let downloads = items.compactMap { file -> (url: URL, name: String)? in
+            guard let remoteURL = API.shared.url(file.path) else { return nil }
+            let localURL = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+            return (localURL, file.name)
+        }
+        let urls = downloads.map(\.url)
+        let names = downloads.map(\.name)
         let invalid = items.count - urls.count
         let result = await Downloader.saveBatchToDocuments(
             urls,
             folder: folder,
-            maxConcurrent: 3
+            maxConcurrent: 3,
+            fileNames: names
         ) { completed, total in
             status = "Сохраняю в Файлы \(completed) из \(total)…"
         }

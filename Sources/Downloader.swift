@@ -79,14 +79,14 @@ enum Downloader {
     }
 
     /// Сохраняет файл в Documents/2ch/<папка>/ (видно в приложении «Файлы»).
-    static func saveToDocuments(_ remote: URL, folder: String) async throws {
+    static func saveToDocuments(_ remote: URL, folder: String, fileName: String? = nil) async throws {
         try Task.checkCancellation()
         if !remote.isFileURL { try validateRemote(remote) }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("2ch", isDirectory: true)
             .appendingPathComponent(safeFolder(folder), isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(safeFileName(for: remote))
+        let dest = dir.appendingPathComponent(fileName.map(safeFileName) ?? safeFileName(for: remote))
         if FileManager.default.fileExists(atPath: dest.path) { return }
 
         if remote.isFileURL {
@@ -126,22 +126,24 @@ enum Downloader {
         _ remotes: [URL],
         folder: String,
         maxConcurrent: Int = 3,
+        fileNames: [String]? = nil,
         progress: @MainActor (Int, Int) -> Void
     ) async -> (saved: Int, failed: Int) {
         guard !remotes.isEmpty, !Task.isCancelled else { return (0, 0) }
 
         var saved = 0
         var failed = 0
-        var iterator = remotes.makeIterator()
+        var iterator = remotes.enumerated().makeIterator()
         let limit = min(max(1, maxConcurrent), remotes.count)
 
         await withTaskGroup(of: Bool.self) { group in
             for _ in 0..<limit {
-                guard let remote = iterator.next() else { break }
+                guard let item = iterator.next() else { break }
                 group.addTask {
                     do {
                         try Task.checkCancellation()
-                        try await Self.saveToDocuments(remote, folder: folder)
+                        let name = fileNames.flatMap { item.offset < $0.count ? $0[item.offset] : nil }
+                        try await Self.saveToDocuments(item.element, folder: folder, fileName: name)
                         return true
                     } catch {
                         return false
@@ -158,11 +160,12 @@ enum Downloader {
                 if succeeded { saved += 1 } else { failed += 1 }
                 await progress(saved + failed, remotes.count)
 
-                if let remote = iterator.next() {
+                if let item = iterator.next() {
                     group.addTask {
                         do {
                             try Task.checkCancellation()
-                            try await Self.saveToDocuments(remote, folder: folder)
+                            let name = fileNames.flatMap { item.offset < $0.count ? $0[item.offset] : nil }
+                            try await Self.saveToDocuments(item.element, folder: folder, fileName: name)
                             return true
                         } catch {
                             return false
