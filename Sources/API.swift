@@ -93,6 +93,27 @@ final class API {
         return resolved
     }
 
+    /// Разрешённая внешняя ссылка из текста поста. Не допускает javascript/file и URL с учётными данными.
+    /// Старый домен 2ch.hk перенаправляем на актуальный 2ch.su.
+    func externalURL(_ raw: String) -> URL? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              components.user == nil,
+              components.password == nil else { return nil }
+
+        if host == "2ch.hk" || host.hasSuffix(".2ch.hk") {
+            components.host = host == "2ch.hk" ? "2ch.su" : host.replacingOccurrences(of: ".2ch.hk", with: ".2ch.su")
+            components.scheme = "https"
+        } else if host == "4chan.org" || host.hasSuffix(".4chan.org") {
+            components.scheme = "https"
+        }
+        return components.url
+    }
+
     func request(_ url: URL) -> URLRequest {
         var req = URLRequest(url: url)
         req.timeoutInterval = UserDefaults.standard.bool(forKey: "slowConnection") ? 60 : 30
