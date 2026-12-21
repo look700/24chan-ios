@@ -72,7 +72,8 @@ enum MyPosts {
     }
 
     static func contains(board: String, num: Int) -> Bool {
-        cache.contains("\(board)/\(num)")
+        guard !UserDefaults.standard.bool(forKey: "paranoia") else { return false }
+        return cache.contains("\(board)/\(num)")
     }
 
     static func reload() {
