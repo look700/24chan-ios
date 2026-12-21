@@ -26,6 +26,8 @@ enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable {
 }
 
 struct ContentFilterRule: Codable, Hashable, Identifiable {
+    private static let regexCache = NSCache<NSString, NSRegularExpression>()
+
     var id: UUID = UUID()
     var pattern: String
     var field: ContentFilterField
@@ -41,11 +43,8 @@ struct ContentFilterRule: Codable, Hashable, Identifiable {
     func matches(_ value: String) -> Bool {
         guard !pattern.isEmpty else { return false }
         if usesRegex {
-            guard Self.isValidRegex(pattern), value.utf16.count <= 20_000,
-                  let regex = try? NSRegularExpression(
-                    pattern: pattern,
-                    options: [.caseInsensitive]
-                  ) else { return false }
+            guard value.utf16.count <= 20_000,
+                  let regex = Self.compiledRegex(for: pattern) else { return false }
             let range = NSRange(value.startIndex..<value.endIndex, in: value)
             return regex.firstMatch(in: value, range: range) != nil
         }
@@ -53,7 +52,14 @@ struct ContentFilterRule: Codable, Hashable, Identifiable {
     }
 
     static func isValidRegex(_ pattern: String) -> Bool {
-        guard !pattern.isEmpty, pattern.utf16.count <= 128 else { return false }
+        compiledRegex(for: pattern) != nil
+    }
+
+    private static func compiledRegex(for pattern: String) -> NSRegularExpression? {
+        guard !pattern.isEmpty, pattern.utf16.count <= 128 else { return nil }
+        let key = pattern as NSString
+        if let cached = regexCache.object(forKey: key) { return cached }
+
         // Avoid common catastrophic-backtracking forms such as (a+)+ or (a|aa)*.
         let riskyForms = [
             #"\([^)]*[+*][^)]*\)[+*{]"#,
@@ -62,10 +68,15 @@ struct ContentFilterRule: Codable, Hashable, Identifiable {
         for form in riskyForms {
             if let detector = try? NSRegularExpression(pattern: form),
                detector.firstMatch(in: pattern, range: NSRange(pattern.startIndex..<pattern.endIndex, in: pattern)) != nil {
-                return false
+                return nil
             }
         }
-        return (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])) != nil
+
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return nil
+        }
+        regexCache.setObject(regex, forKey: key)
+        return regex
     }
 }
 
