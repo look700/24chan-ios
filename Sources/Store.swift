@@ -44,6 +44,9 @@ final class AppStore: ObservableObject {
     @Published var hiddenThreads: Set<String> = [] {
         didSet { AppStore.save(hiddenThreads, "hiddenThreads") }
     }
+    @Published var filterRules: [ContentFilterRule] = [] {
+        didSet { AppStore.save(filterRules, "contentFilterRules") }
+    }
 
     private init() { reload() }
 
@@ -54,6 +57,7 @@ final class AppStore: ObservableObject {
         history = AppStore.load("history", [HistoryEntry]())
         hiddenWords = AppStore.load("hiddenWords", [String]())
         hiddenThreads = AppStore.load("hiddenThreads", Set<String>())
+        filterRules = AppStore.load("contentFilterRules", [ContentFilterRule]())
     }
 
     private static func save<T: Encodable>(_ value: T, _ key: String) {
@@ -115,7 +119,26 @@ final class AppStore: ObservableObject {
                 return true
             }
         }
-        return false
+        return filterRules.contains { rule in
+            rule.isEnabled
+                && rule.field == .threadText
+                && rule.applies(to: board)
+                && rule.matches(t.subject + "\n" + t.plain)
+        }
+    }
+
+    func isHidden(_ post: Post, board: String) -> Bool {
+        filterRules.contains { rule in
+            guard rule.isEnabled, rule.applies(to: board) else { return false }
+            switch rule.field {
+            case .postText:
+                return rule.matches(post.subject + "\n" + post.plain)
+            case .author:
+                return rule.matches(post.name)
+            case .threadText:
+                return false
+            }
+        }
     }
 }
 
