@@ -19,12 +19,14 @@ enum PlaybackMemory {
 
     /// Секунды, с которых продолжить просмотр.
     static func position(for url: URL) -> Double? {
-        guard let v = all()[url.absoluteString], let s = v.first, s > 1 else { return nil }
+        guard !PrivacyMode.isEnabled,
+              let v = all()[url.absoluteString],
+              let s = v.first, s > 1 else { return nil }
         return s
     }
 
     static func save(seconds: Double, duration: Double, for url: URL) {
-        if UserDefaults.standard.bool(forKey: "paranoia") { return }
+        if PrivacyMode.isEnabled { return }
         var v = all()
         let k = url.absoluteString
         let tooShort = duration < minDuration
