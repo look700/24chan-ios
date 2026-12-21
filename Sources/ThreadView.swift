@@ -483,7 +483,19 @@ struct ThreadView: View {
                             onReply: FourChan.isFour(ref.board) ? nil : { sheet = .compose(">>\(post.num)\n") },
                             translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
-                            toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) }
+                            toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) },
+                            onHideAuthor: {
+                                let name = post.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !name.isEmpty else { return }
+                                let exists = store.filterRules.contains {
+                                    $0.isEnabled && $0.field == .author
+                                        && $0.board == ref.board
+                                        && $0.pattern.caseInsensitiveCompare(name) == .orderedSame
+                                }
+                                if !exists {
+                                    store.filterRules.append(ContentFilterRule(pattern: name, field: .author, board: ref.board))
+                                }
+                            }
                         )
                         .id(post.num)
                         .onAppear {
@@ -667,6 +679,7 @@ struct PostView: View {
     let onOpen: (Int) -> Void
     var onReplies: () -> Void = {}
     var onLink: (Int) -> Void = { _ in }
+    var onHideAuthor: (() -> Void)? = nil
     var onReply: (() -> Void)? = nil
     var translated: String? = nil
     var mine = false
@@ -827,6 +840,12 @@ struct PostView: View {
                 UIPasteboard.general.string = content
             } label: {
                 Label("Копировать текст поста", systemImage: "doc.on.doc")
+            }
+
+            if let hideAuthor = onHideAuthor, !post.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button(role: .destructive, action: hideAuthor) {
+                    Label("Скрыть автора «\\(post.name)»", systemImage: "person.crop.circle.badge.xmark")
+                }
             }
         }
     }
