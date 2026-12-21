@@ -40,7 +40,7 @@ private let postDateFormatter: DateFormatter = {
 
 // MARK: - Доска
 
-struct Board: Identifiable, Hashable, Decodable {
+struct Board: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let category: String
