@@ -5,30 +5,30 @@ final class BoardsVM: ObservableObject {
     @Published var boards: [Board] = Board.fallback
     @Published var fourBoards: [Board] = []
     @Published var loading = false
+    @Published var offline = false
     private var loadGeneration = LoadGeneration()
-    private var loadedHost: String?
 
     func load() async {
         let request = loadGeneration.begin()
         let selectedSource = UserDefaults.standard.integer(forKey: "source")
-        let selectedHost = API.shared.host
-        if selectedSource == 0 && loadedHost != selectedHost {
-            loadedHost = selectedHost
-            boards = Board.fallback
-        }
         loading = true
         defer {
             if loadGeneration.isCurrent(request) { loading = false }
         }
 
+        offline = false
         if selectedSource == 1 {
             if let list = await API.shared.fourBoards(),
-               loadGeneration.isCurrent(request) {
+               !Task.isCancelled, loadGeneration.isCurrent(request) {
                 fourBoards = list
+            } else if !Task.isCancelled, loadGeneration.isCurrent(request) {
+                offline = true
             }
         } else if let list = await API.shared.boards(),
-                  loadGeneration.isCurrent(request) {
+                  !Task.isCancelled, loadGeneration.isCurrent(request) {
             boards = list
+        } else if !Task.isCancelled, loadGeneration.isCurrent(request) {
+            offline = true
         }
     }
 }
@@ -37,7 +37,6 @@ struct BoardsView: View {
     @StateObject private var vm = BoardsVM()
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
-    @AppStorage("host") private var host = "2ch.su"
     @AppStorage("source") private var source = 0
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
@@ -101,6 +100,19 @@ struct BoardsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 }
+                if source == 0 && vm.offline {
+                    HStack(spacing: 8) {
+                        Image(systemName: "wifi.slash")
+                            .foregroundStyle(.secondary)
+                        Text("Нет связи. Показан последний доступный список досок.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Повторить") { Task { await vm.load() } }
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .padding(.vertical, 6)
+                }
                 if source == 1 && vm.fourBoards.isEmpty {
                     Text(vm.loading
                          ? "Загрузка списка досок 4chan…"
@@ -122,7 +134,7 @@ struct BoardsView: View {
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
             .background(TabBarAutoHide())
-            .navigationTitle(host)
+            .navigationTitle(source == 1 ? "4chan" : "2ch.su")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: "Поиск доски")
             .toolbar {
@@ -139,7 +151,7 @@ struct BoardsView: View {
                 }
             }
             .refreshable { await vm.load() }
-            .task(id: "\(host)-\(source)") { await vm.load() }
+            .task(id: source) { await vm.load() }
             .appDestinations()
         }
     }

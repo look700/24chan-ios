@@ -66,14 +66,14 @@ final class ThreadVM: ObservableObject {
 
         do {
             let loaded = try await API.shared.thread(board: ref.board, num: ref.num)
-            guard loadGeneration.isCurrent(request) else { return }
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             showingCached = false
             gone = false
             notice = nil
             apply(loaded, ref: ref)
             error = nil
         } catch {
-            guard loadGeneration.isCurrent(request) else { return }
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             if error.isNotFound { gone = true }
             if posts.isEmpty {
                 self.error = error.localizedDescription

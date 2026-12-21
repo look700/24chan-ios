@@ -130,9 +130,11 @@ final class API {
     // MARK: 4chan
 
     func fourBoards() async -> [Board]? {
-        guard let url = URL(string: FourChan.apiHost + "/boards.json"),
-              let d = try? await data(url) else { return nil }
-        return FourChan.parseBoards(d)
+        guard !Task.isCancelled,
+              let url = URL(string: FourChan.apiHost + "/boards.json"),
+              let data = try? await data(url),
+              !Task.isCancelled else { return nil }
+        return FourChan.parseBoards(data)
     }
 
     func data(_ url: URL) async throws -> Data {
@@ -208,6 +210,7 @@ final class API {
         if FourChan.isFour(board) {
             guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/catalog.json") else { throw APIError.badURL }
             let raw = try await data(u)
+            try Task.checkCancellation()
             let converted = try FourChan.catalogJSON(raw, board: board, byNum: byNum)
             let list = try decode(CatalogResponse.self, from: converted, what: "каталог \(board)").threads
             writeCacheIfLatest(requestID, for: "catalog:\(cacheKey)", category: "catalog", key: cacheKey, data: converted)
@@ -215,6 +218,7 @@ final class API {
         }
         guard let url = url("/\(board)/\(file)") else { throw APIError.badURL }
         let d = try await data(url)
+        try Task.checkCancellation()
         let threads = try decode(CatalogResponse.self, from: d, what: "каталог \(board)").threads
         writeCacheIfLatest(requestID, for: "catalog:\(cacheKey)", category: "catalog", key: cacheKey, data: d)
         return threads
@@ -243,6 +247,7 @@ final class API {
         if FourChan.isFour(board) {
             guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/thread/\(num).json") else { throw APIError.badURL }
             let raw = try await data(u)
+            try Task.checkCancellation()
             let converted = try FourChan.threadJSON(raw, board: board)
             let posts = try decode(ThreadResponse.self, from: converted, what: "тред \(board)/\(num)").threads.first?.posts ?? []
             if posts.isEmpty { throw APIError.empty }
@@ -251,6 +256,7 @@ final class API {
         }
         guard let url = url("/\(board)/res/\(num).json") else { throw APIError.badURL }
         let d = try await data(url)
+        try Task.checkCancellation()
         let posts = try decode(ThreadResponse.self, from: d, what: "тред \(board)/\(num)").threads.first?.posts ?? []
         if posts.isEmpty { throw APIError.empty }
         writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: d)
