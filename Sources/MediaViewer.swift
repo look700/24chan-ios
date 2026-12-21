@@ -273,29 +273,40 @@ struct VideoPage: View {
     var body: some View {
         VideoPlayer(player: player)
             .onAppear {
-                if player == nil {
-                    let p = AVPlayer(url: url)
-                    p.isMuted = muted
-                    if let pos = PlaybackMemory.position(for: url) {
-                        p.seek(to: CMTime(seconds: pos, preferredTimescale: 600))
-                    }
-                    player = p
-                }
-                if isActive { player?.play() }
+                if isActive { startPlayback() }
             }
             .onChange(of: isActive) { active in
                 if active {
-                    player?.play()
+                    startPlayback()
                 } else {
-                    player?.pause()
-                    remember()
+                    releasePlayback()
                 }
             }
             .onChange(of: muted) { value in player?.isMuted = value }
             .onDisappear {
-                player?.pause()
-                remember()
+                releasePlayback()
             }
+    }
+
+    /// Не создаём декодер для соседних страниц галереи, пока они не активны.
+    private func startPlayback() {
+        if player == nil {
+            let newPlayer = AVPlayer(url: url)
+            newPlayer.isMuted = muted
+            if let position = PlaybackMemory.position(for: url) {
+                newPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+            }
+            player = newPlayer
+        }
+        player?.play()
+    }
+
+    /// Сохраняем позицию и полностью отвязываем AVPlayerItem, освобождая буфер и декодер.
+    private func releasePlayback() {
+        remember()
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
     }
 
     private func remember() {
