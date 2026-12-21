@@ -268,13 +268,13 @@ struct BoardsView: View {
             }
             .refreshable { await vm.load() }
             .task(id: source) { await vm.load() }
+            // Регистрация назначений должна находиться внутри содержимого NavigationStack.
+            .navigationDestination(for: Board.self) { board in
+                CatalogView(board: board)
+                    .onAppear { store.visitBoard(board.id, source: source) }
+            }
+            .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
         }
-        // Все переходы живут в одном NavigationStack: доска -> каталог -> тред.
-        .navigationDestination(for: Board.self) { board in
-            CatalogView(board: board)
-                .onAppear { store.visitBoard(board.id, source: source) }
-        }
-        .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
     }
 
     private func boardRow(_ board: Board) -> some View {
