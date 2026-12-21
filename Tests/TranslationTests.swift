@@ -56,6 +56,21 @@ final class TranslationTests: XCTestCase {
         XCTAssertEqual(trail, " \u{00A0}")
     }
 
+    func testInlineFormattingSurvivesTranslation() {
+        let pieces = TranslationPlan.pieces(html: "<b>Hello</b> <i>world</i>")
+        let requests = TranslationPlan.requests(num: 3, pieces: pieces)
+
+        XCTAssertEqual(requests["3#1"], "Hello")
+        XCTAssertEqual(requests["3#3"], "world")
+
+        let result = TranslationPlan.assemble(
+            pieces,
+            num: 3,
+            results: ["3#1": "Привет", "3#3": "мир"]
+        )
+        XCTAssertEqual(result, "<b>Привет</b> <i>мир</i>")
+    }
+
     func testScriptAndStyleContentsAreExcludedFromTranslation() {
         let pieces = TranslationPlan.pieces(
             html: "Visible<script>window.secret = 'bad';</script><style>.x { color:red }</style> text"
