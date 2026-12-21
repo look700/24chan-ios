@@ -69,6 +69,12 @@ final class AppStore: ObservableObject {
     @Published var savedSearches: [SavedSearch] = [] {
         didSet { AppStore.save(savedSearches, "savedSearches") }
     }
+    @Published var favoriteBoardGroups: [String: String] = [:] {
+        didSet { AppStore.save(favoriteBoardGroups, "favoriteBoardGroups") }
+    }
+    @Published var favoriteGroupNames: [String] = [] {
+        didSet { AppStore.save(favoriteGroupNames, "favoriteGroupNames") }
+    }
 
     private init() { reload() }
 
@@ -84,6 +90,8 @@ final class AppStore: ObservableObject {
         filterRules = AppStore.load("contentFilterRules", [ContentFilterRule]())
         filterExceptions = AppStore.load("filterExceptions", Set<String>())
         savedSearches = AppStore.load("savedSearches", [SavedSearch]())
+        favoriteBoardGroups = AppStore.load("favoriteBoardGroups", [String: String]())
+        favoriteGroupNames = AppStore.load("favoriteGroupNames", [String]())
     }
 
     private static func save<T: Encodable>(_ value: T, _ key: String) {
@@ -113,6 +121,26 @@ final class AppStore: ObservableObject {
 
     func deleteSavedSearch(_ item: SavedSearch) {
         savedSearches.removeAll { $0.id == item.id }
+    }
+
+    func createFavoriteGroup(_ rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty,
+              !favoriteGroupNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else { return }
+        favoriteGroupNames.append(String(name.prefix(40)))
+    }
+
+    func assignFavoriteBoard(_ board: String, to group: String?) {
+        if let group, favoriteGroupNames.contains(group) {
+            favoriteBoardGroups[board] = group
+        } else {
+            favoriteBoardGroups.removeValue(forKey: board)
+        }
+    }
+
+    func deleteFavoriteGroup(_ group: String) {
+        favoriteGroupNames.removeAll { $0 == group }
+        favoriteBoardGroups = favoriteBoardGroups.filter { $0.value != group }
     }
 
     // MARK: Избранное
