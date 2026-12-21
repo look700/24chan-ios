@@ -827,14 +827,14 @@ struct GalleryView: View {
                         columns: [GridItem(.adaptive(minimum: CGFloat(thumbSize) * 0.8), spacing: 4)],
                         spacing: 4
                     ) {
-                        ForEach(Array(files.enumerated()), id: \.element.id) { idx, f in
+                        ForEach(Array(visibleFiles.enumerated()), id: \.element.id) { idx, f in
                             cell(idx, f)
                         }
                     }
                     .padding(4)
                 }
             }
-            .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Файлы треда: \(files.count)")
+            .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Файлы: \(visibleFiles.count) / \(files.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -884,7 +884,7 @@ struct GalleryView: View {
                         }
                         .disabled(selected.isEmpty || saving)
                         Button("В Фото (\(selected.count))") {
-                            let picked = files.filter { selected.contains($0.id) }
+                            let picked = visibleFiles.filter { selected.contains($0.id) }
                             Task { await save(picked) }
                         }
                         .disabled(selected.isEmpty || saving)
