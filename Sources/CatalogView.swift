@@ -42,23 +42,25 @@ enum CatalogSort: Int, CaseIterable {
         }
     }
 
-    func ordered(_ threads: [CatalogThread]) -> [CatalogThread] {
+    func ordered(_ threads: [CatalogThread], ascending: Bool = false) -> [CatalogThread] {
+        let result: [CatalogThread]
         switch self {
         case .bump, .newest:
-            return threads
+            result = threads
         case .replies:
-            return threads.sorted {
+            result = threads.sorted {
                 $0.postsCount == $1.postsCount ? $0.num > $1.num : $0.postsCount > $1.postsCount
             }
         case .files:
-            return threads.sorted {
+            result = threads.sorted {
                 $0.filesCount == $1.filesCount ? $0.num > $1.num : $0.filesCount > $1.filesCount
             }
         case .views:
-            return threads.sorted {
+            result = threads.sorted {
                 $0.views == $1.views ? $0.num > $1.num : $0.views > $1.views
             }
         }
+        return ascending ? Array(result.reversed()) : result
     }
 }
 
@@ -119,6 +121,7 @@ struct CatalogView: View {
     @State private var tick = 0
     @State private var composing = false
     @AppStorage("catalogSort") private var sort = 0
+    @AppStorage("catalogSortAscending") private var sortAscending = false
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("catalogGrid") private var catalogGrid = false
     @AppStorage("catalogColumns") private var catalogColumns = 2
@@ -128,7 +131,7 @@ struct CatalogView: View {
     private var filtered: [CatalogThread] {
         let filter = CatalogQuickFilter(rawValue: quickFilter) ?? .all
         let ordering = CatalogSort(rawValue: sort) ?? .bump
-        return ordering.ordered(vm.threads).filter { t in
+        return ordering.ordered(vm.threads, ascending: sortAscending).filter { t in
             let isVisited = ReadStore.shared.isVisited(board: board.id, num: t.num)
             let isFavorite = store.isFavThread(ref(t))
             return !store.isHidden(t, board: board.id)
@@ -217,6 +220,7 @@ struct CatalogView: View {
                             Text(option.title).tag(option.rawValue)
                         }
                     }
+                    Toggle("Обратный порядок", isOn: $sortAscending)
                     Picker("Показать", selection: $quickFilter) {
                         ForEach(CatalogQuickFilter.allCases, id: \.rawValue) { filter in
                             Text(filter.title).tag(filter.rawValue)
