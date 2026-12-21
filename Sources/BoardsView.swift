@@ -52,7 +52,6 @@ struct BoardsView: View {
     @AppStorage("source") private var source = 0
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
-    @Environment(\.editMode) private var editMode
 
     private var visible: [Board] {
         (source == 1 ? vm.fourBoards : vm.boards).filter {
@@ -77,12 +76,13 @@ struct BoardsView: View {
 
     private func movePinned(from offsets: IndexSet, to destination: Int) {
         let prefix = source == 1 ? "4:" : "2:"
-        var keys = store.pinnedBoards
-        let scoped = keys.enumerated().filter { $0.element.hasPrefix(prefix) }.map(\.element)
-        var reordered = scoped
+        let visibleKeys = pinned.map { Self.pinnedBoardKey($0.id, source: source) }
+        var reordered = visibleKeys
         reordered.move(fromOffsets: offsets, toOffset: destination)
+        let visibleSet = Set(visibleKeys)
         var iterator = reordered.makeIterator()
-        for index in keys.indices where keys[index].hasPrefix(prefix) {
+        var keys = store.pinnedBoards
+        for index in keys.indices where visibleSet.contains(keys[index]) && keys[index].hasPrefix(prefix) {
             if let next = iterator.next() { keys[index] = next }
         }
         store.pinnedBoards = keys
