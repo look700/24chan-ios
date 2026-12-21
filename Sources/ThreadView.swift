@@ -95,26 +95,29 @@ final class ThreadVM: ObservableObject {
     }
 
     func downloadAll(ref: ThreadRef) async {
-        let files = posts.flatMap { $0.files }
+        let allFiles = posts.flatMap { $0.files }
+        var seen = Set<String>()
+        let files = allFiles.filter { seen.insert($0.id).inserted }
         guard !files.isEmpty else {
             await flash("В треде нет файлов")
             return
         }
-        var done = 0
-        var failed = 0
-        for f in files {
-            status = "Скачиваю \(done + failed + 1) из \(files.count)…"
-            guard let url = API.shared.url(f.path) else { failed += 1; continue }
-            do {
-                try await Downloader.saveToDocuments(url, folder: "\(ref.board)-\(ref.num)")
-                done += 1
-            } catch {
-                failed += 1
-            }
+
+        let urls = files.compactMap { API.shared.url($0.path) }
+        let invalid = files.count - urls.count
+        let result = await Downloader.saveBatchToDocuments(
+            urls,
+            folder: "\(ref.board)-\(ref.num)",
+            maxConcurrent: 3
+        ) { completed, total in
+            self.status = "Скачиваю \(completed) из \(total)…"
         }
-        var text = "Готово: \(done) из \(files.count). Файлы → На iPhone → \(AppInfo.name)"
-        if failed > 0 { text += " (ошибок: \(failed))" }
-        await flash(text)
+
+        let done = result.saved
+        let failed = result.failed + invalid
+        var message = "Готово: \(done) из \(files.count). Файлы → На iPhone → \(AppInfo.name)"
+        if failed > 0 { message += " (ошибок: \(failed))" }
+        await flash(message)
     }
 
     private func flash(_ text: String) async {
