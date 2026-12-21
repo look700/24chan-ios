@@ -325,6 +325,52 @@ final class OpenThreadStore: ObservableObject {
     }
 }
 
+/// Запись треда, явно сохранённого пользователем для постоянного офлайн-доступа.
+struct OfflineArchiveEntry: Codable, Hashable, Identifiable {
+    let board: String
+    let num: Int
+    var title: String
+    var archivedAt: Date
+    var id: String { "\(board)/\(num)" }
+    var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
+}
+
+/// Метаданные офлайн-архива; содержимое хранится отдельно в DiskCache.
+final class OfflineArchiveStore: ObservableObject {
+    static let shared = OfflineArchiveStore()
+    @Published private(set) var entries: [OfflineArchiveEntry] = []
+    private let key = "offlineArchiveEntries"
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: key),
+           let saved = try? JSONDecoder().decode([OfflineArchiveEntry].self, from: data) {
+            entries = saved.sorted { $0.archivedAt > $1.archivedAt }
+        }
+    }
+
+    func add(_ ref: ThreadRef) {
+        entries.removeAll { $0.id == "\(ref.board)/\(ref.num)" }
+        entries.insert(
+            OfflineArchiveEntry(board: ref.board, num: ref.num, title: ref.title, archivedAt: Date()),
+            at: 0
+        )
+        persist()
+    }
+
+    func remove(_ entry: OfflineArchiveEntry) {
+        entries.removeAll { $0.id == entry.id }
+        let cacheKey = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
+        DiskCache.remove("archiveThreads", key: cacheKey)
+        persist()
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(entries) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+}
+
 /// Прогресс чтения: номер последнего просмотренного поста в каждом треде.
 /// Не ObservableObject, чтобы прокрутка не перерисовывала интерфейс.
 final class ReadStore {
