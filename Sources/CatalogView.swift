@@ -96,6 +96,11 @@ struct CatalogView: View {
         .refreshable { await reload() }
         .task(id: sort) { await reload() }
         .onAppear { tick += 1 }
+        .sheet(isPresented: $composing) {
+            ComposeView(board: board.id, thread: 0, initialText: "") { _ in
+                Task { await reload() }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 RefreshButton { await reload() }
