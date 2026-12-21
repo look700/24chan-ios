@@ -764,8 +764,8 @@ struct GalleryView: View {
         switch filter {
         case .all: return files
         case .images: return files.filter { $0.kind == .image || $0.kind == .gif }
-        case .video: return files.filter { $0.kind == .video || $0.kind == .vlc }
-        case .audio: return files.filter { $0.kind == .audio }
+        case .video: return files.filter { $0.kind == .video || ($0.kind == .vlc && !["ogg", "opus", "flac"].contains($0.ext)) }
+        case .audio: return files.filter { $0.kind == .audio || ($0.kind == .vlc && ["ogg", "opus", "flac"].contains($0.ext)) }
         case .other: return files.filter { $0.kind == .other }
         }
     }
