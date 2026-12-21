@@ -772,6 +772,7 @@ struct GalleryView: View {
 
     private func tapped(_ idx: Int, _ f: MediaFile) {
         if selecting {
+            guard f.kind == .image || f.kind == .gif || f.kind == .video else { return }
             if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
         } else {
             viewer = ViewerState(files: files, index: idx)
@@ -790,7 +791,7 @@ struct GalleryView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if selecting {
+            if selecting && (f.kind == .image || f.kind == .gif || f.kind == .video) {
                 Image(systemName: selected.contains(f.id) ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(selected.contains(f.id) ? Color.blue : Color.white)
