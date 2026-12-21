@@ -349,6 +349,17 @@ struct ThreadView: View {
                                 )
                             }
 
+                            if let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num),
+                               vm.posts.contains(where: { $0.num == lastRead }) {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.25)) {
+                                        proxy.scrollTo(lastRead, anchor: .top)
+                                    }
+                                } label: {
+                                    Label("К последнему прочитанному", systemImage: "bookmark")
+                                }
+                            }
+
                             Button {
                                 if let f = vm.posts.first { proxy.scrollTo(f.num, anchor: .top) }
                             } label: { Label("В начало", systemImage: "arrow.up.to.line") }
