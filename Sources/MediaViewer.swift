@@ -60,6 +60,7 @@ struct MediaViewer: View {
     @State private var dragIsVertical: Bool?
     @State private var zoomed = false
     @AppStorage("playerMuted") private var muted = false
+    @AppStorage("paranoia") private var privacyMode = false
 
     init(state: ViewerState, onClose: @escaping (Bool) -> Void) {
         self.state = state
@@ -200,6 +201,7 @@ struct MediaViewer: View {
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
             case .gif:
                 WebMediaView(url: url, isVideo: false)
+                    .id(privacyMode)
             case .video:
                 VideoPage(url: url, isActive: active, muted: muted)
             case .vlc:
