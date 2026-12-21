@@ -31,6 +31,27 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertTrue(normalConfig.websiteDataStore.isPersistent)
     }
 
+    func testCatalogAndThreadCacheKeysAreScopedToHost() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "host")
+        defer {
+            if let previous { defaults.set(previous, forKey: "host") }
+            else { defaults.removeObject(forKey: "host") }
+        }
+
+        defaults.set("one.example", forKey: "host")
+        let first = API.shared.cacheStorageKey(board: "b", resource: "catalog.json")
+        defaults.set("two.example", forKey: "host")
+        let second = API.shared.cacheStorageKey(board: "b", resource: "catalog.json")
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(first.hasPrefix("one.example/"))
+        XCTAssertTrue(second.hasPrefix("two.example/"))
+
+        let fourChanKey = API.shared.cacheStorageKey(board: "4:g", resource: "catalog.json")
+        XCTAssertTrue(fourChanKey.hasPrefix(FourChan.apiHost + "/"))
+    }
+
     func testPrivacyModeDisablesURLRequestCaching() {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "paranoia")
