@@ -72,6 +72,25 @@ final class TranslationTests: XCTestCase {
         XCTAssertEqual(result, "<b>Привет</b> <i>мир</i>")
     }
 
+    func testQuoteAndSpoilerSpansSurviveTranslation() {
+        let pieces = TranslationPlan.pieces(
+            html: "<span class='unkfunc'>Quoted</span> and <span class='spoiler'>secret</span>"
+        )
+        let requests = TranslationPlan.requests(num: 8, pieces: pieces)
+
+        let translated = TranslationPlan.assemble(
+            pieces,
+            num: 8,
+            results: ["8#1": "Цитата", "8#5": "секрет"]
+        )
+        XCTAssertTrue(requests.values.contains("Quoted"))
+        XCTAssertTrue(requests.values.contains("secret"))
+        XCTAssertEqual(
+            translated,
+            "<span class=\"unkfunc\">Цитата</span> and <span class=\"spoiler\">секрет</span>"
+        )
+    }
+
     func testScriptAndStyleContentsAreExcludedFromTranslation() {
         let pieces = TranslationPlan.pieces(
             html: "Visible<script>window.secret = 'bad';</script><style>.x { color:red }</style> text"
