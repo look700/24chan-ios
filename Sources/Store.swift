@@ -450,15 +450,25 @@ final class OfflineArchiveStore: ObservableObject {
     }
 
     func contains(_ entry: OfflineArchiveEntry) -> Bool {
-        let key = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
-        return API.shared.cachedArchivedThread(board: entry.board, num: entry.num) != nil
+        API.shared.cachedArchivedThread(board: entry.board, num: entry.num) != nil
     }
 
-    /// Число вложений, которых не хватает в постоянном архиве.
+    /// Число уникальных вложений, которых не хватает в постоянном архиве.
+    /// Некорректные пути тоже считаются проблемой, а не теряются через compactMap.
     func missingMediaCount(_ entry: OfflineArchiveEntry) -> Int? {
         guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else { return nil }
-        let urls = Set(posts.flatMap { $0.files }.compactMap { API.shared.url($0.path)?.absoluteString })
-        return urls.filter { DiskCache.localURL("archiveMedia", key: $0) == nil }.count
+        var checked = Set<String>()
+        var missing = Set<String>()
+        for file in posts.flatMap({ $0.files }) {
+            guard let url = API.shared.url(file.path) else {
+                missing.insert("invalid:\(file.path)")
+                continue
+            }
+            let key = url.absoluteString
+            guard checked.insert(key).inserted else { continue }
+            if DiskCache.localURL("archiveMedia", key: key) == nil { missing.insert(key) }
+        }
+        return missing.count
     }
 
     func remove(_ entry: OfflineArchiveEntry) {
