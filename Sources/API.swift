@@ -133,8 +133,24 @@ final class API {
         guard !Task.isCancelled,
               let url = URL(string: FourChan.apiHost + "/boards.json"),
               let data = try? await data(url),
-              !Task.isCancelled else { return nil }
-        return FourChan.parseBoards(data)
+              !Task.isCancelled,
+              let list = FourChan.parseBoards(data) else { return nil }
+        cacheBoards(list, source: "4chan")
+        return list
+    }
+
+    private func cacheBoards(_ boards: [Board], source: String) {
+        guard let data = try? JSONEncoder().encode(boards) else { return }
+        DiskCache.write("boards", key: source, data: data)
+    }
+
+    /// Последний успешно загруженный список досок для офлайн-режима.
+    func cachedBoards(isFourChan: Bool) -> [Board]? {
+        let source = isFourChan ? "4chan" : "2ch"
+        guard let data = DiskCache.read("boards", key: source),
+              let boards = try? JSONDecoder().decode([Board].self, from: data),
+              !boards.isEmpty else { return nil }
+        return boards
     }
 
     /// Повторяет только безопасные GET-запросы при временных сетевых и серверных сбоях.
@@ -227,12 +243,18 @@ final class API {
 
             if let arr = try? JSONDecoder().decode([Board].self, from: d) {
                 let list = arr.filter { !$0.id.isEmpty }
-                if !list.isEmpty { return list }
+                if !list.isEmpty {
+                    cacheBoards(list, source: "2ch")
+                    return list
+                }
             }
             if let dict = try? JSONDecoder().decode([String: [Board]].self, from: d) {
                 let list = dict.values.flatMap { $0 }.filter { !$0.id.isEmpty }
                     .sorted { ($0.category, $0.id) < ($1.category, $1.id) }
-                if !list.isEmpty { return list }
+                if !list.isEmpty {
+                    cacheBoards(list, source: "2ch")
+                    return list
+                }
             }
         }
         return nil
