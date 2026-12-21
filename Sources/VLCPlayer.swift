@@ -119,13 +119,28 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
+    private let timeUpdateLock = NSLock()
+    private var lastTimeUpdate: UInt64 = 0
+
     func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        // VLC может присылать несколько обновлений в секунду. Не ставим
+        // каждое из них в очередь главного потока: это вызывало лишние
+        // перерисовки всей панели управления и галереи.
+        let now = DispatchTime.now().uptimeNanoseconds
+        timeUpdateLock.lock()
+        let shouldPublish = now &- lastTimeUpdate >= 250_000_000
+        if shouldPublish { lastTimeUpdate = now }
+        timeUpdateLock.unlock()
+        guard shouldPublish else { return }
+
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.position = Double(self.player.position)
+            guard let self, self.player.media != nil else { return }
+            let position = Double(self.player.position)
             let current = self.player.time.stringValue ?? "0:00"
             let total = self.player.media?.length.stringValue ?? "0:00"
-            self.timeText = "\(current) / \(total)"
+            let timeText = "\(current) / \(total)"
+            if abs(self.position - position) > 0.002 { self.position = position }
+            if self.timeText != timeText { self.timeText = timeText }
         }
     }
 }

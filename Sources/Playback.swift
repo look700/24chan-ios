@@ -36,9 +36,13 @@ enum PlaybackMemory {
             return
         }
         v[k] = [seconds, Date().timeIntervalSince1970]
-        if v.count > 200 {
-            let oldest = v.sorted { ($0.value.last ?? 0) < ($1.value.last ?? 0) }.prefix(v.count - 200)
-            for (key, _) in oldest { v.removeValue(forKey: key) }
+        // Удаляем по одному самому старому элементу без полной сортировки
+        // словаря: обычное сохранение позиции остаётся линейным по размеру истории.
+        while v.count > 200 {
+            guard let oldestKey = v.min(by: {
+                ($0.value.last ?? 0) < ($1.value.last ?? 0)
+            })?.key else { break }
+            v.removeValue(forKey: oldestKey)
         }
         store(v)
     }
