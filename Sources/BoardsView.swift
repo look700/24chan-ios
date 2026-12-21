@@ -142,6 +142,25 @@ struct BoardsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 }
+                Section {
+                    NavigationLink(destination: CombinedCatalogView()) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "square.stack.3d.up")
+                                .font(.title3)
+                                .foregroundStyle(.tint)
+                                .frame(width: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Общий каталог тредов")
+                                    .font(.body.weight(.semibold))
+                                Text("Одна лента из нескольких досок 2ch и 4chan")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+
                 if vm.offline {
                     HStack(spacing: 8) {
                         Image(systemName: "wifi.slash")
