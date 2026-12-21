@@ -39,7 +39,7 @@ final class CatalogSortTests: XCTestCase {
             makeThread(num: 300, posts: 10, files: 3, views: 300)
         ]
 
-        XCTAssertEqual(CatalogSort.replies.ordered(threads, ascending: true).map(\\.num), [100, 200, 300])
+        XCTAssertEqual(CatalogSort.replies.ordered(threads, ascending: true).map(\.num), [100, 200, 300])
     }
 
     private func makeThread(num: Int, posts: Int, files: Int, views: Int) -> CatalogThread {
