@@ -52,6 +52,7 @@ struct BoardsView: View {
     @AppStorage("source") private var source = 0
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
+    @Environment(\.editMode) private var editMode
 
     private var visible: [Board] {
         (source == 1 ? vm.fourBoards : vm.boards).filter {
@@ -64,6 +65,27 @@ struct BoardsView: View {
 
     private var favorites: [Board] {
         store.favBoards.compactMap { id in visible.first { $0.id == id } }
+    }
+
+    private var pinned: [Board] {
+        let keys = store.pinnedBoards.filter { $0.hasPrefix(source == 1 ? "4:" : "2:") }
+        return keys.compactMap { key in
+            let id = String(key.dropFirst(2))
+            return visible.first { $0.id == id }
+        }
+    }
+
+    private func movePinned(from offsets: IndexSet, to destination: Int) {
+        let prefix = source == 1 ? "4:" : "2:"
+        var keys = store.pinnedBoards
+        let scoped = keys.enumerated().filter { $0.element.hasPrefix(prefix) }.map(\.element)
+        var reordered = scoped
+        reordered.move(fromOffsets: offsets, toOffset: destination)
+        var iterator = reordered.makeIterator()
+        for index in keys.indices where keys[index].hasPrefix(prefix) {
+            if let next = iterator.next() { keys[index] = next }
+        }
+        store.pinnedBoards = keys
     }
 
     private var groups: [(String, [Board])] {
@@ -135,6 +157,12 @@ struct BoardsView: View {
                          : "Не удалось загрузить список досок 4chan. Потяните вниз, чтобы повторить.")
                         .foregroundStyle(.secondary)
                 }
+                if search.isEmpty && !pinned.isEmpty {
+                    Section("Закреплённые") {
+                        ForEach(pinned) { boardRow($0) }
+                            .onMove(perform: movePinned)
+                    }
+                }
                 if search.isEmpty && !favorites.isEmpty && !hideFavBoards {
                     Section("Избранное") {
                         ForEach(favorites) { boardRow($0) }
@@ -156,6 +184,9 @@ struct BoardsView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     RefreshButton { await vm.load() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    EditButton()
                 }
                 ToolbarItem(placement: .principal) {
                     Picker("Сайт", selection: $source) {
@@ -207,6 +238,17 @@ struct BoardsView: View {
                 Label(fav ? "Убрать" : "В избранное", systemImage: fav ? "star.slash" : "star")
             }
             .tint(.yellow)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                store.togglePinnedBoard(board.id, source: source)
+            } label: {
+                Label(
+                    store.isPinnedBoard(board.id, source: source) ? "Открепить" : "Закрепить",
+                    systemImage: store.isPinnedBoard(board.id, source: source) ? "pin.slash" : "pin"
+                )
+            }
+            .tint(.orange)
         }
     }
 }
