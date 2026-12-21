@@ -19,7 +19,7 @@ enum TranslationPlan {
         pattern: "href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))",
         options: .caseInsensitive
     )
-    private static let keepRegex = try? NSRegularExpression(pattern: "\u{E000}[^\\u{E001}]*\u{E001}|https?://[^\\s<>\"']+|>>\\d+")
+    private static let keepRegex = try? NSRegularExpression(pattern: "\u{E000}.*?\u{E001}|https?://[^\\s<>\"']+|>>\\d+")
 
     private static func plainFragment(_ html: String, preserveFormatting: Bool = true) -> String {
         var s = html
