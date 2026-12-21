@@ -74,6 +74,14 @@ struct BoardsView: View {
         }
     }
 
+    private var recent: [Board] {
+        store.recentBoards.compactMap { key in
+            guard key.hasPrefix(source == 1 ? "4:" : "2:") else { return nil }
+            let id = String(key.dropFirst(2))
+            return visible.first { $0.id == id }
+        }
+    }
+
     private func movePinned(from offsets: IndexSet, to destination: Int) {
         let prefix = source == 1 ? "4:" : "2:"
         let visibleKeys = pinned.map { Self.pinnedBoardKey($0.id, source: source) }
@@ -157,6 +165,18 @@ struct BoardsView: View {
                          : "Не удалось загрузить список досок 4chan. Потяните вниз, чтобы повторить.")
                         .foregroundStyle(.secondary)
                 }
+                if search.isEmpty && !recent.isEmpty {
+                    Section {
+                        ForEach(recent) { boardRow($0) }
+                    } header: {
+                        HStack {
+                            Text("Недавние")
+                            Spacer()
+                            Button("Очистить") { store.clearRecentBoards() }
+                                .font(.caption)
+                        }
+                    }
+                }
                 if search.isEmpty && !pinned.isEmpty {
                     Section("Закреплённые") {
                         ForEach(pinned) { boardRow($0) }
@@ -231,6 +251,9 @@ struct BoardsView: View {
                 }
             }
         }
+        .simultaneousGesture(TapGesture().onEnded {
+            store.visitBoard(board.id, source: source)
+        })
         .swipeActions(edge: .leading) {
             Button {
                 store.toggleFavBoard(board.id)
