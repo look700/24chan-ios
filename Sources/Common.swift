@@ -74,7 +74,10 @@ struct RemoteImage: View {
 
         let key = url.absoluteString
         let fromDisk: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            guard let d = DiskCache.read("img", key: key) else { return nil }
+            // Архивные вложения не обязаны дублироваться во временном img-кэше.
+            // Проверяем постоянный архив первым, чтобы картинки треда работали офлайн.
+            guard let d = DiskCache.read("archiveMedia", key: key)
+                ?? DiskCache.read("img", key: key) else { return nil }
             return UIImage(data: d)
         }.value
         guard !Task.isCancelled else { return }

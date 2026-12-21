@@ -415,6 +415,20 @@ struct OfflineArchiveView: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
+                    if let free = DiskCache.availableCapacityBytes() {
+                        HStack {
+                            Label("Свободно на устройстве", systemImage: "internaldrive")
+                            Spacer()
+                            Text(DiskCache.sizeText(free))
+                                .monospacedDigit()
+                                .foregroundStyle(free < 512 * 1024 * 1024 ? .orange : .secondary)
+                        }
+                        if free < 512 * 1024 * 1024 {
+                            Text("На устройстве мало свободного места. Перед сохранением больших тредов освободите место, чтобы архив не оказался неполным.")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    }
                     let missingThreads = archive.entries.filter {
                         API.shared.cachedArchivedThread(board: $0.board, num: $0.num) == nil
                     }.count

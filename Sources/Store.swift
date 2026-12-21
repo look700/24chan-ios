@@ -589,11 +589,16 @@ final class ReadStore {
     }
 
     func flush() {
-        // Отменяем отложенную запись, чтобы экспорт/сброс не оставлял
-        // фоновой задаче возможности записать данные после включения приватного режима.
+        // Сбрасываем обе отложенные записи: позиция прокрутки и прогресс чтения
+        // должны переживать быстрый выход из треда и сворачивание приложения.
         saveTask?.cancel()
         saveTask = nil
+        positionSaveTask?.cancel()
+        positionSaveTask = nil
         persist()
+        guard !UserDefaults.standard.bool(forKey: "paranoia"),
+              let encoded = try? JSONEncoder().encode(positions) else { return }
+        UserDefaults.standard.set(encoded, forKey: positionStorageKey)
     }
 
     private func schedule() {

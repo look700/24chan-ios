@@ -193,9 +193,20 @@ final class API {
         }
     }
 
+    private static func retryAfterInterval(_ value: String) -> TimeInterval? {
+        if let seconds = TimeInterval(value), seconds > 0 { return seconds }
+        // Retry-After также может содержать HTTP-date, а не только число секунд.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        guard let date = formatter.date(from: value) else { return nil }
+        return date.timeIntervalSinceNow
+    }
+
     private static func retryDelayNanoseconds(attempt: Int, retryAfter: TimeInterval?) -> UInt64 {
         if let retryAfter, retryAfter > 0 {
-            return UInt64(min(retryAfter, 3) * 1_000_000_000)
+            return UInt64(min(retryAfter, 30) * 1_000_000_000)
         }
         return UInt64(400_000_000 * (1 << attempt))
     }
@@ -211,7 +222,7 @@ final class API {
                    !(200..<300).contains(http.statusCode) {
                     if http.statusCode == 429,
                        let value = http.value(forHTTPHeaderField: "Retry-After") {
-                        retryAfter = Double(value)
+                        retryAfter = Self.retryAfterInterval(value)
                     }
                     throw APIError.http(http.statusCode)
                 }
@@ -383,9 +394,20 @@ final class API {
             // Разные варианты пути могут указывать на один и тот же URL.
             // Считаем и скачиваем такой файл только один раз.
             guard seen.insert(mediaKey).inserted else { continue }
-            if let existing = DiskCache.read("archiveMedia", key: mediaKey) {
-                totalBytes += existing.count
+            // Не читаем уже сохранённое видео целиком в RAM только ради проверки наличия.
+            if let existingURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
+                totalBytes += (try? existingURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 continue
+            }
+            // Оставляем запас свободного места для временных файлов и работы iOS.
+            // Размер вложения приходит от API в килобайтах.
+            if let available = DiskCache.availableCapacityBytes(), file.size > 0 {
+                let expected = Double(file.size) * 1024
+                let reserve = 16.0 * 1024 * 1024
+                if Double(available) < expected * 1.15 + reserve {
+                    missingFiles += 1
+                    continue
+                }
             }
             do {
                 let mediaData = try await self.data(mediaURL)

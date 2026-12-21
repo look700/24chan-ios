@@ -235,6 +235,8 @@ struct MediaViewer: View {
             switch f.kind {
             case .image:
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
+                    .accessibilityLabel("Изображение")
+                    .accessibilityHint("Дважды коснитесь для увеличения. Увеличенное изображение можно перемещать.")
             case .gif:
                 WebMediaView(url: url, isVideo: false, isActive: active)
                     .id(privacyMode)

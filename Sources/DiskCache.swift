@@ -141,6 +141,12 @@ enum DiskCache {
         maintenanceLock.unlock()
     }
 
+    /// Свободное место на устройстве, доступное приложению для важных данных.
+    static func availableCapacityBytes() -> Int? {
+        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: offlineRoot.path)
+        return (attributes?[.systemFreeSize] as? NSNumber)?.intValue
+    }
+
     /// Размер отдельной папки хранилища в байтах.
     static func bucketSize(_ bucket: String) -> Int {
         let fm = FileManager.default
