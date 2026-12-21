@@ -11,15 +11,28 @@ enum TPiece {
 
 enum TranslationPlan {
     private static let anchorRegex = try? NSRegularExpression(
-        pattern: "<a\\s([^>]*)>(.*?)</a>",
+        pattern: "<a\\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>(.*?)</a\\s*>",
         options: [.dotMatchesLineSeparators, .caseInsensitive]
     )
-    private static let hrefRegex = try? NSRegularExpression(pattern: "href=\"([^\"]*)\"", options: .caseInsensitive)
-    private static let keepRegex = try? NSRegularExpression(pattern: "https?://[^\\s<>\"]+|>>\\d+")
+    private static let hrefRegex = try? NSRegularExpression(
+        pattern: "href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))",
+        options: .caseInsensitive
+    )
+    private static let keepRegex = try? NSRegularExpression(pattern: "https?://[^\\s<>\"']+|>>\\d+")
 
     private static func plainFragment(_ html: String) -> String {
-        var s = html.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
-        s = s.replacingOccurrences(of: "</p>", with: "\n", options: .caseInsensitive)
+        var s = html
+        s = s.replacingOccurrences(
+            of: "<(script|style)\\b[^>]*>.*?</\\1\\s*>",
+            with: "",
+            options: [.regularExpression, .caseInsensitive, .dotMatchesLineSeparators]
+        )
+        s = s.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(
+            of: "</(p|div|li|blockquote|h[1-6])\\s*>",
+            with: "\n",
+            options: [.regularExpression, .caseInsensitive]
+        )
         s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         return decodeEntities(s)
     }
@@ -61,13 +74,14 @@ enum TranslationPlan {
         }
 
         func addChunk(_ chunk: String) {
-            let core = chunk.trimmingCharacters(in: .whitespaces)
+            let core = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !core.isEmpty, core.rangeOfCharacter(from: .letters) != nil else {
                 result.append(.fixed(chunk))
                 return
             }
-            let lead = String(chunk.prefix { $0 == " " || $0 == "\t" })
-            let trail = String(chunk.reversed().prefix { $0 == " " || $0 == "\t" }.reversed())
+            // Сохраняем пробелы по краям, включая NBSP и табуляцию.
+            let lead = String(chunk.prefix { $0.isWhitespace })
+            let trail = String(chunk.reversed().prefix { $0.isWhitespace }.reversed())
             result.append(.text(lead: lead, core: core, trail: trail))
         }
 
@@ -82,7 +96,11 @@ enum TranslationPlan {
                 var href = ""
                 if let hr = hrefRegex,
                    let hm = hr.firstMatch(in: attrs, range: NSRange(location: 0, length: (attrs as NSString).length)) {
-                    href = decodeEntities((attrs as NSString).substring(with: hm.range(at: 1)))
+                    let attrString = attrs as NSString
+                    for group in 1...3 where hm.range(at: group).location != NSNotFound {
+                        href = decodeEntities(attrString.substring(with: hm.range(at: group)))
+                        break
+                    }
                 }
                 if label.hasPrefix(">>") || href.isEmpty || href.hasPrefix("#") {
                     // ссылка на пост: остаётся текстом «>>123»
@@ -150,7 +168,7 @@ struct TranslateHost: View {
             .onChange(of: trigger) { _ in
                 if config == nil {
                     config = TranslationSession.Configuration(
-                        source: Locale.Language(identifier: "en"),
+                        source: nil,
                         target: Locale.Language(identifier: "ru")
                     )
                 } else {
@@ -162,15 +180,28 @@ struct TranslateHost: View {
                 do {
                     var result: [String: String] = [:]
                     if !items.isEmpty {
-                        let batch = items.map {
-                            TranslationSession.Request(sourceText: $0.value, clientIdentifier: $0.key)
+                        // Стабильный порядок и небольшие пачки: длинные треды не
+                        // отправляют тысячи сегментов в одну операцию.
+                        let batch = items.keys.sorted().compactMap { key in
+                            items[key].map {
+                                TranslationSession.Request(sourceText: $0, clientIdentifier: key)
+                            }
                         }
-                        let responses = try await session.translations(from: batch)
-                        for r in responses {
-                            if let id = r.clientIdentifier { result[id] = r.targetText }
+                        let batchSize = 40
+                        for start in stride(from: 0, to: batch.count, by: batchSize) {
+                            try Task.checkCancellation()
+                            let end = min(start + batchSize, batch.count)
+                            let responses = try await session.translations(from: Array(batch[start..<end]))
+                            for response in responses {
+                                if let id = response.clientIdentifier {
+                                    result[id] = response.targetText
+                                }
+                            }
                         }
                     }
                     await MainActor.run { onResult(result) }
+                } catch is CancellationError {
+                    return
                 } catch {
                     let text = error.localizedDescription
                     await MainActor.run { onFail(text) }
