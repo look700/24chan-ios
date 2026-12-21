@@ -123,6 +123,13 @@ final class API {
     func request(_ url: URL) -> URLRequest {
         var req = URLRequest(url: url)
         req.timeoutInterval = UserDefaults.standard.bool(forKey: "slowConnection") ? 60 : 30
+        if PrivacyMode.isEnabled {
+            // URLSession.shared использует общий HTTP-кэш. Не читаем и не сохраняем
+            // сетевые ответы, пока включён режим приватности.
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+            req.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        }
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         if let value = referer(for: url) {
             req.setValue(value, forHTTPHeaderField: "Referer")
