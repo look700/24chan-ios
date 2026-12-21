@@ -104,7 +104,7 @@ struct BoardsView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "wifi.slash")
                             .foregroundStyle(.secondary)
-                        Text("Нет связи. Показан встроенный список досок.")
+                        Text("Нет связи. Показан последний доступный список досок.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Spacer()
