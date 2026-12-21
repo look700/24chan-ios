@@ -2,7 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
-    @AppStorage("host") private var host = "2ch.su"
     @AppStorage("theme") private var theme = 0
     @AppStorage("fontStep") private var fontStep = 2
     @AppStorage("thumbSize") private var thumbSize = 110.0
@@ -52,21 +51,10 @@ struct SettingsView: View {
             Form {
                 Group {
                 Section("Сайт") {
-                    TextField("Домен", text: $host)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    if API.normalizedHost(host) == nil {
-                        Label("Введите домен без пути и порта", systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                    } else {
-                        Label("Соединение будет защищено HTTPS", systemImage: "lock.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("2ch.su") { host = "2ch.su" }
-                    Button("2ch.hk") { host = "2ch.hk" }
+                    LabeledContent("Адрес", value: "2ch.su")
+                    Label("Используется единственный рабочий адрес сайта.", systemImage: "lock.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("Внешний вид") {
