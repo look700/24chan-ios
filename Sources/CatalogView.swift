@@ -6,20 +6,31 @@ final class CatalogVM: ObservableObject {
     @Published var loading = false
     @Published var error: String?
     @Published var offline = false
+    private var loadGeneration = LoadGeneration()
 
     func load(board: String, byNum: Bool) async {
+        let request = loadGeneration.begin()
         loading = true
-        defer { loading = false }
+        defer {
+            if loadGeneration.isCurrent(request) { loading = false }
+        }
         do {
-            threads = try await API.shared.catalog(board: board, byNum: byNum)
+            let loaded = try await API.shared.catalog(board: board, byNum: byNum)
+            guard loadGeneration.isCurrent(request) else { return }
+            threads = loaded
             error = nil
             offline = false
         } catch {
+            guard loadGeneration.isCurrent(request) else { return }
             if threads.isEmpty, let cached = API.shared.cachedCatalog(board: board, byNum: byNum) {
                 threads = cached
+                self.error = nil
                 offline = true
             } else if threads.isEmpty {
                 self.error = error.localizedDescription
+            } else {
+                // Не скрываем ошибку обновления, когда старый каталог уже на экране.
+                offline = true
             }
         }
     }
