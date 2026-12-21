@@ -74,6 +74,17 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertNil(normalRequest.value(forHTTPHeaderField: "Cache-Control"))
     }
 
+    func testVLCRefererOptionIsOmittedForUnrelatedHosts() {
+        let local = URL(string: "https://2ch.su/b/res/1.json")!
+        XCTAssertEqual(VLCController.refererOption(for: local), ":http-referrer=https://2ch.su/")
+
+        let external = URL(string: "https://example.com/media.webm")!
+        XCTAssertNil(VLCController.refererOption(for: external))
+
+        let fourChan = URL(string: "https://i.4cdn.org/g/1.webm")!
+        XCTAssertEqual(VLCController.refererOption(for: fourChan), ":http-referrer=https://boards.4chan.org/")
+    }
+
     func testRefererIsNotSentToUnrelatedHosts() {
         let original = UserDefaults.standard.string(forKey: "host")
         UserDefaults.standard.set("2ch.su", forKey: "host")

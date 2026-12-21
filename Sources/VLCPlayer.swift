@@ -36,10 +36,16 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.delegate = self
     }
 
+    static func refererOption(for url: URL) -> String? {
+        API.shared.referer(for: url).map { ":http-referrer=\($0)" }
+    }
+
     func load(_ url: URL) {
         failed = false
         let media = VLCMedia(url: url)
-        media.addOption(":http-referrer=\(API.shared.referer(for: url))")
+        if let option = Self.refererOption(for: url) {
+            media.addOption(option)
+        }
         player.media = media
     }
 
@@ -93,9 +99,11 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                     self.resumeSeconds = nil
                 }
             case .ended:
-                // зацикливаем, как в браузере
-                self.player.stop()
-                self.player.play()
+                // Не запускаем заново уже освобождённый плеер после запоздалого callback.
+                if self.player.media != nil {
+                    self.player.stop()
+                    self.player.play()
+                }
             case .error:
                 self.failed = true
             default:
