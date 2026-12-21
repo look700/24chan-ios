@@ -60,45 +60,9 @@ final class API {
 
     private let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-    /// Нормализует пользовательский домен. Разрешён только hostname без порта,
-    /// пути, учётных данных и query-параметров.
-    static func normalizedHost(_ raw: String) -> String? {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !value.isEmpty else { return nil }
-
-        let candidate: String
-        if value.contains("://") {
-            guard let parts = URLComponents(string: value),
-                  ["https", "http"].contains(parts.scheme?.lowercased() ?? ""),
-                  parts.user == nil, parts.password == nil, parts.port == nil,
-                  parts.query == nil, parts.fragment == nil,
-                  parts.path.isEmpty || parts.path == "/",
-                  let parsedHost = parts.host else { return nil }
-            candidate = parsedHost
-        } else {
-            guard !value.contains("/"), !value.contains("\\"),
-                  !value.contains("@"), !value.contains("?"), !value.contains("#"),
-                  !value.contains(":" ) else { return nil }
-            candidate = value
-        }
-
-        guard candidate.count <= 253, candidate.contains(".") else { return nil }
-        let labels = candidate.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count >= 2 else { return nil }
-        for label in labels {
-            guard !label.isEmpty, label.count <= 63,
-                  label.first?.isLetter == true || label.first?.isNumber == true,
-                  label.last?.isLetter == true || label.last?.isNumber == true,
-                  label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
-        }
-        return candidate
-    }
-
-    /// Домен сайта, настраивается в приложении.
-    var host: String {
-        let saved = UserDefaults.standard.string(forKey: "host") ?? "2ch.su"
-        return Self.normalizedHost(saved) ?? "2ch.su"
-    }
+    /// Единственный поддерживаемый адрес 2ch.
+    /// Старый пользовательский ключ "host" намеренно игнорируется.
+    var host: String { "2ch.su" }
 
     var baseURL: URL { URL(string: "https://\(host)") ?? URL(string: "https://2ch.su")! }
 

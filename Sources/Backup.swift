@@ -9,7 +9,7 @@ enum Backup {
         "PayloadDecoded", "AddingEmojiKeybordHandled", "draft."
     ]
     /// Эти ключи не переносим: сессию сайта и журнал.
-    private static let skipKeys: Set<String> = ["passLoggedIn", "appLogEntries"]
+    private static let skipKeys: Set<String> = ["passLoggedIn", "appLogEntries", "host"]
     private static let maximumImportSize = 10 * 1024 * 1024
     private static let maximumValueCount = 10_000
 

@@ -119,7 +119,6 @@ struct CatalogView: View {
     @State private var tick = 0
     @State private var composing = false
     @AppStorage("catalogSort") private var sort = 0
-    @AppStorage("host") private var host = "2ch.su"
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("catalogGrid") private var catalogGrid = false
     @AppStorage("catalogColumns") private var catalogColumns = 2
@@ -191,7 +190,7 @@ struct CatalogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тредам")
         .refreshable { await reload() }
-        .task(id: "\(host)-\(board.id)-\(sort == CatalogSort.newest.rawValue)") { await reload() }
+        .task(id: "\(board.id)-\(sort == CatalogSort.newest.rawValue)") { await reload() }
         .onAppear { tick += 1 }
         .sheet(isPresented: $composing) {
             ComposeView(board: board.id, thread: 0, initialText: "") { _ in
