@@ -347,3 +347,96 @@ struct HistoryView: View {
         }
     }
 }
+
+/// Быстрый список открытых тредов — восстанавливается после перезапуска.
+struct OpenThreadsView: View {
+    @StateObject private var tabs = OpenThreadStore.shared
+    @State private var search = ""
+    @State private var confirmCloseAll = false
+
+    private var filtered: [OpenThreadEntry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return tabs.threads }
+        return tabs.threads.filter {
+            $0.title.localizedCaseInsensitiveContains(query)
+                || $0.board.localizedCaseInsensitiveContains(query)
+                || displayBoard($0.board).localizedCaseInsensitiveContains(query)
+                || String($0.num).contains(query)
+        }
+    }
+
+    private func delete(at offsets: IndexSet) {
+        let ids = offsets.compactMap { filtered.indices.contains($0) ? filtered[$0].id : nil }
+        for entry in tabs.threads where ids.contains(entry.id) {
+            tabs.close(entry)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if tabs.threads.isEmpty {
+                    EmptyStateView(
+                        icon: "rectangle.stack",
+                        title: "Нет открытых тредов",
+                        message: "Открывайте треды — они появятся здесь. Можно быстро переключаться между ними, а список восстановится после перезапуска."
+                    )
+                } else if filtered.isEmpty {
+                    EmptyStateView(
+                        icon: "magnifyingglass",
+                        title: "Ничего не найдено",
+                        message: "Измените поисковый запрос."
+                    )
+                } else {
+                    List {
+                        ForEach(filtered) { entry in
+                            NavigationLink(value: entry.ref) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(entry.title.isEmpty ? "Тред №\\(entry.num)" : entry.title)
+                                        .lineLimit(2)
+                                    HStack(spacing: 6) {
+                                        Text("/\\(entry.board)/")
+                                            .font(.system(.caption, design: .monospaced))
+                                        Text("№ \\(entry.num)")
+                                            .font(.caption.monospacedDigit())
+                                        Text("·")
+                                        Text(entry.lastOpened, style: .relative)
+                                            .font(.caption)
+                                    }
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .onDelete(perform: delete)
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                    .background(Color(uiColor: .systemGroupedBackground))
+                }
+            }
+            .navigationTitle("Открытые треды")
+            .searchable(text: $search, prompt: "Поиск по тредам")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if !tabs.threads.isEmpty {
+                        Button(role: .destructive) {
+                            confirmCloseAll = true
+                        } label: {
+                            Image(systemName: "xmark.circle")
+                        }
+                        .accessibilityLabel("Закрыть все треды")
+                    }
+                }
+            }
+            .confirmationDialog(
+                "Закрыть все открытые треды?",
+                isPresented: $confirmCloseAll,
+                titleVisibility: .visible
+            ) {
+                Button("Закрыть все", role: .destructive) { tabs.closeAll() }
+                Button("Отмена", role: .cancel) {}
+            }
+            .appDestinations()
+        }
+    }
+}
