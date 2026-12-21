@@ -74,6 +74,12 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertNil(normalRequest.value(forHTTPHeaderField: "Cache-Control"))
     }
 
+    func testPostingNetworkErrorsAreActionable() {
+        XCTAssertTrue(PostingAPI.networkErrorMessage(for: .notConnectedToInternet).contains("Нет подключения"))
+        XCTAssertTrue(PostingAPI.networkErrorMessage(for: .timedOut).contains("ожидания"))
+        XCTAssertTrue(PostingAPI.networkErrorMessage(for: .cannotFindHost).contains("2ch.su"))
+    }
+
     func testVLCRefererOptionIsOmittedForUnrelatedHosts() {
         let local = URL(string: "https://2ch.su/b/res/1.json")!
         XCTAssertEqual(VLCController.refererOption(for: local), ":http-referrer=https://2ch.su/")
