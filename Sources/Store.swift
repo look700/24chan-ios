@@ -203,6 +203,70 @@ final class AppStore: ObservableObject {
     }
 }
 
+/// Сохранённые вкладки тредов. Список переживает перезапуск приложения.
+struct OpenThreadEntry: Codable, Hashable, Identifiable {
+    let board: String
+    let num: Int
+    var title: String
+    var lastOpened: Date
+
+    var id: String { "\(board)/\(num)" }
+    var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
+}
+
+@MainActor
+final class OpenThreadStore: ObservableObject {
+    static let shared = OpenThreadStore()
+    @Published private(set) var threads: [OpenThreadEntry] = []
+
+    private let storageKey = "openThreadTabs"
+    private let maximumTabs = 30
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let saved = try? JSONDecoder().decode([OpenThreadEntry].self, from: data) {
+            threads = Array(saved.prefix(maximumTabs))
+        }
+    }
+
+    func open(_ ref: ThreadRef) {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "disableHistory"),
+              !defaults.bool(forKey: "paranoia") else { return }
+
+        if let index = threads.firstIndex(where: { $0.board == ref.board && $0.num == ref.num }) {
+            var entry = threads.remove(at: index)
+            if !ref.title.isEmpty { entry.title = ref.title }
+            entry.lastOpened = Date()
+            threads.insert(entry, at: 0)
+        } else {
+            threads.insert(
+                OpenThreadEntry(board: ref.board, num: ref.num, title: ref.title, lastOpened: Date()),
+                at: 0
+            )
+        }
+        if threads.count > maximumTabs {
+            threads.removeLast(threads.count - maximumTabs)
+        }
+        save()
+    }
+
+    func close(_ entry: OpenThreadEntry) {
+        threads.removeAll { $0.id == entry.id }
+        save()
+    }
+
+    func closeAll() {
+        threads = []
+        save()
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(threads) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+}
+
 /// Прогресс чтения: номер последнего просмотренного поста в каждом треде.
 /// Не ObservableObject, чтобы прокрутка не перерисовывала интерфейс.
 final class ReadStore {
