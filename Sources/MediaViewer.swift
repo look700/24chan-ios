@@ -35,11 +35,11 @@ enum ImageLoader {
         let key = url.absoluteString
         let disk = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             if let archived = DiskCache.read("archiveMedia", key: key),
-               let image = UIImage(data: archived) {
+               let image = ImageCache.decode(archived) {
                 return image
             }
             guard let data = DiskCache.read("img", key: key) else { return nil }
-            return UIImage(data: data)
+            return ImageCache.decode(data)
         }.value
         guard !Task.isCancelled else { return nil }
         if let disk {

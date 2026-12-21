@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 
 // MARK: - Загрузка картинок с кэшем
 
@@ -19,6 +20,21 @@ enum ImageCache {
         guard !pixelOverflow else { return Int.max }
         let (bytes, byteOverflow) = pixels.multipliedReportingOverflow(by: 4)
         return byteOverflow ? Int.max : max(1, bytes)
+    }
+
+    /// Декодирует изображение в ограниченном разрешении, чтобы огромные исходники
+    /// не занимали десятки мегабайт и не блокировали главный поток при первом показе.
+    static func decode(_ data: Data, maxPixelSize: Int = 4096) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixelSize)
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: image)
     }
 
     static func image(for url: URL) -> UIImage? {
@@ -78,7 +94,7 @@ struct RemoteImage: View {
             // Проверяем постоянный архив первым, чтобы картинки треда работали офлайн.
             guard let d = DiskCache.read("archiveMedia", key: key)
                 ?? DiskCache.read("img", key: key) else { return nil }
-            return UIImage(data: d)
+            return ImageCache.decode(d)
         }.value
         guard !Task.isCancelled else { return }
         if let fromDisk {
@@ -90,7 +106,11 @@ struct RemoteImage: View {
         do {
             let data = try await API.shared.data(url)
             guard !Task.isCancelled else { return }
-            guard let img = UIImage(data: data) else { failed = true; return }
+            let decoded = await Task.detached(priority: .userInitiated) {
+                ImageCache.decode(data)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let img = decoded else { failed = true; return }
             ImageCache.store(img, for: url)
             image = img
             Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }

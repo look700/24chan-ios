@@ -92,6 +92,22 @@ final class ThreadVM: ObservableObject {
         }
     }
 
+    /// Посты приходят по возрастанию номера: бинарный поиск избавляет от
+    /// создания временного массива всех непрочитанных сообщений при каждом обновлении.
+    private func firstPostIndex(after number: Int, in posts: [Post]) -> Int {
+        var lower = 0
+        var upper = posts.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if posts[middle].num <= number {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        return lower
+    }
+
     private func apply(_ loaded: [Post], ref: ThreadRef) {
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
         if loaded != posts {
@@ -100,9 +116,9 @@ final class ThreadVM: ObservableObject {
             lookup = PostLookup(posts: loaded)
         }
         if lastRead > 0 {
-            let fresh = loaded.filter { $0.num > lastRead }
-            newCount = fresh.count
-            firstNew = fresh.first?.num
+            let firstFreshIndex = firstPostIndex(after: lastRead, in: loaded)
+            newCount = loaded.count - firstFreshIndex
+            firstNew = firstFreshIndex < loaded.count ? loaded[firstFreshIndex].num : nil
             if firstLoad, lastRead > (loaded.first?.num ?? 0) {
                 restoreTarget = lastRead
             }
