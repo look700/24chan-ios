@@ -29,18 +29,18 @@ enum ViewerPresenter {
 /// Загрузка картинки через общий кэш (память → диск → сеть).
 enum ImageLoader {
     static func load(_ url: URL) async -> UIImage? {
-        if let c = ImageCache.shared.object(forKey: url as NSURL) { return c }
+        if let c = ImageCache.image(for: url) { return c }
         let key = url.absoluteString
         let disk = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             guard let d = DiskCache.read("img", key: key) else { return nil }
             return UIImage(data: d)
         }.value
         if let disk {
-            ImageCache.shared.setObject(disk, forKey: url as NSURL)
+            ImageCache.store(disk, for: url)
             return disk
         }
         guard let data = try? await API.shared.data(url), let img = UIImage(data: data) else { return nil }
-        ImageCache.shared.setObject(img, forKey: url as NSURL)
+        ImageCache.store(img, for: url)
         Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
         return img
     }
