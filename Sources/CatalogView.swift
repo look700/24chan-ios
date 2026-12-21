@@ -69,13 +69,14 @@ final class CatalogVM: ObservableObject {
     @Published var error: String?
     @Published var offline = false
     private var loadGeneration = LoadGeneration()
-    private var loadedBoardKey: String?
+    private var loadedCatalogKey: String?
 
     func load(board: String, byNum: Bool) async {
         let request = loadGeneration.begin()
-        let boardKey = "\(API.shared.cacheNamespace(for: board))/\(board)"
-        if loadedBoardKey != boardKey {
-            loadedBoardKey = boardKey
+        let resource = byNum ? "catalog_num.json" : "catalog.json"
+        let catalogKey = API.shared.cacheStorageKey(board: board, resource: resource)
+        if loadedCatalogKey != catalogKey {
+            loadedCatalogKey = catalogKey
             threads = []
             error = nil
             offline = false
