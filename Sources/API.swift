@@ -349,10 +349,20 @@ final class API {
         return posts
     }
 
-    /// Сохранённая копия треда: открывается без сети и когда тред утонул.
+    /// Явно сохраняет тред в постоянный офлайн-архив, не зависящий от обычной очистки кэша.
+    func archiveThread(board: String, num: Int) async throws -> Int {
+        _ = try await thread(board: board, num: num)
+        let key = cacheStorageKey(board: board, resource: String(num))
+        guard let data = DiskCache.read("threads", key: key) else { throw APIError.empty }
+        DiskCache.write("archiveThreads", key: key, data: data)
+        return data.count
+    }
+
+    /// Сохранённая копия треда: сначала ищем в постоянном архиве, затем в обычном кэше.
     func cachedThread(board: String, num: Int) -> [Post]? {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
-        guard let d = DiskCache.read("threads", key: cacheKey) else { return nil }
+        guard let d = DiskCache.read("archiveThreads", key: cacheKey)
+            ?? DiskCache.read("threads", key: cacheKey) else { return nil }
         guard let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
               let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
         return posts
