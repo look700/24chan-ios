@@ -1,4 +1,5 @@
 import XCTest
+import WebKit
 @testable import Reader2ch
 
 final class NetworkPolicyTests: XCTestCase {
@@ -20,6 +21,14 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertNil(API.shared.url("http://example.com/image.jpg"))
         XCTAssertEqual(API.shared.url("//example.com/image.jpg")?.scheme, "https")
         XCTAssertNotNil(API.shared.url("/b/res/123.json"))
+    }
+
+    func testPrivacyModeUsesEphemeralWebKitWebsiteDataStore() {
+        let privateConfig = WebMediaView.makeConfiguration(privacyMode: true)
+        XCTAssertFalse(privateConfig.websiteDataStore.isPersistent)
+
+        let normalConfig = WebMediaView.makeConfiguration(privacyMode: false)
+        XCTAssertTrue(normalConfig.websiteDataStore.isPersistent)
     }
 
     func testCatalogAndThreadCacheKeysAreScopedToHost() {
