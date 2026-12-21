@@ -133,7 +133,7 @@ struct BoardsView: View {
         return NavigationLink(value: board) {
             HStack(spacing: 12) {
                 Text("/\(FourChan.raw(board.id))/")
-                    .font(.system(.caption.bold(), design: .monospaced))
+                    .font(.system(.caption, design: .monospaced).bold())
                     .foregroundStyle(.tint)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
