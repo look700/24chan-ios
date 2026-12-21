@@ -261,18 +261,29 @@ struct ThreadView: View {
 
     private var translationKey: String { "\(ref.board)-\(ref.num)" }
 
-    private var visiblePosts: [Post] {
+    // Derived once when source data or filter settings change, not on every SwiftUI body pass.
+    @State private var cachedVisiblePosts: [Post] = []
+
+    private var visiblePosts: [Post] { cachedVisiblePosts }
+
+    private func rebuildVisiblePosts() {
         let unfiltered = showFilteredPosts
             ? vm.posts
             : vm.posts.filter { !store.isHidden($0, board: ref.board) }
         let base = mediaOnly ? unfiltered.filter { !$0.files.isEmpty } : unfiltered
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        if query.isEmpty { return base }
-        return base.filter { post in
+        guard !query.isEmpty else {
+            cachedVisiblePosts = base
+            return
+        }
+        cachedVisiblePosts = base.filter { post in
             post.plain.localizedCaseInsensitiveContains(query)
                 || post.subject.localizedCaseInsensitiveContains(query)
                 || post.name.localizedCaseInsensitiveContains(query)
-                || post.files.contains { $0.path.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }
+                || post.files.contains {
+                    $0.path.localizedCaseInsensitiveContains(query)
+                        || $0.id.localizedCaseInsensitiveContains(query)
+                }
         }
     }
 
@@ -499,7 +510,16 @@ struct ThreadView: View {
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тексту, автору и файлам")
-        .onChange(of: search) { _ in searchIndex = 0 }
+        .onAppear { rebuildVisiblePosts() }
+        .onChange(of: vm.posts) { _ in rebuildVisiblePosts() }
+        .onChange(of: store.filterRules) { _ in rebuildVisiblePosts() }
+        .onChange(of: store.filterExceptions) { _ in rebuildVisiblePosts() }
+        .onChange(of: showFilteredPosts) { _ in rebuildVisiblePosts() }
+        .onChange(of: mediaOnly) { _ in rebuildVisiblePosts() }
+        .onChange(of: search) { _ in
+            searchIndex = 0
+            rebuildVisiblePosts()
+        }
         .refreshable { await vm.load(ref) }
         .onDisappear {
             TabBarHideView.suspended = false
@@ -607,7 +627,7 @@ struct ThreadView: View {
                             translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
                             toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) },
-                            filtered: store.isHidden(post, board: ref.board),
+                            filtered: showFilteredPosts && store.isHidden(post, board: ref.board),
                             onAllowPost: { store.addFilterException(post, board: ref.board) },
                             onHideAuthor: {
                                 let name = post.name.trimmingCharacters(in: .whitespacesAndNewlines)

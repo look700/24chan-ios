@@ -386,6 +386,7 @@ final class OpenThreadStore: ObservableObject {
         entry.newReplyCount = lastRead > 0
             ? posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
             : 0
+        guard entry != threads[index] else { return }
         threads[index] = entry
         save()
     }
@@ -397,6 +398,7 @@ final class OpenThreadStore: ObservableObject {
         entry.newReplyCount = lastRead > 0
             ? posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
             : 0
+        guard entry != threads[index] else { return }
         threads[index] = entry
         save()
     }
