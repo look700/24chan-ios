@@ -60,6 +60,7 @@ struct MediaViewer: View {
     @State private var dragIsVertical: Bool?
     @State private var zoomed = false
     @AppStorage("playerMuted") private var muted = false
+    @AppStorage("paranoia") private var privacyMode = false
 
     init(state: ViewerState, onClose: @escaping (Bool) -> Void) {
         self.state = state
@@ -200,6 +201,7 @@ struct MediaViewer: View {
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
             case .gif:
                 WebMediaView(url: url, isVideo: false)
+                    .id(privacyMode)
             case .video:
                 VideoPage(url: url, isActive: active, muted: muted)
             case .vlc:
@@ -271,40 +273,29 @@ struct VideoPage: View {
     var body: some View {
         VideoPlayer(player: player)
             .onAppear {
-                if isActive { startPlayback() }
+                if player == nil {
+                    let p = AVPlayer(url: url)
+                    p.isMuted = muted
+                    if let pos = PlaybackMemory.position(for: url) {
+                        p.seek(to: CMTime(seconds: pos, preferredTimescale: 600))
+                    }
+                    player = p
+                }
+                if isActive { player?.play() }
             }
             .onChange(of: isActive) { active in
                 if active {
-                    startPlayback()
+                    player?.play()
                 } else {
-                    releasePlayback()
+                    player?.pause()
+                    remember()
                 }
             }
             .onChange(of: muted) { value in player?.isMuted = value }
             .onDisappear {
-                releasePlayback()
+                player?.pause()
+                remember()
             }
-    }
-
-    /// Не создаём декодер для соседних страниц галереи, пока они не активны.
-    private func startPlayback() {
-        if player == nil {
-            let newPlayer = AVPlayer(url: url)
-            newPlayer.isMuted = muted
-            if let position = PlaybackMemory.position(for: url) {
-                newPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
-            }
-            player = newPlayer
-        }
-        player?.play()
-    }
-
-    /// Сохраняем позицию и полностью отвязываем AVPlayerItem, освобождая буфер и декодер.
-    private func releasePlayback() {
-        remember()
-        player?.pause()
-        player?.replaceCurrentItem(with: nil)
-        player = nil
     }
 
     private func remember() {
@@ -500,10 +491,20 @@ struct WebMediaView: UIViewRepresentable {
     let url: URL
     let isVideo: Bool
 
+    static func makeConfiguration(privacyMode: Bool) -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        if privacyMode {
+            // GIF загружается самим WebKit, минуя URLSession и его request cache policy.
+            // Непостоянное хранилище не сохраняет HTTP-кэш, cookies и website data на диск.
+            config.websiteDataStore = .nonPersistent()
+        }
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        return config
+    }
+
     func makeUIView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        cfg.allowsInlineMediaPlayback = true
-        cfg.mediaTypesRequiringUserActionForPlayback = []
+        let cfg = Self.makeConfiguration(privacyMode: PrivacyMode.isEnabled)
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.isOpaque = false
         web.backgroundColor = .black
