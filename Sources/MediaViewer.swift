@@ -60,6 +60,7 @@ struct MediaViewer: View {
     @State private var dragIsVertical: Bool?
     @State private var zoomed = false
     @AppStorage("playerMuted") private var muted = false
+    @AppStorage("paranoia") private var privacyMode = false
 
     init(state: ViewerState, onClose: @escaping (Bool) -> Void) {
         self.state = state
@@ -200,6 +201,7 @@ struct MediaViewer: View {
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
             case .gif:
                 WebMediaView(url: url, isVideo: false)
+                    .id(privacyMode)
             case .video:
                 VideoPage(url: url, isActive: active, muted: muted)
             case .vlc:
@@ -489,10 +491,20 @@ struct WebMediaView: UIViewRepresentable {
     let url: URL
     let isVideo: Bool
 
+    static func makeConfiguration(privacyMode: Bool) -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        if privacyMode {
+            // GIF загружается самим WebKit, минуя URLSession и его request cache policy.
+            // Непостоянное хранилище не сохраняет HTTP-кэш, cookies и website data на диск.
+            config.websiteDataStore = .nonPersistent()
+        }
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        return config
+    }
+
     func makeUIView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        cfg.allowsInlineMediaPlayback = true
-        cfg.mediaTypesRequiringUserActionForPlayback = []
+        let cfg = Self.makeConfiguration(privacyMode: PrivacyMode.isEnabled)
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.isOpaque = false
         web.backgroundColor = .black
