@@ -85,6 +85,59 @@ enum Downloader {
         try FileManager.default.moveItem(at: tmp, to: dest)
     }
 
+    /// Пакетное сохранение с ограниченным числом одновременных загрузок.
+    /// Прогресс вызывается на главном actor после завершения каждого файла.
+    static func saveBatchToDocuments(
+        _ remotes: [URL],
+        folder: String,
+        maxConcurrent: Int = 3,
+        progress: @MainActor (Int, Int) -> Void
+    ) async -> (saved: Int, failed: Int) {
+        guard !remotes.isEmpty else { return (0, 0) }
+
+        var saved = 0
+        var failed = 0
+        var iterator = remotes.makeIterator()
+        let limit = min(max(1, maxConcurrent), remotes.count)
+
+        await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<limit {
+                guard let remote = iterator.next() else { break }
+                group.addTask {
+                    do {
+                        try await Self.saveToDocuments(remote, folder: folder)
+                        return true
+                    } catch {
+                        return false
+                    }
+                }
+            }
+
+            while let succeeded = await group.next() {
+                if Task.isCancelled {
+                    group.cancelAll()
+                    break
+                }
+
+                if succeeded { saved += 1 } else { failed += 1 }
+                await progress(saved + failed, remotes.count)
+
+                if let remote = iterator.next() {
+                    group.addTask {
+                        do {
+                            try await Self.saveToDocuments(remote, folder: folder)
+                            return true
+                        } catch {
+                            return false
+                        }
+                    }
+                }
+            }
+        }
+
+        return (saved, failed)
+    }
+
     /// Скачивает файл и кладёт его в Фото (картинка, GIF или видео).
     static func saveToPhotos(_ remote: URL, kind: MediaKind) async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)

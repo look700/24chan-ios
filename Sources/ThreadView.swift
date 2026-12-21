@@ -95,26 +95,29 @@ final class ThreadVM: ObservableObject {
     }
 
     func downloadAll(ref: ThreadRef) async {
-        let files = posts.flatMap { $0.files }
+        let allFiles = posts.flatMap { $0.files }
+        var seen = Set<String>()
+        let files = allFiles.filter { seen.insert($0.id).inserted }
         guard !files.isEmpty else {
             await flash("В треде нет файлов")
             return
         }
-        var done = 0
-        var failed = 0
-        for f in files {
-            status = "Скачиваю \(done + failed + 1) из \(files.count)…"
-            guard let url = API.shared.url(f.path) else { failed += 1; continue }
-            do {
-                try await Downloader.saveToDocuments(url, folder: "\(ref.board)-\(ref.num)")
-                done += 1
-            } catch {
-                failed += 1
-            }
+
+        let urls = files.compactMap { API.shared.url($0.path) }
+        let invalid = files.count - urls.count
+        let result = await Downloader.saveBatchToDocuments(
+            urls,
+            folder: "\(ref.board)-\(ref.num)",
+            maxConcurrent: 3
+        ) { completed, total in
+            self.status = "Скачиваю \(completed) из \(total)…"
         }
-        var text = "Готово: \(done) из \(files.count). Файлы → На iPhone → \(AppInfo.name)"
-        if failed > 0 { text += " (ошибок: \(failed))" }
-        await flash(text)
+
+        let done = result.saved
+        let failed = result.failed + invalid
+        var message = "Готово: \(done) из \(files.count). Файлы → На iPhone → \(AppInfo.name)"
+        if failed > 0 { message += " (ошибок: \(failed))" }
+        await flash(message)
     }
 
     private func flash(_ text: String) async {
@@ -310,7 +313,7 @@ struct ThreadView: View {
             case .branch(let node):
                 BranchSheet(initial: node, lookup: vm.lookup)
             case .gallery:
-                GalleryView(files: vm.posts.flatMap { $0.files })
+                GalleryView(files: vm.posts.flatMap { $0.files }, folder: "\(ref.board)-\(ref.num)")
             case .compose(let text):
                 ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
                     Task { await vm.load(ref) }
@@ -727,6 +730,7 @@ func repliesText(_ n: Int) -> String {
 /// Все файлы треда одной сеткой. Можно выбрать файлы и сохранить их в Фото.
 struct GalleryView: View {
     let files: [MediaFile]
+    let folder: String
     @Environment(\.dismiss) private var dismiss
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @State private var viewer: ViewerState?
@@ -741,6 +745,7 @@ struct GalleryView: View {
 
     private func tapped(_ idx: Int, _ f: MediaFile) {
         if selecting {
+            guard f.kind == .image || f.kind == .gif || f.kind == .video else { return }
             if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
         } else {
             viewer = ViewerState(files: files, index: idx)
@@ -759,7 +764,7 @@ struct GalleryView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if selecting {
+            if selecting && (f.kind == .image || f.kind == .gif || f.kind == .video) {
                 Image(systemName: selected.contains(f.id) ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(selected.contains(f.id) ? Color.blue : Color.white)
@@ -812,6 +817,12 @@ struct GalleryView: View {
                                 Label("Все в Фото (\(savable.count))", systemImage: "square.and.arrow.down.on.square")
                             }
                             .disabled(savable.isEmpty || saving)
+                            Button {
+                                Task { await saveToFiles(savable) }
+                            } label: {
+                                Label("Все в Файлы (\(savable.count))", systemImage: "folder")
+                            }
+                            .disabled(savable.isEmpty || saving)
                         } label: {
                             Text("Сохранить")
                         }
@@ -822,8 +833,13 @@ struct GalleryView: View {
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
-                        Button("Все") { selected = Set(files.map { $0.id }) }
+                        Button("Все") { selected = Set(savable.map { $0.id }) }
                         Spacer()
+                        Button("В Файлы (\(selected.count))") {
+                            let picked = files.filter { selected.contains($0.id) }
+                            Task { await saveToFiles(picked) }
+                        }
+                        .disabled(selected.isEmpty || saving)
                         Button("В Фото (\(selected.count))") {
                             let picked = files.filter { selected.contains($0.id) }
                             Task { await save(picked) }
@@ -885,6 +901,33 @@ struct GalleryView: View {
         var text = "В Фото сохранено: \(done) из \(items.count)"
         if failed > 0 { text += " (ошибок: \(failed))" }
         await flash(text)
+    }
+
+    private func saveToFiles(_ list: [MediaFile]) async {
+        let items = list.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }
+        guard !items.isEmpty else {
+            await flash("Нечего сохранять: в Файлы попадают картинки, GIF и mp4/mov")
+            return
+        }
+
+        saving = true
+        defer { saving = false }
+        let urls = items.compactMap { API.shared.url($0.path) }
+        let invalid = items.count - urls.count
+        let result = await Downloader.saveBatchToDocuments(
+            urls,
+            folder: folder,
+            maxConcurrent: 3
+        ) { completed, total in
+            status = "Сохраняю в Файлы \(completed) из \(total)…"
+        }
+
+        selecting = false
+        selected = []
+        let failed = result.failed + invalid
+        var message = "В Файлы сохранено: \(result.saved) из \(items.count)"
+        if failed > 0 { message += " (ошибок: \(failed))" }
+        await flash(message)
     }
 
     private func flash(_ text: String) async {
