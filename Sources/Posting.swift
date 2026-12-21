@@ -532,6 +532,7 @@ final class ComposeVM: ObservableObject {
 
     /// Отменяет только подготовительные запросы. Отправку уже начатого поста
     /// не прерываем: отмена HTTP-запроса не гарантирует, что сервер его не принял.
+    /// Это также защищает от повторной отправки при закрытии экрана во время POST.
     func cancelPendingWork() {
         prefetchTask?.cancel()
         prefetchTask = nil
