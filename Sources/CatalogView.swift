@@ -96,7 +96,7 @@ final class CatalogVM: ObservableObject {
             error = nil
             offline = false
         } catch {
-            guard loadGeneration.isCurrent(request) else { return }
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             if threads.isEmpty, let cached = API.shared.cachedCatalog(board: board, byNum: byNum) {
                 threads = cached
                 self.error = nil
