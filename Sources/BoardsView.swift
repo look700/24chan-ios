@@ -5,13 +5,23 @@ final class BoardsVM: ObservableObject {
     @Published var boards: [Board] = Board.fallback
     @Published var fourBoards: [Board] = []
     @Published var loading = false
+    private var loadGeneration = LoadGeneration()
 
     func load() async {
+        let request = loadGeneration.begin()
+        let selectedSource = UserDefaults.standard.integer(forKey: "source")
         loading = true
-        defer { loading = false }
-        if UserDefaults.standard.integer(forKey: "source") == 1 {
-            if let list = await API.shared.fourBoards() { fourBoards = list }
-        } else if let list = await API.shared.boards() {
+        defer {
+            if loadGeneration.isCurrent(request) { loading = false }
+        }
+
+        if selectedSource == 1 {
+            if let list = await API.shared.fourBoards(),
+               loadGeneration.isCurrent(request) {
+                fourBoards = list
+            }
+        } else if let list = await API.shared.boards(),
+                  loadGeneration.isCurrent(request) {
             boards = list
         }
     }
