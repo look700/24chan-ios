@@ -503,18 +503,12 @@ struct WebMediaView: UIViewRepresentable {
     let isVideo: Bool
     let isActive: Bool
 
-    final class Coordinator {
-        var url: URL?
-        var isActive = false
-    }
-
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     static func makeConfiguration(privacyMode: Bool) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         if privacyMode {
-            // GIF загружается самим WebKit, минуя URLSession и его request cache policy.
-            // Непостоянное хранилище не сохраняет HTTP-кэш, cookies и website data на диск.
+            // GIF загружается самим WebKit, поэтому используем непостоянное хранилище.
             config.websiteDataStore = .nonPersistent()
         }
         config.allowsInlineMediaPlayback = true
@@ -523,52 +517,70 @@ struct WebMediaView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let web = WKWebView(
-            frame: .zero,
-            configuration: Self.makeConfiguration(privacyMode: PrivacyMode.isEnabled)
-        )
+        let web = WKWebView(frame: .zero, configuration: Self.makeConfiguration(privacyMode: PrivacyMode.isEnabled))
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.backgroundColor = .black
-        context.coordinator.url = url
-        context.coordinator.isActive = isActive
-        if isActive { load(in: web) }
+        if isActive {
+            context.coordinator.load(url, isVideo: isVideo, in: web)
+        }
         return web
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
-        let urlChanged = context.coordinator.url != url
-        let becameActive = isActive && !context.coordinator.isActive
-        let becameInactive = !isActive && context.coordinator.isActive
-        context.coordinator.url = url
-        context.coordinator.isActive = isActive
-
-        if isActive && (urlChanged || becameActive) {
-            load(in: web)
-        } else if becameInactive {
-            web.stopLoading()
-            web.loadHTMLString("", baseURL: nil)
-        }
+        context.coordinator.update(url, isVideo: isVideo, isActive: isActive, in: web)
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
-        web.stopLoading()
-        web.loadHTMLString("", baseURL: nil)
+        coordinator.stop(web)
     }
 
-    private func load(in web: WKWebView) {
-        let style = "width:100%;height:100%;object-fit:contain"
-        let src = url.absoluteString
-        let tag = isVideo
-            ? "<video src=\"\(src)\" controls autoplay loop playsinline style=\"\(style)\"></video>"
-            : "<img src=\"\(src)\" style=\"\(style)\">"
-        let html = """
-        <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-        </head><body style="margin:0;background:#000;height:100vh">\(tag)</body></html>
-        """
-        web.loadHTMLString(
-            html,
-            baseURL: API.shared.referer(for: url).flatMap { URL(string: $0) } ?? API.shared.baseURL
-        )
+    final class Coordinator {
+        private var loadedURL: URL?
+        private var loadedAsVideo: Bool?
+        private var wasActive = false
+
+        func update(_ url: URL, isVideo: Bool, isActive: Bool, in web: WKWebView) {
+            let changed = loadedURL != url || loadedAsVideo != isVideo
+            let becameActive = isActive && !wasActive
+            let becameInactive = !isActive && wasActive
+            wasActive = isActive
+
+            if isActive && (changed || becameActive) {
+                load(url, isVideo: isVideo, in: web)
+            } else if becameInactive {
+                stop(web)
+            }
+        }
+
+        func load(_ url: URL, isVideo: Bool, in web: WKWebView) {
+            loadedURL = url
+            loadedAsVideo = isVideo
+            wasActive = true
+            web.stopLoading()
+
+            let style = "width:100%;height:100%;object-fit:contain"
+            let src = url.absoluteString
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+            let tag = isVideo
+                ? "<video src=\"\(src)\" controls autoplay loop playsinline style=\"\(style)\"></video>"
+                : "<img src=\"\(src)\" style=\"\(style)\">"
+            let html = """
+            <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+            </head><body style="margin:0;background:#000;height:100vh">\(tag)</body></html>
+            """
+            web.loadHTMLString(html, baseURL: API.shared.referer(for: url).flatMap { URL(string: $0) } ?? API.shared.baseURL)
+        }
+
+        func stop(_ web: WKWebView) {
+            web.stopLoading()
+            web.loadHTMLString("<html><body style='margin:0;background:#000'></body></html>", baseURL: nil)
+            wasActive = false
+            loadedURL = nil
+            loadedAsVideo = nil
+        }
     }
 }
