@@ -15,10 +15,11 @@ enum DiskCache {
         "img": 400 * 1024 * 1024,
         "threads": 60 * 1024 * 1024,
         "archiveThreads": 500 * 1024 * 1024,
+        "archiveMedia": 1024 * 1024 * 1024,
         "catalog": 30 * 1024 * 1024,
         "boards": 2 * 1024 * 1024
     ]
-    static let persistentBuckets: Set<String> = ["boards", "catalog", "threads", "archiveThreads"]
+    static let persistentBuckets: Set<String> = ["boards", "catalog", "threads", "archiveThreads", "archiveMedia"]
     static let pruneInterval = 16
     private static let maintenanceLock = NSLock()
     private static var writesSincePrune: [String: Int] = [:]
@@ -107,6 +108,12 @@ enum DiskCache {
         // Не сканируем каталог после каждой миниатюры, но и не ждём
         // следующего запуска приложения для соблюдения лимита кэша.
         if needsPrune { prune(bucket, maxBytes: maxBytes) }
+    }
+
+    static func localURL(_ bucket: String, key: String) -> URL? {
+        guard !PrivacyMode.isEnabled else { return nil }
+        let url = folder(bucket).appendingPathComponent(fileName(key))
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     static func remove(_ bucket: String, key: String) {
