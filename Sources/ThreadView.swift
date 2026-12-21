@@ -199,9 +199,12 @@ struct ThreadView: View {
     @State private var pendingRequests: [String: String] = [:]
     @State private var showTranslation = false
     @State private var transTrigger = 0
+    @State private var pendingTranslationThread: String?
     @State private var transNote: String?
     @State private var scrubbing = false
     @State private var scrubIndex = 0
+
+    private var translationKey: String { "\(ref.board)-\(ref.num)" }
 
     private var visiblePosts: [Post] {
         let unfiltered = vm.posts.filter { !store.isHidden($0, board: ref.board) }
@@ -234,24 +237,33 @@ struct ThreadView: View {
                 }
                 .overlay(alignment: .trailing) { scrubber(proxy) }
                 .background {
-                    if #available(iOS 18.0, *) {
-                        TranslateHost(
-                            requests: pendingRequests,
-                            trigger: transTrigger,
-                            onResult: { result in
-                                for (num, pieces) in plans {
-                                    translations[num] = TranslationPlan.assemble(pieces, num: num, results: result)
+                    if FourChan.isFour(ref.board) {
+                        if #available(iOS 18.0, *) {
+                            TranslateHost(
+                                requests: pendingRequests,
+                                trigger: transTrigger,
+                                onResult: { result in
+                                    guard FourChan.isFour(ref.board),
+                                          pendingTranslationThread == translationKey else { return }
+                                    for (num, pieces) in plans {
+                                        translations[num] = TranslationPlan.assemble(pieces, num: num, results: result)
+                                    }
+                                    plans = [:]
+                                    pendingRequests = [:]
+                                    pendingTranslationThread = nil
+                                    showTranslation = true
+                                    transNote = nil
+                                },
+                                onFail: { message in
+                                    guard pendingTranslationThread == translationKey else { return }
+                                    AppLog.add("перевод", message)
+                                    plans = [:]
+                                    pendingRequests = [:]
+                                    pendingTranslationThread = nil
+                                    flashNote("Не удалось перевести: \(message)")
                                 }
-                                plans = [:]
-                                showTranslation = true
-                                transNote = nil
-                            },
-                            onFail: { message in
-                                AppLog.add("перевод", message)
-                                plans = [:]
-                                flashNote("Не удалось перевести: \(message)")
-                            }
-                        )
+                            )
+                        }
                     }
                 }
                 .toolbar {
@@ -286,13 +298,17 @@ struct ThreadView: View {
                                 )
                             }
 
-                            Button {
-                                toggleTranslation()
-                            } label: {
-                                Label(
-                                    showTranslation ? "Показать оригинал" : "Перевести на русский",
-                                    systemImage: "character.bubble"
-                                )
+                            if FourChan.isFour(ref.board) {
+                                Button {
+                                    toggleTranslation()
+                                } label: {
+                                    Label(
+                                        showTranslation ? "Показать оригинал" : "Перевести на русский",
+                                        systemImage: "character.bubble"
+                                    )
+                                }
+    
+    
                             }
 
                             Button {
@@ -335,7 +351,14 @@ struct ThreadView: View {
         .onDisappear {
             TabBarHideView.suspended = false
             ReadStore.shared.flush()
+            // Не оставляем незавершённый перевод жить после закрытия треда.
+            plans = [:]
+            pendingRequests = [:]
+            pendingTranslationThread = nil
+            transNote = nil
         }
+        .onChange(of: ref.board) { _ in resetTranslation() }
+        .onChange(of: ref.num) { _ in resetTranslation() }
         .onChange(of: viewer?.id) { _ in
                 if let v = viewer {
                     viewer = nil
@@ -426,7 +449,7 @@ struct ThreadView: View {
                             onReplies: { sheet = .branch(BranchNode(num: post.num, mode: .replies)) },
                             onLink: { sheet = .branch(BranchNode(num: $0, mode: .post)) },
                             onReply: FourChan.isFour(ref.board) ? nil : { sheet = .compose(">>\(post.num)\n") },
-                            translated: showTranslation ? translations[post.num] : nil,
+                            translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
                             toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) }
                         )
@@ -449,6 +472,11 @@ struct ThreadView: View {
     // MARK: Перевод
 
     private func toggleTranslation() {
+        guard FourChan.isFour(ref.board) else { return }
+        if !plans.isEmpty && pendingTranslationThread == translationKey {
+            flashNote("Перевод уже выполняется")
+            return
+        }
         if showTranslation {
             showTranslation = false
             return
@@ -479,8 +507,18 @@ struct ThreadView: View {
         }
         plans = newPlans
         pendingRequests = reqs
+        pendingTranslationThread = translationKey
         transNote = "Перевожу тред…"
         transTrigger += 1
+    }
+
+    private func resetTranslation() {
+        translations = [:]
+        plans = [:]
+        pendingRequests = [:]
+        pendingTranslationThread = nil
+        showTranslation = false
+        transNote = nil
     }
 
     private func flashNote(_ text: String) {
