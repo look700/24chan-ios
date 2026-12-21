@@ -421,7 +421,7 @@ struct OfflineArchiveView: View {
                             Spacer()
                             Text(DiskCache.sizeText(free))
                                 .monospacedDigit()
-                                .foregroundStyle(free < 512 * 1024 * 1024 ? .orange : .secondary)
+                                .foregroundStyle(free < 512 * 1024 * 1024 ? Color.orange : Color.secondary)
                         }
                         if free < 512 * 1024 * 1024 {
                             Text("На устройстве мало свободного места. Перед сохранением больших тредов освободите место, чтобы архив не оказался неполным.")
