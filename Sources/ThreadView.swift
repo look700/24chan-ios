@@ -693,16 +693,16 @@ struct PostView: View {
     var expand = false
     var density = 1
     var hideMedia = false
-    var filtered = false
     let onOpen: (Int) -> Void
     var onReplies: () -> Void = {}
     var onLink: (Int) -> Void = { _ in }
-    var onHideAuthor: (() -> Void)? = nil
-    var onAllowPost: (() -> Void)? = nil
     var onReply: (() -> Void)? = nil
     var translated: String? = nil
     var mine = false
     var toMine = false
+    var filtered = false
+    var onAllowPost: (() -> Void)? = nil
+    var onHideAuthor: (() -> Void)? = nil
 
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("postFontSize") private var postFontSize = 17.0
