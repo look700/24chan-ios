@@ -59,6 +59,16 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.stop()
     }
 
+    /// Освобождает декодер и сетевые буферы после закрытия страницы.
+    /// Drawable оставляем привязанным: SwiftUI может повторно использовать UIView.
+    func releaseMedia() {
+        player.stop()
+        player.media = nil
+        position = 0
+        isPlaying = false
+        timeText = "0:00 / 0:00"
+    }
+
     // MARK: VLCMediaPlayerDelegate
 
     func mediaPlayerStateChanged(_ aNotification: Notification) {
@@ -151,7 +161,7 @@ struct VLCPage: View {
         .onChange(of: muted) { value in vc.muted = value }
         .onDisappear {
             vc.remember(url)
-            vc.stop()
+            vc.releaseMedia()
         }
     }
 
