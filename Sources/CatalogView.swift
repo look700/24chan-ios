@@ -227,6 +227,20 @@ struct CatalogView: View {
                         }
                     }
                     Toggle("Режим сетки", isOn: $catalogGrid)
+                    if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            store.saveSearch(search, board: board.id)
+                        } label: {
+                            Label("Сохранить поиск", systemImage: "bookmark")
+                        }
+                    }
+                    if !store.savedSearches.isEmpty {
+                        Menu("Сохранённые поиски") {
+                            ForEach(store.savedSearches) { item in
+                                Button(item.title) { search = item.query }
+                            }
+                        }
+                    }
                     Button {
                         store.toggleFavBoard(board.id)
                     } label: {
