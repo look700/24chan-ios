@@ -10,7 +10,7 @@ final class PrivacyModeTests: XCTestCase {
             else { defaults.removeObject(forKey: "paranoia") }
         }
 
-        let key = "privacy-test-\\(UUID().uuidString)"
+        let key = "privacy-test-\(UUID().uuidString)"
         defaults.set(false, forKey: "paranoia")
         DiskCache.write("privacy-tests", key: key, data: Data("private".utf8))
         XCTAssertEqual(DiskCache.read("privacy-tests", key: key), Data("private".utf8))
