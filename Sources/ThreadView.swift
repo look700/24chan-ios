@@ -728,6 +728,22 @@ func repliesText(_ n: Int) -> String {
 }
 
 /// Все файлы треда одной сеткой. Можно выбрать файлы и сохранить их в Фото.
+private enum GalleryFilter: String, CaseIterable, Identifiable {
+    case all, images, video, audio, other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "Все"
+        case .images: return "Изображения и GIF"
+        case .video: return "Видео"
+        case .audio: return "Аудио"
+        case .other: return "Другие"
+        }
+    }
+}
+
 struct GalleryView: View {
     let files: [MediaFile]
     let folder: String
@@ -738,17 +754,28 @@ struct GalleryView: View {
     @State private var selected = Set<String>()
     @State private var status: String?
     @State private var saving = false
+    @State private var filter: GalleryFilter = .all
     @AppStorage("expandGallery") private var expandGallery = false
     @AppStorage("disableMedia") private var disableMedia = false
 
     private var expand: Bool { expandGallery && !disableMedia }
+
+    private var visibleFiles: [MediaFile] {
+        switch filter {
+        case .all: return files
+        case .images: return files.filter { $0.kind == .image || $0.kind == .gif }
+        case .video: return files.filter { $0.kind == .video || $0.kind == .vlc }
+        case .audio: return files.filter { $0.kind == .audio }
+        case .other: return files.filter { $0.kind == .other }
+        }
+    }
 
     private func tapped(_ idx: Int, _ f: MediaFile) {
         if selecting {
             guard f.kind == .image || f.kind == .gif || f.kind == .video else { return }
             if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
         } else {
-            viewer = ViewerState(files: files, index: idx)
+            viewer = ViewerState(files: visibleFiles, index: idx)
         }
     }
 
@@ -781,9 +808,16 @@ struct GalleryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if expand {
+                if visibleFiles.isEmpty {
+                    EmptyStateView(
+                        icon: "photo.on.rectangle.angled",
+                        title: "Нет файлов этого типа",
+                        message: "Выберите другой фильтр, чтобы посмотреть остальные вложения."
+                    )
+                    .frame(minHeight: 280)
+                } else if expand {
                     LazyVStack(spacing: 8) {
-                        ForEach(Array(files.enumerated()), id: \.element.id) { idx, f in
+                        ForEach(Array(visibleFiles.enumerated()), id: \.element.id) { idx, f in
                             cell(idx, f)
                         }
                     }
@@ -828,15 +862,24 @@ struct GalleryView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Menu {
+                        Picker("Тип файлов", selection: $filter) {
+                            ForEach(GalleryFilter.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
                     Button("Закрыть") { dismiss() }
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
-                        Button("Все") { selected = Set(savable.map { $0.id }) }
+                        Button("Все") { selected = Set(visibleFiles.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }.map { $0.id }) }
                         Spacer()
                         Button("В Файлы (\(selected.count))") {
-                            let picked = files.filter { selected.contains($0.id) }
+                            let picked = visibleFiles.filter { selected.contains($0.id) }
                             Task { await saveToFiles(picked) }
                         }
                         .disabled(selected.isEmpty || saving)
@@ -859,6 +902,7 @@ struct GalleryView: View {
                         .padding(.horizontal)
                 }
             }
+            .onChange(of: filter) { _ in selected = [] }
             .onChange(of: viewer?.id) { _ in
                 if let v = viewer {
                     viewer = nil
