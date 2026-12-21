@@ -177,7 +177,7 @@ struct CatalogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тредам")
         .refreshable { await reload() }
-        .task(id: sort) { await reload() }
+        .task(id: sort == CatalogSort.newest.rawValue) { await reload() }
         .onAppear { tick += 1 }
         .sheet(isPresented: $composing) {
             ComposeView(board: board.id, thread: 0, initialText: "") { _ in
