@@ -1,5 +1,30 @@
 import SwiftUI
 
+enum CatalogQuickFilter: Int, CaseIterable {
+    case all = 0
+    case unread = 1
+    case withMedia = 2
+    case favorites = 3
+
+    var title: String {
+        switch self {
+        case .all: return "Все треды"
+        case .unread: return "Не открытые"
+        case .withMedia: return "С медиа"
+        case .favorites: return "Избранные"
+        }
+    }
+
+    func matches(isVisited: Bool, hasMedia: Bool, isFavorite: Bool) -> Bool {
+        switch self {
+        case .all: return true
+        case .unread: return !isVisited
+        case .withMedia: return hasMedia
+        case .favorites: return isFavorite
+        }
+    }
+}
+
 @MainActor
 final class CatalogVM: ObservableObject {
     @Published var threads: [CatalogThread] = []
@@ -48,10 +73,19 @@ struct CatalogView: View {
     @AppStorage("catalogGrid") private var catalogGrid = false
     @AppStorage("catalogColumns") private var catalogColumns = 2
     @AppStorage("disableQuickFav") private var disableQuickFav = false
+    @AppStorage("catalogQuickFilter") private var quickFilter = CatalogQuickFilter.all.rawValue
 
     private var filtered: [CatalogThread] {
-        vm.threads.filter { t in
-            !store.isHidden(t, board: board.id)
+        let filter = CatalogQuickFilter(rawValue: quickFilter) ?? .all
+        return vm.threads.filter { t in
+            let isVisited = ReadStore.shared.isVisited(board: board.id, num: t.num)
+            let isFavorite = store.isFavThread(ref(t))
+            return !store.isHidden(t, board: board.id)
+                && filter.matches(
+                    isVisited: isVisited,
+                    hasMedia: !t.files.isEmpty,
+                    isFavorite: isFavorite
+                )
                 && (search.isEmpty
                     || t.subject.localizedCaseInsensitiveContains(search)
                     || t.plain.localizedCaseInsensitiveContains(search))
@@ -131,6 +165,11 @@ struct CatalogView: View {
                         Text("По бампу").tag(0)
                         Text("Новые").tag(1)
                     }
+                    Picker("Показать", selection: $quickFilter) {
+                        ForEach(CatalogQuickFilter.allCases, id: \.rawValue) { filter in
+                            Text(filter.title).tag(filter.rawValue)
+                        }
+                    }
                     Toggle("Режим сетки", isOn: $catalogGrid)
                     Button {
                         store.toggleFavBoard(board.id)
@@ -141,7 +180,7 @@ struct CatalogView: View {
                         )
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: quickFilter == CatalogQuickFilter.all.rawValue ? "ellipsis.circle" : "line.3.horizontal.decrease.circle")
                 }
             }
         }
