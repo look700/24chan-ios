@@ -143,8 +143,16 @@ struct FavoritesView: View {
 
     private var grouped: [(String, [FavThread])] {
         var dict: [String: [FavThread]] = [:]
-        for t in filteredThreads { dict[t.board, default: []].append(t) }
-        return dict.keys.sorted().map { ($0, dict[$0] ?? []) }
+        for thread in filteredThreads {
+            dict[thread.board, default: []].append(thread)
+        }
+        let keys = dict.keys.sorted()
+        var result: [(String, [FavThread])] = []
+        result.reserveCapacity(keys.count)
+        for key in keys {
+            result.append((key, dict[key] ?? []))
+        }
+        return result
     }
 
     private func deleteBoards(at offsets: IndexSet) {
@@ -189,7 +197,7 @@ struct FavoritesView: View {
                                     .contextMenu {
                                         Menu("Группа") {
                                             Button("Без группы") { store.assignFavoriteBoard(id, to: nil) }
-                                            ForEach(store.favoriteGroupNames, id: \\.self) { group in
+                                            ForEach(store.favoriteGroupNames, id: \.self) { group in
                                                 Button(group) { store.assignFavoriteBoard(id, to: group) }
                                             }
                                             Button("Создать группу…") { showingNewGroup = true }
@@ -237,7 +245,7 @@ struct FavoritesView: View {
                         Menu("Группы досок") {
                             Button("Создать группу…") { showingNewGroup = true }
                             if !store.favoriteGroupNames.isEmpty {
-                                ForEach(store.favoriteGroupNames, id: \\.self) { group in
+                                ForEach(store.favoriteGroupNames, id: \.self) { group in
                                     Button(role: .destructive) {
                                         store.deleteFavoriteGroup(group)
                                     } label: {
