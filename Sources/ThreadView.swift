@@ -194,6 +194,7 @@ struct ThreadView: View {
     @State private var search = ""
     @State private var searchIndex = 0
     @State private var mediaOnly = false
+    @State private var showFilteredPosts = false
     @AppStorage("readingDensity") private var readingDensity = 1
     @AppStorage("readingHideMedia") private var readingHideMedia = false
     @State private var position = 0
@@ -210,7 +211,9 @@ struct ThreadView: View {
     private var translationKey: String { "\(ref.board)-\(ref.num)" }
 
     private var visiblePosts: [Post] {
-        let unfiltered = vm.posts.filter { !store.isHidden($0, board: ref.board) }
+        let unfiltered = showFilteredPosts
+            ? vm.posts
+            : vm.posts.filter { !store.isHidden($0, board: ref.board) }
         let base = mediaOnly ? unfiltered.filter { !$0.files.isEmpty } : unfiltered
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty { return base }
@@ -326,6 +329,7 @@ struct ThreadView: View {
                                 Text("Подробно").tag(2)
                             }
                             Toggle("Скрывать медиа при чтении", isOn: $readingHideMedia)
+                            Toggle("Показывать скрытые фильтрами", isOn: $showFilteredPosts)
 
                             if FourChan.isFour(ref.board) {
                                 Button {
@@ -495,6 +499,8 @@ struct ThreadView: View {
                             translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
                             toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) },
+                            filtered: store.isHidden(post, board: ref.board),
+                            onAllowPost: { store.addFilterException(post, board: ref.board) },
                             onHideAuthor: {
                                 let name = post.name.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !name.isEmpty else { return }
@@ -687,10 +693,12 @@ struct PostView: View {
     var expand = false
     var density = 1
     var hideMedia = false
+    var filtered = false
     let onOpen: (Int) -> Void
     var onReplies: () -> Void = {}
     var onLink: (Int) -> Void = { _ in }
     var onHideAuthor: (() -> Void)? = nil
+    var onAllowPost: (() -> Void)? = nil
     var onReply: (() -> Void)? = nil
     var translated: String? = nil
     var mine = false
@@ -741,6 +749,11 @@ struct PostView: View {
                         Text("→ вам")
                             .font(.caption.bold())
                             .foregroundStyle(Color.purple)
+                    }
+                    if filtered {
+                        Text("Скрыт фильтром")
+                            .font(.caption2.bold())
+                            .foregroundStyle(Color.orange)
                     }
                 }
                 Spacer()
@@ -856,6 +869,12 @@ struct PostView: View {
             if let hideAuthor = onHideAuthor, !post.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button(role: .destructive, action: hideAuthor) {
                     Label("Скрыть автора «\(post.name)»", systemImage: "person.crop.circle.badge.xmark")
+                }
+            }
+
+            if filtered, let allowPost = onAllowPost {
+                Button(action: allowPost) {
+                    Label("Не скрывать этот пост", systemImage: "eye")
                 }
             }
         }
