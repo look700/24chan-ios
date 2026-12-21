@@ -56,9 +56,33 @@ struct Attachment: Identifiable {
         var ext = rawExt.lowercased()
         var payload = data
         let passthrough = ["jpg", "jpeg", "png", "gif", "webp", "mp4", "webm", "mkv", "mov", "ogg", "mp3", "m4a", "wav", "opus"]
-        if !passthrough.contains(ext) {
-            // HEIC и прочие картинки конвертируем в JPEG
-            guard let img = UIImage(data: data), let jpg = img.jpegData(compressionQuality: 0.92) else { return nil }
+
+        // Уменьшаем только очень большие фотографии: GIF и видео остаются
+        // побайтно неизменными, PNG сохраняет прозрачность.
+        if ["jpg", "jpeg", "png"].contains(ext), let image = UIImage(data: data) {
+            let width = image.cgImage?.width ?? Int(image.size.width * image.scale)
+            let height = image.cgImage?.height ?? Int(image.size.height * image.scale)
+            let longest = max(width, height)
+            let needsResize = longest > 2560
+            let needsJPEGCompression = ext != "png" && data.count > 2 * 1024 * 1024
+            if needsResize || needsJPEGCompression {
+                let factor = min(1, 2560.0 / Double(max(1, longest)))
+                let size = CGSize(
+                    width: max(1, Int((Double(width) * factor).rounded())),
+                    height: max(1, Int((Double(height) * factor).rounded()))
+                )
+                let renderer = UIGraphicsImageRenderer(size: size)
+                let resized = renderer.image { image.draw(in: CGRect(origin: .zero, size: size)) }
+                if ext == "png", let png = resized.pngData() {
+                    payload = png
+                } else if let jpg = resized.jpegData(compressionQuality: 0.88) {
+                    payload = jpg
+                    ext = "jpg"
+                }
+            }
+        } else if !passthrough.contains(ext) {
+            // HEIC и прочие поддерживаемые UIImage форматы конвертируем в JPEG.
+            guard let img = UIImage(data: data), let jpg = img.jpegData(compressionQuality: 0.90) else { return nil }
             payload = jpg
             ext = "jpg"
         }
@@ -508,6 +532,10 @@ final class ComposeVM: ObservableObject {
             incomingBytes: attachment.data.count
         ) {
             message = reason
+            return
+        }
+        guard !files.contains(where: { $0.data == attachment.data }) else {
+            message = "Этот файл уже добавлен"
             return
         }
         files.append(attachment)
