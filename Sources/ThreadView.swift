@@ -520,7 +520,14 @@ struct ThreadView: View {
                         .id(post.num)
                         .onAppear {
                             vm.markSeen(post.num, ref: ref)
-                            if !scrubbing { position = idx }
+                            if !scrubbing {
+                                position = idx
+                                ReadStore.shared.setScrollPosition(
+                                    board: ref.board,
+                                    num: ref.num,
+                                    post: post.num
+                                )
+                            }
                         }
                     }
                 }
@@ -675,7 +682,12 @@ struct ThreadView: View {
         ReadStore.shared.visit(board: ref.board, num: ref.num)
         await vm.load(ref)
 
-        if let target = vm.restoreTarget {
+        let savedPosition = ReadStore.shared.scrollPosition(board: ref.board, num: ref.num)
+        let restorePost = savedPosition.flatMap { saved in
+            vm.posts.contains(where: { $0.num == saved }) ? saved : nil
+        } ?? vm.restoreTarget
+
+        if let target = restorePost {
             try? await Task.sleep(nanoseconds: 350_000_000)
             proxy.scrollTo(target, anchor: .top)
         }
