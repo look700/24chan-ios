@@ -272,8 +272,11 @@ final class ReadStore {
     static let shared = ReadStore()
 
     private var data: [String: Int] = [:]
+    private var positions: [String: Int] = [:]
     private var saveTask: Task<Void, Never>?
+    private var positionSaveTask: Task<Void, Never>?
     private let storageKey = "readProgress"
+    private let positionStorageKey = "threadScrollPositions"
 
     private init() { reload() }
 
@@ -284,6 +287,12 @@ final class ReadStore {
         } else {
             data = [:]
         }
+        if let d = UserDefaults.standard.data(forKey: positionStorageKey),
+           let v = try? JSONDecoder().decode([String: Int].self, from: d) {
+            positions = v
+        } else {
+            positions = [:]
+        }
     }
 
     private func key(_ board: String, _ num: Int) -> String { "\(board)/\(num)" }
@@ -291,6 +300,26 @@ final class ReadStore {
     func lastRead(board: String, num: Int) -> Int? { data[key(board, num)] }
 
     func isVisited(board: String, num: Int) -> Bool { data[key(board, num)] != nil }
+
+    /// Номер поста, на котором пользователь остановился, включая прокрутку назад.
+    func scrollPosition(board: String, num: Int) -> Int? {
+        positions[key(board, num)]
+    }
+
+    func setScrollPosition(board: String, num: Int, post: Int) {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "paranoia"),
+              !defaults.bool(forKey: "disableHistory"),
+              positions[key(board, num)] != post else { return }
+        positions[key(board, num)] = post
+        positionSaveTask?.cancel()
+        positionSaveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled, let self,
+                  let encoded = try? JSONEncoder().encode(self.positions) else { return }
+            UserDefaults.standard.set(encoded, forKey: self.positionStorageKey)
+        }
+    }
 
     func visit(board: String, num: Int) {
         if UserDefaults.standard.bool(forKey: "paranoia") { return }
@@ -312,9 +341,13 @@ final class ReadStore {
 
     func clear() {
         data = [:]
+        positions = [:]
         saveTask?.cancel()
         saveTask = nil
+        positionSaveTask?.cancel()
+        positionSaveTask = nil
         persist(force: true)
+        UserDefaults.standard.removeObject(forKey: positionStorageKey)
     }
 
     func flush() {
