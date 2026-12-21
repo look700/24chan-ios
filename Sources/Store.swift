@@ -360,11 +360,12 @@ final class OfflineArchiveStore: ObservableObject {
     func remove(_ entry: OfflineArchiveEntry) {
         entries.removeAll { $0.id == entry.id }
         let cacheKey = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
+        // Считываем посты до удаления JSON: по ним определяем, какие вложения принадлежат архиву.
+        let posts = API.shared.cachedThread(board: entry.board, num: entry.num) ?? []
         DiskCache.remove("archiveThreads", key: cacheKey)
 
         // Вложения могут встречаться в нескольких тредах. Удаляем файл только
         // если ни одна оставшаяся архивная запись больше на него не ссылается.
-        let posts = API.shared.cachedThread(board: entry.board, num: entry.num) ?? []
         let mediaKeys = Set(posts.flatMap { $0.files }.compactMap { file in
             API.shared.url(file.path)?.absoluteString
         })
