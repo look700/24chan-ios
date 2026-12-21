@@ -342,20 +342,34 @@ struct ThreadView: View {
                     }
                     ToolbarItem(placement: .navigationBarLeading) {
                         Menu {
-                            let recent = store.history.filter { $0.id != "\(ref.board)/\(ref.num)" }.prefix(8)
+                            let recent = OpenThreadStore.shared.threads
+                                .filter { $0.id != "\(ref.board)/\(ref.num)" }
+                                .prefix(12)
                             if recent.isEmpty {
-                                Text("Других тредов пока нет")
+                                Text("Других открытых вкладок пока нет")
                             } else {
-                                ForEach(Array(recent)) { item in
-                                    NavigationLink(value: item.ref) {
-                                        VStack(alignment: .leading) {
-                                            Text(item.title.isEmpty ? "Тред №\(item.num)" : item.title)
-                                            Text("/\(item.board)/ · № \(item.num)")
-                                                .font(.caption)
+                                Section("Открытые треды") {
+                                    ForEach(Array(recent)) { item in
+                                        NavigationLink(value: item.ref) {
+                                            HStack(spacing: 8) {
+                                                VStack(alignment: .leading) {
+                                                    Text(item.title.isEmpty ? "Тред №\(item.num)" : item.title)
+                                                    Text("/\(item.board)/ · № \(item.num)")
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                                Spacer()
+                                                if item.unreadCount > 0 {
+                                                    Text("+\(item.unreadCount)")
+                                                        .font(.caption2.bold().monospacedDigit())
+                                                        .foregroundStyle(.tint)
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
+                            Divider()
                             NavigationLink(destination: HistoryView()) {
                                 Label("Вся история", systemImage: "clock.arrow.circlepath")
                             }

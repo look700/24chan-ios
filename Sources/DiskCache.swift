@@ -141,6 +141,18 @@ enum DiskCache {
         maintenanceLock.unlock()
     }
 
+    /// Размер отдельной папки хранилища в байтах.
+    static func bucketSize(_ bucket: String) -> Int {
+        let fm = FileManager.default
+        let dir = folder(bucket)
+        guard let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var total = 0
+        for case let url as URL in enumerator {
+            total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        }
+        return total
+    }
+
     /// Размер временного и постоянного офлайн-кэша в байтах.
     static func totalSize() -> Int {
         let fm = FileManager.default
@@ -154,6 +166,9 @@ enum DiskCache {
 
     /// Удаляет самые старые файлы, если папка раздулась.
     static func prune(_ bucket: String, maxBytes: Int) {
+        // Явно сохранённые пользователем архивы нельзя удалять автоматически:
+        // иначе в списке останется запись, но тред окажется неполным.
+        guard bucket != "archiveThreads", bucket != "archiveMedia" else { return }
         let fm = FileManager.default
         let dir = folder(bucket)
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]

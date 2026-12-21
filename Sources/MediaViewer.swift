@@ -345,6 +345,32 @@ struct VideoPage: View {
 
     var body: some View {
         VideoPlayer(player: player)
+            .overlay {
+                HStack {
+                    Button {
+                        seek(by: -10)
+                    } label: {
+                        Image(systemName: "gobackward.10")
+                            .font(.system(size: 30, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(12)
+                            .background(.black.opacity(0.35), in: Circle())
+                    }
+                    .accessibilityLabel("Назад на 10 секунд")
+                    Spacer()
+                    Button {
+                        seek(by: 10)
+                    } label: {
+                        Image(systemName: "goforward.10")
+                            .font(.system(size: 30, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(12)
+                            .background(.black.opacity(0.35), in: Circle())
+                    }
+                    .accessibilityLabel("Вперёд на 10 секунд")
+                }
+                .padding(.horizontal, 28)
+            }
             .onAppear {
                 if isActive { startPlayback() }
             }
@@ -369,6 +395,15 @@ struct VideoPage: View {
             .onDisappear {
                 releasePlayback()
             }
+    }
+
+    private func seek(by seconds: Double) {
+        guard let player else { return }
+        let current = player.currentTime().seconds
+        guard current.isFinite else { return }
+        let duration = player.currentItem?.duration.seconds ?? .infinity
+        let target = max(0, min(current + seconds, duration.isFinite ? duration : current + seconds))
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     /// Не создаём декодер для соседних страниц галереи, пока они не активны.

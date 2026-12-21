@@ -394,7 +394,6 @@ struct HistoryView: View {
 /// Быстрый список открытых тредов — восстанавливается после перезапуска.
 struct OfflineArchiveView: View {
     @StateObject private var archive = OfflineArchiveStore.shared
-    @State private var refreshID = 0
 
     var body: some View {
         Group {
@@ -477,17 +476,6 @@ struct OfflineArchiveView: View {
             }
         }
         .navigationTitle("Офлайн-архив")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    refreshID += 1
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .accessibilityLabel("Обновить состояние архива")
-            }
-        }
-        .id(refreshID)
         .appDestinations()
     }
 }

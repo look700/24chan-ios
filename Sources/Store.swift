@@ -408,6 +408,20 @@ final class OfflineArchiveStore: ObservableObject {
         persist()
     }
 
+    func contains(_ entry: OfflineArchiveEntry) -> Bool {
+        let key = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
+        return DiskCache.read("archiveThreads", key: key) != nil
+    }
+
+    /// Число вложений, которых не хватает в постоянном архиве.
+    func missingMediaCount(_ entry: OfflineArchiveEntry) -> Int? {
+        let key = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
+        guard DiskCache.read("archiveThreads", key: key) != nil,
+              let posts = API.shared.cachedThread(board: entry.board, num: entry.num) else { return nil }
+        let urls = Set(posts.flatMap { $0.files }.compactMap { API.shared.url($0.path)?.absoluteString })
+        return urls.filter { DiskCache.localURL("archiveMedia", key: $0) == nil }.count
+    }
+
     func remove(_ entry: OfflineArchiveEntry) {
         entries.removeAll { $0.id == entry.id }
         let cacheKey = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
