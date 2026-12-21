@@ -32,6 +32,16 @@ final class CatalogSortTests: XCTestCase {
         XCTAssertEqual(CatalogSort.views.ordered(threads).map(\.num), [100, 300, 200])
     }
 
+    func testReverseSortByRepliesAscending() {
+        let threads = [
+            makeThread(num: 100, posts: 4, files: 1, views: 100),
+            makeThread(num: 200, posts: 10, files: 2, views: 200),
+            makeThread(num: 300, posts: 10, files: 3, views: 300)
+        ]
+
+        XCTAssertEqual(CatalogSort.replies.ordered(threads, ascending: true).map(\\.num), [100, 200, 300])
+    }
+
     private func makeThread(num: Int, posts: Int, files: Int, views: Int) -> CatalogThread {
         let json = """
         {
