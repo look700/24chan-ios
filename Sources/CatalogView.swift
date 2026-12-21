@@ -75,6 +75,10 @@ final class CatalogVM: ObservableObject {
 
     func load(board: String, byNum: Bool) async {
         let request = loadGeneration.begin()
+        loading = true
+        defer {
+            if loadGeneration.isCurrent(request) { loading = false }
+        }
         let resource = byNum ? "catalog_num.json" : "catalog.json"
         let catalogKey = API.shared.cacheStorageKey(board: board, resource: resource)
         if loadedCatalogKey != catalogKey {
@@ -88,10 +92,6 @@ final class CatalogVM: ObservableObject {
                 threads = cached
                 offline = true
             }
-        }
-        loading = true
-        defer {
-            if loadGeneration.isCurrent(request) { loading = false }
         }
         do {
             let loaded = try await API.shared.catalog(board: board, byNum: byNum)
