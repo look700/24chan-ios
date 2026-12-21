@@ -244,7 +244,9 @@ struct BoardsView: View {
 
     private func boardRow(_ board: Board) -> some View {
         let fav = store.isFavBoard(board.id)
-        return NavigationLink(value: board) {
+        return NavigationLink(destination: CatalogView(board: board).onAppear {
+            store.visitBoard(board.id, source: source)
+        }) {
             HStack(spacing: 12) {
                 Text("/\(FourChan.raw(board.id))/")
                     .font(.system(.caption, design: .monospaced).bold())
@@ -270,9 +272,6 @@ struct BoardsView: View {
                 }
             }
         }
-        .simultaneousGesture(TapGesture().onEnded {
-            store.visitBoard(board.id, source: source)
-        })
         .swipeActions(edge: .leading) {
             Button {
                 store.toggleFavBoard(board.id)
