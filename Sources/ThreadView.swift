@@ -30,6 +30,7 @@ final class ThreadVM: ObservableObject {
 
     private var showingCached = false
     private var loadGeneration = LoadGeneration()
+    private var statusTask: Task<Void, Never>?
 
     func load(_ ref: ThreadRef) async {
         let request = loadGeneration.begin()
@@ -96,6 +97,11 @@ final class ThreadVM: ObservableObject {
     }
 
     func downloadAll(ref: ThreadRef) async {
+        // Отменяем таймер предыдущего сообщения: он не должен очистить прогресс загрузки.
+        statusTask?.cancel()
+        statusTask = nil
+        status = nil
+
         let allFiles = posts.flatMap { $0.files }
         var seen = Set<String>()
         let files = allFiles.filter { seen.insert($0.id).inserted }
@@ -122,9 +128,17 @@ final class ThreadVM: ObservableObject {
     }
 
     private func flash(_ text: String) async {
+        statusTask?.cancel()
         status = text
-        try? await Task.sleep(nanoseconds: 6_000_000_000)
-        status = nil
+        statusTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 6_000_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self?.status = nil
+        }
     }
 }
 
