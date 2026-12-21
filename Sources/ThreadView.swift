@@ -123,9 +123,13 @@ final class ThreadVM: ObservableObject {
         isArchiving = true
         defer { isArchiving = false }
         do {
-            let bytes = try await API.shared.archiveThread(board: ref.board, num: ref.num)
+            let result = try await API.shared.archiveThread(board: ref.board, num: ref.num)
             OfflineArchiveStore.shared.add(ref)
-            await flash("Тред сохранён офлайн (\(DiskCache.sizeText(bytes))).")
+            if result.missingFiles == 0 {
+                await flash("Тред и все вложения сохранены офлайн (\(DiskCache.sizeText(result.bytes))).")
+            } else {
+                await flash("Тред сохранён, но не удалось загрузить вложений: \(result.missingFiles). Повторите сохранение для дозагрузки.")
+            }
         } catch {
             await flash("Не удалось сохранить тред: \(error.localizedDescription)")
         }

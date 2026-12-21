@@ -350,7 +350,12 @@ final class API {
     }
 
     /// Явно сохраняет тред в постоянный офлайн-архив, не зависящий от обычной очистки кэша.
-    func archiveThread(board: String, num: Int) async throws -> Int {
+    struct ArchiveResult {
+        let bytes: Int
+        let missingFiles: Int
+    }
+
+    func archiveThread(board: String, num: Int) async throws -> ArchiveResult {
         let key = cacheStorageKey(board: board, resource: String(num))
         if DiskCache.read("threads", key: key) == nil,
            DiskCache.read("archiveThreads", key: key) == nil {
@@ -366,19 +371,34 @@ final class API {
         let files = posts.flatMap { $0.files }
         var seen = Set<String>()
         var totalBytes = data.count
+        var missingFiles = 0
         for file in files where seen.insert(file.path).inserted {
-            guard let mediaURL = url(file.path) else { continue }
+            try Task.checkCancellation()
+            guard let mediaURL = url(file.path) else {
+                missingFiles += 1
+                continue
+            }
             let mediaKey = mediaURL.absoluteString
             if let existing = DiskCache.read("archiveMedia", key: mediaKey) {
                 totalBytes += existing.count
                 continue
             }
-            if let mediaData = try? await self.data(mediaURL) {
+            do {
+                let mediaData = try await self.data(mediaURL)
+                try Task.checkCancellation()
                 DiskCache.write("archiveMedia", key: mediaKey, data: mediaData)
-                totalBytes += mediaData.count
+                if DiskCache.localURL("archiveMedia", key: mediaKey) != nil {
+                    totalBytes += mediaData.count
+                } else {
+                    missingFiles += 1
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                missingFiles += 1
             }
         }
-        return totalBytes
+        return ArchiveResult(bytes: totalBytes, missingFiles: missingFiles)
     }
 
     /// Сохранённая копия треда: сначала ищем в постоянном архиве, затем в обычном кэше.

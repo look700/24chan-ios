@@ -95,15 +95,29 @@ enum AttachmentLimits {
 
 // MARK: - Мои посты
 
+struct MyPostEntry: Identifiable, Hashable {
+    let board: String
+    let num: Int
+    var id: String { "\(board)/\(num)" }
+}
+
 enum MyPosts {
     private static let key = "myPosts"
+    private static let orderKey = "myPostsOrder"
     private static var cache: Set<String> = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    private static var ordered: [String] = {
+        let saved = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
+        return saved.isEmpty ? Array(cache) : saved
+    }()
 
     static func add(board: String, num: Int) {
         guard num > 0, !UserDefaults.standard.bool(forKey: "paranoia") else { return }
-        cache.insert("\(board)/\(num)")
-        if cache.count > 3000 { cache = Set(cache.prefix(2000)) }
-        UserDefaults.standard.set(Array(cache), forKey: key)
+        let value = "\(board)/\(num)"
+        cache.insert(value)
+        ordered.removeAll { $0 == value }
+        ordered.insert(value, at: 0)
+        if ordered.count > 3000 { ordered = Array(ordered.prefix(2000)); cache = Set(ordered) }
+        persist()
     }
 
     static func contains(board: String, num: Int) -> Bool {
@@ -111,8 +125,37 @@ enum MyPosts {
         return cache.contains("\(board)/\(num)")
     }
 
+    static func entries() -> [MyPostEntry] {
+        guard !UserDefaults.standard.bool(forKey: "paranoia") else { return [] }
+        return ordered.compactMap { value in
+            let parts = value.split(separator: "/", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let num = Int(parts[1]), num > 0 else { return nil }
+            return MyPostEntry(board: parts[0], num: num)
+        }
+    }
+
+    static func remove(_ entry: MyPostEntry) {
+        cache.remove(entry.id)
+        ordered.removeAll { $0 == entry.id }
+        persist()
+    }
+
+    static func clear() {
+        cache.removeAll()
+        ordered.removeAll()
+        persist()
+    }
+
     static func reload() {
         cache = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let saved = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
+        ordered = saved.isEmpty ? Array(cache) : saved.filter { cache.contains($0) }
+        for value in cache where !ordered.contains(value) { ordered.append(value) }
+    }
+
+    private static func persist() {
+        UserDefaults.standard.set(Array(cache), forKey: key)
+        UserDefaults.standard.set(ordered, forKey: orderKey)
     }
 }
 
