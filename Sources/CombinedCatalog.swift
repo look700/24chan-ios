@@ -263,6 +263,13 @@ struct CombinedCatalogView: View {
                             ForEach(store.savedSearches) { item in
                                 Button(item.title) { search = item.query }
                             }
+                            Menu("Удалить сохранённый поиск") {
+                                ForEach(store.savedSearches) { item in
+                                    Button(item.title, role: .destructive) {
+                                        store.deleteSavedSearch(item)
+                                    }
+                                }
+                            }
                         }
                     }
                     Button {
