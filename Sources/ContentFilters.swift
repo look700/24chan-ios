@@ -156,6 +156,8 @@ struct ContentFiltersView: View {
                     }
                     .onDelete { store.filterRules.remove(atOffsets: $0) }
                 }
+            } header: {
+                Text("Активные правила · \\(store.filterRules.filter(\\.isEnabled).count)")
             } footer: {
                 Text("Отключённые правила сохраняются. Смахните правило влево, чтобы удалить его.")
             }
