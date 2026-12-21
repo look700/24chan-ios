@@ -678,11 +678,10 @@ struct ThreadView: View {
 
     /// Загрузка, возврат на место чтения и автообновление.
     private func start(_ proxy: ScrollViewProxy) async {
+        let savedPosition = ReadStore.shared.scrollPosition(board: ref.board, num: ref.num)
         store.addHistory(ref)
         ReadStore.shared.visit(board: ref.board, num: ref.num)
         await vm.load(ref)
-
-        let savedPosition = ReadStore.shared.scrollPosition(board: ref.board, num: ref.num)
         let restorePost = savedPosition.flatMap { saved in
             vm.posts.contains(where: { $0.num == saved }) ? saved : nil
         } ?? vm.restoreTarget
