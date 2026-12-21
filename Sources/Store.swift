@@ -8,6 +8,16 @@ extension Board {
     }
 }
 
+struct SavedSearch: Codable, Hashable, Identifiable {
+    var id: UUID = UUID()
+    var query: String
+    /// Пустая строка означает поиск по всем доскам.
+    var board: String = ""
+    var createdAt: Date = Date()
+
+    var title: String { board.isEmpty ? query : "\(query) · /\(board)/" }
+}
+
 struct FavThread: Codable, Hashable, Identifiable {
     let board: String
     let num: Int
@@ -56,6 +66,9 @@ final class AppStore: ObservableObject {
     @Published var filterExceptions: Set<String> = [] {
         didSet { AppStore.save(filterExceptions, "filterExceptions") }
     }
+    @Published var savedSearches: [SavedSearch] = [] {
+        didSet { AppStore.save(savedSearches, "savedSearches") }
+    }
 
     private init() { reload() }
 
@@ -70,6 +83,7 @@ final class AppStore: ObservableObject {
         hiddenThreads = AppStore.load("hiddenThreads", Set<String>())
         filterRules = AppStore.load("contentFilterRules", [ContentFilterRule]())
         filterExceptions = AppStore.load("filterExceptions", Set<String>())
+        savedSearches = AppStore.load("savedSearches", [SavedSearch]())
     }
 
     private static func save<T: Encodable>(_ value: T, _ key: String) {
@@ -82,6 +96,23 @@ final class AppStore: ObservableObject {
         guard let data = UserDefaults.standard.data(forKey: key),
               let value = try? JSONDecoder().decode(T.self, from: data) else { return fallback }
         return value
+    }
+
+    // MARK: Сохранённые поиски
+
+    func saveSearch(_ rawQuery: String, board: String = "") {
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        savedSearches.removeAll {
+            $0.query.caseInsensitiveCompare(query) == .orderedSame
+                && $0.board.caseInsensitiveCompare(board) == .orderedSame
+        }
+        savedSearches.insert(SavedSearch(query: query, board: board), at: 0)
+        if savedSearches.count > 50 { savedSearches.removeLast(savedSearches.count - 50) }
+    }
+
+    func deleteSavedSearch(_ item: SavedSearch) {
+        savedSearches.removeAll { $0.id == item.id }
     }
 
     // MARK: Избранное
