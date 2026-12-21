@@ -214,7 +214,6 @@ struct OpenThreadEntry: Codable, Hashable, Identifiable {
     var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
 }
 
-@MainActor
 final class OpenThreadStore: ObservableObject {
     static let shared = OpenThreadStore()
     @Published private(set) var threads: [OpenThreadEntry] = []
