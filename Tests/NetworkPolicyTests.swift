@@ -19,6 +19,20 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertEqual(API.shared.host, "2ch.su")
     }
 
+    func testGETRetryPolicyRetriesOnlyTransientFailures() {
+        XCTAssertTrue(API.shouldRetry(APIError.http(408)))
+        XCTAssertTrue(API.shouldRetry(APIError.http(429)))
+        XCTAssertTrue(API.shouldRetry(APIError.http(503)))
+        XCTAssertTrue(API.shouldRetry(URLError(.timedOut)))
+        XCTAssertTrue(API.shouldRetry(URLError(.networkConnectionLost)))
+        XCTAssertTrue(API.shouldRetry(URLError(.notConnectedToInternet)))
+
+        XCTAssertFalse(API.shouldRetry(APIError.http(404)))
+        XCTAssertFalse(API.shouldRetry(APIError.badURL))
+        XCTAssertFalse(API.shouldRetry(URLError(.cancelled)))
+        XCTAssertFalse(API.shouldRetry(URLError(.badURL)))
+    }
+
     func testURLBuilderRejectsInsecureAndCrossHostRelativeURLs() {
         XCTAssertNil(API.shared.url("http://example.com/image.jpg"))
         XCTAssertEqual(API.shared.url("//example.com/image.jpg")?.scheme, "https")
