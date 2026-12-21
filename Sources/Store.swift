@@ -342,7 +342,9 @@ final class OpenThreadStore: ObservableObject {
             entry.lastPostNum = latest
         }
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
-        entry.newReplyCount = posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
+        entry.newReplyCount = lastRead > 0
+            ? posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
+            : 0
         threads[index] = entry
         save()
     }
@@ -351,7 +353,9 @@ final class OpenThreadStore: ObservableObject {
         guard let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }) else { return }
         var entry = threads[index]
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
-        entry.newReplyCount = posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
+        entry.newReplyCount = lastRead > 0
+            ? posts.reduce(0) { $0 + ($1.num > lastRead ? 1 : 0) }
+            : 0
         threads[index] = entry
         save()
     }

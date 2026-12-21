@@ -575,6 +575,20 @@ struct OpenThreadsView: View {
                                         Text("·")
                                         Text(entry.lastOpened, style: .relative)
                                             .font(.caption)
+                                        if let activity = entry.lastActivity {
+                                            Text("·")
+                                            Image(systemName: "arrow.clockwise")
+                                                .font(.caption2)
+                                            Text(activity, style: .relative)
+                                                .font(.caption)
+                                        }
+                                        if entry.unreadCount > 0 {
+                                            Text("+\(entry.unreadCount)")
+                                                .font(.caption2.bold().monospacedDigit())
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 3)
+                                                .background(Color.accentColor.opacity(0.13), in: Capsule())
+                                        }
                                     }
                                     .foregroundStyle(.secondary)
                                 }
