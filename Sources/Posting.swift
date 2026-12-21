@@ -40,7 +40,7 @@ struct ComposeDraft: Codable, Equatable {
 }
 
 /// Прикреплённый к посту файл.
-struct Attachment: Identifiable {
+struct Attachment: Identifiable, Sendable {
     let id = UUID()
     let name: String
     let mime: String
@@ -516,7 +516,7 @@ final class ComposeVM: ObservableObject {
 
     // MARK: Файлы
 
-    private func appendAttachment(data: Data, ext: String) {
+    private func appendAttachment(data: Data, ext: String) async {
         // Не декодируем и не сжимаем файл, который уже прикреплён.
         guard !files.contains(where: { $0.data == data }) else {
             message = "Этот файл уже добавлен"
@@ -530,7 +530,11 @@ final class ComposeVM: ObservableObject {
             message = reason
             return
         }
-        guard let attachment = Attachment.make(data: data, ext: ext) else {
+        let attachment = await Task.detached(priority: .userInitiated) {
+            Attachment.make(data: data, ext: ext)
+        }.value
+        guard !Task.isCancelled else { return }
+        guard let attachment else {
             message = "Не удалось обработать файл этого типа"
             return
         }
@@ -565,7 +569,7 @@ final class ComposeVM: ObservableObject {
                     continue
                 }
                 let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                appendAttachment(data: data, ext: ext)
+                await appendAttachment(data: data, ext: ext)
             } catch is CancellationError {
                 return
             } catch {
@@ -605,7 +609,7 @@ final class ComposeVM: ObservableObject {
                     try Data(contentsOf: url, options: .mappedIfSafe)
                 }.value
                 guard !Task.isCancelled else { return }
-                appendAttachment(data: data, ext: url.pathExtension)
+                await appendAttachment(data: data, ext: url.pathExtension)
             } catch is CancellationError {
                 return
             } catch {

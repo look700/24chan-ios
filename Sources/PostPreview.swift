@@ -37,19 +37,8 @@ struct PostPreviewView: View {
                     if !files.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
-                                ForEach(files) { f in
-                                    if let img = UIImage(data: f.data), !f.isVideo {
-                                        Image(uiImage: img)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 100, height: 100)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    } else {
-                                        Image(systemName: f.isVideo ? "film" : "doc")
-                                            .font(.title2)
-                                            .frame(width: 100, height: 100)
-                                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
-                                    }
+                                ForEach(files) { file in
+                                    AttachmentPreviewThumb(attachment: file)
                                 }
                             }
                         }
@@ -107,5 +96,40 @@ struct PostPreviewView: View {
             s = s.replacingOccurrences(of: k, with: v, options: .caseInsensitive)
         }
         return s.replacingOccurrences(of: "\n", with: "<br>")
+    }
+}
+
+
+/// Миниатюра вложения декодируется асинхронно и в небольшом разрешении:
+/// повторные пересчёты body не декодируют исходный файл заново на главном потоке.
+private struct AttachmentPreviewThumb: View {
+    let attachment: Attachment
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: attachment.isVideo ? "film" : "doc")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.tertiarySystemFill))
+            }
+        }
+        .frame(width: 100, height: 100)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .task(id: attachment.id) {
+            guard !attachment.isVideo else { return }
+            let data = attachment.data
+            let decoded = await Task.detached(priority: .utility) {
+                ImageCache.decode(data, maxPixelSize: 512)
+            }.value
+            guard !Task.isCancelled else { return }
+            image = decoded
+        }
     }
 }

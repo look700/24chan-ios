@@ -131,7 +131,7 @@ struct CatalogView: View {
     private var filtered: [CatalogThread] {
         let filter = CatalogQuickFilter(rawValue: quickFilter) ?? .all
         let ordering = CatalogSort(rawValue: sort) ?? .bump
-        return ordering.ordered(vm.threads, ascending: sortAscending).filter { t in
+        let matching = vm.threads.filter { t in
             let isVisited = ReadStore.shared.isVisited(board: board.id, num: t.num)
             let isFavorite = store.isFavThread(ref(t))
             return !store.isHidden(t, board: board.id)
@@ -144,6 +144,8 @@ struct CatalogView: View {
                     || t.subject.localizedCaseInsensitiveContains(search)
                     || t.plain.localizedCaseInsensitiveContains(search))
         }
+        // Сначала отбрасываем ненужные записи и только потом сортируем оставшиеся.
+        return ordering.ordered(matching, ascending: sortAscending)
     }
 
     private func ref(_ t: CatalogThread) -> ThreadRef {
@@ -155,11 +157,12 @@ struct CatalogView: View {
     }
 
     var body: some View {
-        Group {
+        let displayedThreads = filtered
+        return Group {
             if catalogGrid {
-                gridView
+                gridView(threads: displayedThreads)
             } else {
-                listView
+                listView(threads: displayedThreads)
             }
         }
         // Список всегда в иерархии: иначе строка поиска вверху «всплывает» и сворачивается при появлении данных
@@ -171,7 +174,7 @@ struct CatalogView: View {
             }
         }
         .overlay {
-            if !vm.loading && vm.error == nil && !vm.threads.isEmpty && filtered.isEmpty {
+            if !vm.loading && vm.error == nil && !vm.threads.isEmpty && displayedThreads.isEmpty {
                 EmptyStateView(
                     icon: "magnifyingglass",
                     title: "Ничего не найдено",
@@ -263,8 +266,8 @@ struct CatalogView: View {
         }
     }
 
-    private var listView: some View {
-        List(filtered) { t in
+    private func listView(threads: [CatalogThread]) -> some View {
+        List(threads) { t in
             let r = ref(t)
             let fav = store.isFavThread(r)
             NavigationLink(value: r) {
@@ -295,14 +298,14 @@ struct CatalogView: View {
         .background(TabBarAutoHide())
     }
 
-    private var gridView: some View {
+    private func gridView(threads: [CatalogThread]) -> some View {
         ScrollView {
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
                                count: min(max(catalogColumns, 2), 4)),
                 spacing: 14
             ) {
-                ForEach(filtered) { t in
+                ForEach(threads) { t in
                     let r = ref(t)
                     NavigationLink(value: r) {
                         GridCard(thread: t, visited: visited(t))

@@ -169,7 +169,8 @@ struct CombinedCatalogView: View {
     }
 
     var body: some View {
-        Group {
+        let displayedItems = visibleItems
+        return Group {
             if vm.loadingBoards && vm.boards.isEmpty {
                 ProgressView("Загрузка списка досок…")
             } else if selectedBoardIDs.isEmpty {
@@ -180,7 +181,7 @@ struct CombinedCatalogView: View {
                 )
             } else if vm.loadingCatalogs && vm.items.isEmpty {
                 ProgressView("Загрузка каталогов…")
-            } else if visibleItems.isEmpty && !vm.loadingCatalogs {
+            } else if displayedItems.isEmpty && !vm.loadingCatalogs {
                 EmptyStateView(
                     icon: "text.magnifyingglass",
                     title: "Нет тредов",
@@ -198,7 +199,7 @@ struct CombinedCatalogView: View {
                             .foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(visibleItems) { item in
+                    ForEach(displayedItems) { item in
                         NavigationLink(value: item.ref) {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack(spacing: 6) {
