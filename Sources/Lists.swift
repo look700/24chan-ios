@@ -117,8 +117,13 @@ struct FavoritesView: View {
         }
     }
 
+    private static let fallbackBoardsByID = Dictionary(
+        Board.fallback.map { ($0.id, $0) },
+        uniquingKeysWith: { first, _ in first }
+    )
+
     private func board(_ id: String) -> Board {
-        Board.fallback.first { $0.id == id } ?? Board(id: id, name: id, category: "")
+        Self.fallbackBoardsByID[id] ?? Board(id: id, name: id, category: "")
     }
 
     private var threads: [FavThread] {
@@ -161,7 +166,17 @@ struct FavoritesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        let displayedBoards = filteredBoards
+        let displayedThreads = filteredThreads
+        var groupedThreadsByBoard: [String: [FavThread]] = [:]
+        for thread in displayedThreads {
+            groupedThreadsByBoard[thread.board, default: []].append(thread)
+        }
+        let groupedThreads = groupedThreadsByBoard.keys.sorted().map {
+            ($0, groupedThreadsByBoard[$0] ?? [])
+        }
+
+        return NavigationStack {
             Group {
                 if store.favBoards.isEmpty && store.favThreads.isEmpty {
                     EmptyStateView(
@@ -169,7 +184,7 @@ struct FavoritesView: View {
                         title: "Пока ничего нет",
                         message: "Добавляйте доски и треды в избранное свайпом вправо или через контекстное меню."
                     )
-                } else if filteredBoards.isEmpty && filteredThreads.isEmpty {
+                } else if displayedBoards.isEmpty && displayedThreads.isEmpty {
                     EmptyStateView(
                         icon: "magnifyingglass",
                         title: "Ничего не найдено",
@@ -179,7 +194,7 @@ struct FavoritesView: View {
                     List {
                         if !filteredBoards.isEmpty {
                             Section("Доски") {
-                                ForEach(filteredBoards, id: \.self) { id in
+                                ForEach(displayedBoards, id: \.self) { id in
                                     let b = board(id)
                                     NavigationLink(value: b) {
                                         HStack(spacing: 12) {
@@ -209,14 +224,14 @@ struct FavoritesView: View {
                         }
                         if !filteredThreads.isEmpty {
                             if favGroup {
-                                ForEach(grouped, id: \.0) { group in
+                                ForEach(groupedThreads, id: \.0) { group in
                                     Section(displayBoard(group.0)) {
                                         ForEach(group.1) { threadRow($0) }
                                     }
                                 }
                             } else {
                                 Section("Треды") {
-                                    ForEach(filteredThreads) { threadRow($0) }
+                                    ForEach(displayedThreads) { threadRow($0) }
                                 }
                             }
                         }
