@@ -10,6 +10,19 @@ enum PrivacyMode {
 
 /// Простой кэш на диске (папка Caches): миниатюры, картинки, копии тредов и каталогов.
 enum DiskCache {
+    private static let bucketLimits = [
+        "img": 400 * 1024 * 1024,
+        "threads": 60 * 1024 * 1024,
+        "catalog": 30 * 1024 * 1024
+    ]
+    static let pruneInterval = 16
+    private static let maintenanceLock = NSLock()
+    private static var writesSincePrune: [String: Int] = [:]
+
+    static func shouldPrune(writeCount: Int) -> Bool {
+        writeCount >= pruneInterval
+    }
+
     private static let root: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("reader2ch", isDirectory: true)
@@ -38,7 +51,22 @@ enum DiskCache {
     static func write(_ bucket: String, key: String, data: Data) {
         guard !PrivacyMode.isEnabled else { return }
         let url = folder(bucket).appendingPathComponent(fileName(key))
-        try? data.write(to: url, options: .atomic)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            return
+        }
+
+        guard let maxBytes = bucketLimits[bucket] else { return }
+        maintenanceLock.lock()
+        let count = (writesSincePrune[bucket] ?? 0) + 1
+        let needsPrune = shouldPrune(writeCount: count)
+        writesSincePrune[bucket] = needsPrune ? 0 : count
+        maintenanceLock.unlock()
+
+        // Не сканируем каталог после каждой миниатюры, но и не ждём
+        // следующего запуска приложения для соблюдения лимита кэша.
+        if needsPrune { prune(bucket, maxBytes: maxBytes) }
     }
 
     static func clear() {
@@ -84,9 +112,9 @@ enum DiskCache {
     }
 
     static func pruneAll() {
-        prune("img", maxBytes: 400 * 1024 * 1024)
-        prune("threads", maxBytes: 60 * 1024 * 1024)
-        prune("catalog", maxBytes: 30 * 1024 * 1024)
+        for (bucket, maxBytes) in bucketLimits {
+            prune(bucket, maxBytes: maxBytes)
+        }
     }
 
     static func sizeText(_ bytes: Int) -> String {
