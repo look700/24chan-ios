@@ -406,11 +406,26 @@ struct HistoryView: View {
     }
 }
 
+private struct ArchiveEntryLookup: Sendable {
+    let id: String
+    let board: String
+    let num: Int
+}
+
+private struct ArchiveIntegritySnapshot: Sendable {
+    let bytes: Int
+    let freeBytes: Int?
+    let missingThreads: Set<String>
+    let missingByEntry: [String: Int]
+    let missingFiles: Int
+}
+
 /// Быстрый список открытых тредов — восстанавливается после перезапуска.
 struct OfflineArchiveView: View {
     @StateObject private var archive = OfflineArchiveStore.shared
     @State private var retryingID: String?
     @State private var archiveMessage: String?
+    @State private var integrity: ArchiveIntegritySnapshot?
 
     var body: some View {
         List {
@@ -426,11 +441,11 @@ struct OfflineArchiveView: View {
                     HStack {
                         Label("Размер архива", systemImage: "externaldrive")
                         Spacer()
-                        Text(DiskCache.sizeText(DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")))
+                        Text(integrity.map { DiskCache.sizeText($0.bytes) } ?? "Проверка…")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    if let free = DiskCache.availableCapacityBytes() {
+                    if let free = integrity?.freeBytes {
                         HStack {
                             Label("Свободно на устройстве", systemImage: "internaldrive")
                             Spacer()
@@ -444,22 +459,14 @@ struct OfflineArchiveView: View {
                                 .foregroundStyle(.orange)
                         }
                     }
-                    let missingThreads = archive.entries.filter {
-                        API.shared.cachedArchivedThread(board: $0.board, num: $0.num) == nil
-                    }.count
-                    let missingMediaKeys = Set(archive.entries.flatMap { entry -> [String] in
-                        guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else { return [] }
-                        return posts.flatMap { $0.files }.map { file in
-                            API.shared.url(file.path)?.absoluteString ?? "invalid:\(entry.id):\(file.path)"
-                        }.filter { key in
-                            key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil
-                        }
-                    })
-                    let missingFiles = missingMediaKeys.count
+                    let missingThreads = integrity?.missingThreads.count ?? 0
+                    let missingFiles = integrity?.missingFiles ?? 0
                     HStack {
                         Label("Тредов: \(archive.entries.count)", systemImage: "text.bubble")
                         Spacer()
-                        if missingThreads + missingFiles == 0 {
+                        if integrity == nil {
+                            ProgressView()
+                        } else if missingThreads + missingFiles == 0 {
                             Label("Проверка пройдена", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         } else {
@@ -479,7 +486,11 @@ struct OfflineArchiveView: View {
                                 Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
                                     .lineLimit(2)
                                 Spacer(minLength: 4)
-                                if let missing = archive.missingMediaCount(entry) {
+                                if integrity?.missingThreads.contains(entry.id) == true {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                        .accessibilityLabel("Нет сохранённой копии треда")
+                                } else if let missing = integrity?.missingByEntry[entry.id] {
                                     if missing == 0 {
                                         Image(systemName: "checkmark.circle.fill")
                                             .foregroundStyle(.green)
@@ -490,9 +501,8 @@ struct OfflineArchiveView: View {
                                             .foregroundStyle(.orange)
                                     }
                                 } else {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .foregroundStyle(.orange)
-                                        .accessibilityLabel("Нет сохранённой копии треда")
+                                    ProgressView()
+                                        .controlSize(.small)
                                 }
                             }
                             HStack(spacing: 6) {
@@ -539,6 +549,45 @@ struct OfflineArchiveView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Офлайн-архив")
+        .task(id: archive.entries) {
+            let entries = archive.entries.map {
+                ArchiveEntryLookup(id: $0.id, board: $0.board, num: $0.num)
+            }
+            let snapshot = await Task.detached(priority: .utility) { () -> ArchiveIntegritySnapshot in
+                let bytes = DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")
+                let freeBytes = DiskCache.availableCapacityBytes()
+                var missingThreads = Set<String>()
+                var missingByEntry: [String: Int] = [:]
+                var allMissingFiles = Set<String>()
+
+                for entry in entries {
+                    guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else {
+                        missingThreads.insert(entry.id)
+                        continue
+                    }
+                    var entryMissing = Set<String>()
+                    for file in posts.flatMap({ $0.files }) {
+                        let key = API.shared.url(file.path)?.absoluteString
+                            ?? "invalid:\(entry.id):\(file.path)"
+                        if key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil {
+                            entryMissing.insert(key)
+                            allMissingFiles.insert(key)
+                        }
+                    }
+                    missingByEntry[entry.id] = entryMissing.count
+                }
+
+                return ArchiveIntegritySnapshot(
+                    bytes: bytes,
+                    freeBytes: freeBytes,
+                    missingThreads: missingThreads,
+                    missingByEntry: missingByEntry,
+                    missingFiles: allMissingFiles.count
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            integrity = snapshot
+        }
         .appDestinations()
         .alert("Офлайн-архив", isPresented: Binding(
             get: { archiveMessage != nil },
