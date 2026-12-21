@@ -18,7 +18,7 @@ struct PostLookup {
                 replies[n, default: []].append(p.num)
             }
         }
-        for key in Array(replies.keys) {
+        for key in replies.keys {
             replies[key] = Array(Set(replies[key] ?? [])).sorted()
         }
     }

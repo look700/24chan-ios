@@ -131,10 +131,36 @@ enum Downloader {
     ) async -> (saved: Int, failed: Int) {
         guard !remotes.isEmpty, !Task.isCancelled else { return (0, 0) }
 
+        // Один и тот же URL может встретиться в нескольких постах. Не скачиваем
+        // его повторно и заранее делаем имена уникальными внутри пакета.
+        var unique: [(offset: Int, url: URL)] = []
+        var seenURLs = Set<String>()
+        for (offset, remote) in remotes.enumerated() {
+            if seenURLs.insert(remote.absoluteString).inserted {
+                unique.append((offset, remote))
+            }
+        }
+        var namesByIndex: [Int: String] = [:]
+        var usedNames = Set<String>()
+        for item in unique {
+            let raw = fileNames.flatMap { item.offset < $0.count ? $0[item.offset] : nil }
+                ?? safeFileName(for: item.url)
+            let safe = safeFileName(raw)
+            let ext = (safe as NSString).pathExtension
+            let stem = (safe as NSString).deletingPathExtension
+            var candidate = safe
+            var suffix = 2
+            while !usedNames.insert(candidate.lowercased()).inserted {
+                candidate = ext.isEmpty ? "\(stem)-\(suffix)" : "\(stem)-\(suffix).\(ext)"
+                suffix += 1
+            }
+            namesByIndex[item.offset] = candidate
+        }
+
         var saved = 0
         var failed = 0
-        var iterator = remotes.enumerated().makeIterator()
-        let limit = min(max(1, maxConcurrent), remotes.count)
+        var iterator = unique.makeIterator()
+        let limit = min(max(1, maxConcurrent), unique.count)
 
         await withTaskGroup(of: Bool.self) { group in
             for _ in 0..<limit {
@@ -142,8 +168,8 @@ enum Downloader {
                 group.addTask {
                     do {
                         try Task.checkCancellation()
-                        let name = fileNames.flatMap { item.offset < $0.count ? $0[item.offset] : nil }
-                        try await Self.saveToDocuments(item.element, folder: folder, fileName: name)
+                        let name = namesByIndex[item.offset]
+                        try await Self.saveToDocuments(item.url, folder: folder, fileName: name)
                         return true
                     } catch {
                         return false
@@ -158,14 +184,14 @@ enum Downloader {
                 }
 
                 if succeeded { saved += 1 } else { failed += 1 }
-                await progress(saved + failed, remotes.count)
+                await progress(saved + failed, unique.count)
 
                 if let item = iterator.next() {
                     group.addTask {
                         do {
                             try Task.checkCancellation()
-                            let name = fileNames.flatMap { item.offset < $0.count ? $0[item.offset] : nil }
-                            try await Self.saveToDocuments(item.element, folder: folder, fileName: name)
+                            let name = namesByIndex[item.offset]
+                            try await Self.saveToDocuments(item.url, folder: folder, fileName: name)
                             return true
                         } catch {
                             return false
@@ -180,11 +206,13 @@ enum Downloader {
 
     /// Скачивает файл и кладёт его в Фото (картинка, GIF или видео).
     static func saveToPhotos(_ remote: URL, kind: MediaKind, fileName: String? = nil) async throws {
+        try Task.checkCancellation()
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw SaveError.denied }
 
         let local = try await downloadToTemp(remote, fileName: fileName)
         defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+        try Task.checkCancellation()
 
         try await PHPhotoLibrary.shared().performChanges {
             switch kind {

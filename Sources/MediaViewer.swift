@@ -402,8 +402,14 @@ struct VideoPage: View {
         let current = player.currentTime().seconds
         guard current.isFinite else { return }
         let duration = player.currentItem?.duration.seconds ?? .infinity
-        let target = max(0, min(current + seconds, duration.isFinite ? duration : current + seconds))
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        let safeDuration = duration.isFinite && duration >= 0 ? duration : current + seconds
+        let target = max(0, min(current + seconds, safeDuration))
+        guard target.isFinite else { return }
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
     }
 
     /// Не создаём декодер для соседних страниц галереи, пока они не активны.

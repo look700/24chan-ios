@@ -170,7 +170,12 @@ final class ThreadVM: ObservableObject {
             return
         }
 
-        let urls = files.compactMap { API.shared.url($0.path) }
+        var seenURLs = Set<String>()
+        let urls = files.compactMap { file -> URL? in
+            guard let url = API.shared.url(file.path),
+                  seenURLs.insert(url.absoluteString).inserted else { return nil }
+            return url
+        }
         let invalid = files.count - urls.count
         let result = await Downloader.saveBatchToDocuments(
             urls,
