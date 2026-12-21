@@ -392,6 +392,52 @@ struct HistoryView: View {
 }
 
 /// Быстрый список открытых тредов — восстанавливается после перезапуска.
+struct OfflineArchiveView: View {
+    @StateObject private var archive = OfflineArchiveStore.shared
+
+    var body: some View {
+        Group {
+            if archive.entries.isEmpty {
+                EmptyStateView(
+                    icon: "archivebox",
+                    title: "Архив пуст",
+                    message: "Откройте тред и выберите «Сохранить тред офлайн». Его копия останется доступна без интернета."
+                )
+            } else {
+                List {
+                    ForEach(archive.entries) { entry in
+                        NavigationLink(value: entry.ref) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
+                                    .lineLimit(2)
+                                HStack(spacing: 6) {
+                                    Text("/\(entry.board)/")
+                                        .font(.system(.caption, design: .monospaced))
+                                    Text("№ \(entry.num)")
+                                        .font(.caption.monospacedDigit())
+                                    Text("·")
+                                    Text("Сохранён ")
+                                        .font(.caption)
+                                    Text(entry.archivedAt, style: .relative)
+                                        .font(.caption)
+                                }
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        let entries = offsets.compactMap { archive.entries.indices.contains($0) ? archive.entries[$0] : nil }
+                        for entry in entries { archive.remove(entry) }
+                    }
+                }
+                .listStyle(.insetGrouped)
+            }
+        }
+        .navigationTitle("Офлайн-архив")
+        .appDestinations()
+    }
+}
+
 struct OpenThreadsView: View {
     @StateObject private var tabs = OpenThreadStore.shared
     @State private var search = ""
@@ -460,6 +506,12 @@ struct OpenThreadsView: View {
             .navigationTitle("Открытые треды")
             .searchable(text: $search, prompt: "Поиск по тредам")
             .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    NavigationLink(destination: OfflineArchiveView()) {
+                        Image(systemName: "archivebox")
+                    }
+                    .accessibilityLabel("Офлайн-архив")
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if !tabs.threads.isEmpty {
                         Button(role: .destructive) {
