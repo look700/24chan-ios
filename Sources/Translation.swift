@@ -5,6 +5,7 @@ import Translation
 enum TPiece {
     case text(lead: String, core: String, trail: String)
     case fixed(String)
+    case markup(String)
     case link(href: String, label: String)
     case newline
 }
@@ -18,9 +19,9 @@ enum TranslationPlan {
         pattern: "href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))",
         options: .caseInsensitive
     )
-    private static let keepRegex = try? NSRegularExpression(pattern: "https?://[^\\s<>\"']+|>>\\d+")
+    private static let keepRegex = try? NSRegularExpression(pattern: "\u{E000}[^\\u{E001}]*\u{E001}|https?://[^\\s<>\"']+|>>\\d+")
 
-    private static func plainFragment(_ html: String) -> String {
+    private static func plainFragment(_ html: String, preserveFormatting: Bool = true) -> String {
         var s = html
         s = s.replacingOccurrences(
             of: "<(script|style)\\b[^>]*>.*?</\\1\\s*>",
@@ -33,6 +34,18 @@ enum TranslationPlan {
             with: "\n",
             options: [.regularExpression, .caseInsensitive]
         )
+        if preserveFormatting,
+           let formatting = try? NSRegularExpression(
+                pattern: "</?(b|strong|i|em|u|s|strike|del)\\s*>",
+                options: .caseInsensitive
+           ) {
+            let ns = s as NSString
+            for match in formatting.matches(in: s, range: NSRange(location: 0, length: ns.length)).reversed() {
+                let tag = ns.substring(with: match.range).lowercased()
+                guard let range = Range(match.range, in: s) else { continue }
+                s.replaceSubrange(range, with: "\u{E000}" + tag + "\u{E001}")
+            }
+        }
         s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         return decodeEntities(s)
     }
@@ -66,7 +79,12 @@ enum TranslationPlan {
                     if m.range.location > pos {
                         addChunk(lns.substring(with: NSRange(location: pos, length: m.range.location - pos)))
                     }
-                    result.append(.fixed(lns.substring(with: m.range)))
+                    let preserved = lns.substring(with: m.range)
+                    if preserved.hasPrefix("\u{E000}"), preserved.hasSuffix("\u{E001}") {
+                        result.append(.markup(String(preserved.dropFirst().dropLast())))
+                    } else {
+                        result.append(.fixed(preserved))
+                    }
                     pos = m.range.location + m.range.length
                 }
             }
@@ -92,7 +110,7 @@ enum TranslationPlan {
                 }
                 cursor = m.range.location + m.range.length
                 let attrs = ns.substring(with: m.range(at: 1))
-                let label = plainFragment(ns.substring(with: m.range(at: 2)))
+                let label = plainFragment(ns.substring(with: m.range(at: 2)), preserveFormatting: false)
                 var href = ""
                 if let hr = hrefRegex,
                    let hm = hr.firstMatch(in: attrs, range: NSRange(location: 0, length: (attrs as NSString).length)) {
@@ -138,6 +156,8 @@ enum TranslationPlan {
                 out += "<br>"
             case .fixed(let s):
                 out += esc(s)
+            case .markup(let tag):
+                out += tag
             case .link(let href, let label):
                 let safe = href.replacingOccurrences(of: "&", with: "&amp;")
                     .replacingOccurrences(of: "\"", with: "&quot;")
