@@ -25,6 +25,43 @@ enum CatalogQuickFilter: Int, CaseIterable {
     }
 }
 
+enum CatalogSort: Int, CaseIterable {
+    case bump = 0
+    case newest = 1
+    case replies = 2
+    case files = 3
+    case views = 4
+
+    var title: String {
+        switch self {
+        case .bump: return "По бампу"
+        case .newest: return "Новые"
+        case .replies: return "По ответам"
+        case .files: return "По файлам"
+        case .views: return "По просмотрам"
+        }
+    }
+
+    func ordered(_ threads: [CatalogThread]) -> [CatalogThread] {
+        switch self {
+        case .bump, .newest:
+            return threads
+        case .replies:
+            return threads.sorted {
+                $0.postsCount == $1.postsCount ? $0.num > $1.num : $0.postsCount > $1.postsCount
+            }
+        case .files:
+            return threads.sorted {
+                $0.filesCount == $1.filesCount ? $0.num > $1.num : $0.filesCount > $1.filesCount
+            }
+        case .views:
+            return threads.sorted {
+                $0.views == $1.views ? $0.num > $1.num : $0.views > $1.views
+            }
+        }
+    }
+}
+
 @MainActor
 final class CatalogVM: ObservableObject {
     @Published var threads: [CatalogThread] = []
@@ -77,7 +114,8 @@ struct CatalogView: View {
 
     private var filtered: [CatalogThread] {
         let filter = CatalogQuickFilter(rawValue: quickFilter) ?? .all
-        return vm.threads.filter { t in
+        let ordering = CatalogSort(rawValue: sort) ?? .bump
+        return ordering.ordered(vm.threads).filter { t in
             let isVisited = ReadStore.shared.isVisited(board: board.id, num: t.num)
             let isFavorite = store.isFavThread(ref(t))
             return !store.isHidden(t, board: board.id)
@@ -139,7 +177,7 @@ struct CatalogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тредам")
         .refreshable { await reload() }
-        .task(id: sort) { await reload() }
+        .task(id: sort == CatalogSort.newest.rawValue) { await reload() }
         .onAppear { tick += 1 }
         .sheet(isPresented: $composing) {
             ComposeView(board: board.id, thread: 0, initialText: "") { _ in
@@ -162,8 +200,9 @@ struct CatalogView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
                     Picker("Сортировка", selection: $sort) {
-                        Text("По бампу").tag(0)
-                        Text("Новые").tag(1)
+                        ForEach(CatalogSort.allCases, id: \.rawValue) { option in
+                            Text(option.title).tag(option.rawValue)
+                        }
                     }
                     Picker("Показать", selection: $quickFilter) {
                         ForEach(CatalogQuickFilter.allCases, id: \.rawValue) { filter in
