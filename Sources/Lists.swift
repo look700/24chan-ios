@@ -546,9 +546,7 @@ struct OfflineArchiveView: View {
                 }
                 .onDelete { offsets in
                     let entries = offsets.compactMap { archive.entries.indices.contains($0) ? archive.entries[$0] : nil }
-                    for entry in entries {
-                        archive.remove(entry)
-                    }
+                    archive.remove(entries)
                 }
             }
         }

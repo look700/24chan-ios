@@ -93,6 +93,14 @@ private struct SettingsCategoryView: View {
                     Stepper("Колонок в сетке: \(catalogColumns)", value: $catalogColumns, in: 2...4)
                 }
 
+                Section("Нижняя панель") {
+                    NavigationLink {
+                        TabOrderSettingsView()
+                    } label: {
+                        Label("Порядок вкладок", systemImage: "arrow.left.arrow.right")
+                    }
+                }
+
                 Section {
                     Toggle("Раскрывать картинки в тредах", isOn: $expandThreads)
                     Toggle("Раскрывать картинки в ветках ответов", isOn: $expandPosts)
@@ -158,11 +166,6 @@ private struct SettingsCategoryView: View {
                         }
                     ))
                     Toggle("Отключить анимации", isOn: $disableAnimations)
-                    NavigationLink {
-                        TabOrderSettingsView()
-                    } label: {
-                        Label("Порядок нижней панели", systemImage: "arrow.left.arrow.right")
-                    }
                 } header: {
                     Text("Приватность и поведение")
                 } footer: {

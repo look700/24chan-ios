@@ -587,32 +587,53 @@ final class OfflineArchiveStore: ObservableObject {
     }
 
     func remove(_ entry: OfflineArchiveEntry) {
-        entries.removeAll { $0.id == entry.id }
-        let cacheKey = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
-        // Считываем удаляемый тред до удаления JSON: по нему определяем его вложения.
-        let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) ?? []
-        DiskCache.remove("archiveThreads", key: cacheKey)
+        remove([entry])
+    }
 
-        let ownedMediaKeys = Set(posts.flatMap { $0.files }.compactMap { file in
-            API.shared.url(file.path)?.absoluteString
-        })
-        // Каждый оставшийся архив читается ровно один раз. Раньше этот поиск
-        // повторялся для каждого файла удаляемого треда (O(архивы × вложения)).
-        var retainedMediaKeys = Set<String>()
-        for other in entries {
-            guard let otherPosts = API.shared.cachedArchivedThread(board: other.board, num: other.num) else {
-                continue
+    /// Удаляет одну или несколько записей без чтения больших JSON-файлов на главном потоке.
+    /// При пакетном удалении каждый оставшийся архив обходится только один раз.
+    func remove(_ removedEntries: [OfflineArchiveEntry]) {
+        guard !removedEntries.isEmpty else { return }
+        let removedIDs = Set(removedEntries.map(\.id))
+        entries.removeAll { removedIDs.contains($0.id) }
+
+        let removed = removedEntries.map { (board: $0.board, num: $0.num) }
+        let retained = entries.map { (board: $0.board, num: $0.num) }
+        persist()
+
+        Task.detached(priority: .utility) {
+            var ownedMediaKeys = Set<String>()
+            for item in removed {
+                let cacheKey = API.shared.cacheStorageKey(
+                    board: item.board,
+                    resource: String(item.num)
+                )
+                // Сначала читаем список вложений, затем удаляем JSON архива.
+                let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num) ?? []
+                for file in posts.flatMap({ $0.files }) {
+                    if let url = API.shared.url(file.path) {
+                        ownedMediaKeys.insert(url.absoluteString)
+                    }
+                }
+                DiskCache.remove("archiveThreads", key: cacheKey)
             }
-            for file in otherPosts.flatMap({ $0.files }) {
-                if let url = API.shared.url(file.path) {
-                    retainedMediaKeys.insert(url.absoluteString)
+
+            var retainedMediaKeys = Set<String>()
+            for item in retained {
+                guard let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num) else {
+                    continue
+                }
+                for file in posts.flatMap({ $0.files }) {
+                    if let url = API.shared.url(file.path) {
+                        retainedMediaKeys.insert(url.absoluteString)
+                    }
                 }
             }
+
+            for mediaKey in ownedMediaKeys.subtracting(retainedMediaKeys) {
+                DiskCache.remove("archiveMedia", key: mediaKey)
+            }
         }
-        for mediaKey in ownedMediaKeys.subtracting(retainedMediaKeys) {
-            DiskCache.remove("archiveMedia", key: mediaKey)
-        }
-        persist()
     }
 
     private func persist() {
