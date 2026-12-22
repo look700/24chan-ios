@@ -557,25 +557,28 @@ final class OfflineArchiveStore: ObservableObject {
     func remove(_ entry: OfflineArchiveEntry) {
         entries.removeAll { $0.id == entry.id }
         let cacheKey = API.shared.cacheStorageKey(board: entry.board, resource: String(entry.num))
-        // Считываем посты до удаления JSON: по ним определяем, какие вложения принадлежат архиву.
+        // Считываем удаляемый тред до удаления JSON: по нему определяем его вложения.
         let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) ?? []
         DiskCache.remove("archiveThreads", key: cacheKey)
 
-        // Вложения могут встречаться в нескольких тредах. Удаляем файл только
-        // если ни одна оставшаяся архивная запись больше на него не ссылается.
-        let mediaKeys = Set(posts.flatMap { $0.files }.compactMap { file in
+        let ownedMediaKeys = Set(posts.flatMap { $0.files }.compactMap { file in
             API.shared.url(file.path)?.absoluteString
         })
-        for mediaKey in mediaKeys {
-            let isStillUsed = entries.contains { other in
-                guard let otherPosts = API.shared.cachedArchivedThread(board: other.board, num: other.num) else {
-                    return false
-                }
-                return otherPosts.contains { post in
-                    post.files.contains { API.shared.url($0.path)?.absoluteString == mediaKey }
+        // Каждый оставшийся архив читается ровно один раз. Раньше этот поиск
+        // повторялся для каждого файла удаляемого треда (O(архивы × вложения)).
+        var retainedMediaKeys = Set<String>()
+        for other in entries {
+            guard let otherPosts = API.shared.cachedArchivedThread(board: other.board, num: other.num) else {
+                continue
+            }
+            for file in otherPosts.flatMap({ $0.files }) {
+                if let url = API.shared.url(file.path) {
+                    retainedMediaKeys.insert(url.absoluteString)
                 }
             }
-            if !isStillUsed { DiskCache.remove("archiveMedia", key: mediaKey) }
+        }
+        for mediaKey in ownedMediaKeys.subtracting(retainedMediaKeys) {
+            DiskCache.remove("archiveMedia", key: mediaKey)
         }
         persist()
     }
