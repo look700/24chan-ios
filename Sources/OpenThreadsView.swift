@@ -1,9 +1,15 @@
 import SwiftUI
 
+private enum ThreadsSection: String {
+    case bookmarks
+    case downloaded
+}
+
 struct OpenThreadsView: View {
     @StateObject private var tabs = OpenThreadStore.shared
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
+    @State private var section: ThreadsSection = .bookmarks
     @State private var confirmClearBookmarks = false
     @AppStorage("openThreadSort") private var sortMode = 0
 
@@ -48,66 +54,57 @@ struct OpenThreadsView: View {
     var body: some View {
         let displayedThreads = filtered
         return NavigationStack {
-            Group {
-                if store.bookmarkedThreads.isEmpty {
-                    EmptyStateView(
-                        icon: "bookmark",
-                        title: "Нет закладок",
-                        message: "Добавляйте нужные треды через меню с тремя точками внутри треда или значок закладки в каталоге."
-                    )
-                } else if displayedThreads.isEmpty {
-                    EmptyStateView(
-                        icon: "magnifyingglass",
-                        title: "Ничего не найдено",
-                        message: "Измените поисковый запрос."
-                    )
-                } else {
-                    List {
-                        ForEach(displayedThreads) { thread in
-                            BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
-                        }
-                        .onDelete { delete(at: $0, from: displayedThreads) }
+            VStack(spacing: 0) {
+                Picker("Раздел тредов", selection: $section) {
+                    Text("Закладки").tag(ThreadsSection.bookmarks)
+                    Text("Скачанные").tag(ThreadsSection.downloaded)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+
+                Group {
+                    if section == .bookmarks {
+                        bookmarksContent(displayedThreads)
+                    } else {
+                        OfflineArchiveView(search: search)
                     }
-                    .listStyle(.insetGrouped)
-                    .scrollContentBackground(.hidden)
-                    .background(Color(uiColor: .systemGroupedBackground))
                 }
             }
-            .navigationTitle("Закладки")
-            .searchable(text: $search, prompt: "Поиск по закладкам")
+            .navigationTitle("Треды")
+            .searchable(
+                text: $search,
+                prompt: section == .bookmarks ? "Поиск по закладкам" : "Поиск по скачанным тредам"
+            )
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    NavigationLink(destination: MyPostsView()) {
-                        Image(systemName: "person.crop.rectangle")
-                    }
-                    .accessibilityLabel("Мои посты")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    NavigationLink(destination: OfflineArchiveView()) {
-                        Image(systemName: "archivebox")
-                    }
-                    .accessibilityLabel("Офлайн-архив")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Picker("Сортировка", selection: $sortMode) {
-                            Text("Недавно добавленные").tag(0)
-                            Text("Сначала с новыми ответами").tag(1)
-                            Text("По последней активности").tag(2)
+                if section == .bookmarks {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        NavigationLink(destination: MyPostsView()) {
+                            Image(systemName: "person.crop.rectangle")
                         }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
+                        .accessibilityLabel("Мои посты")
                     }
-                    .accessibilityLabel("Сортировка закладок")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if !store.bookmarkedThreads.isEmpty {
-                        Button(role: .destructive) {
-                            confirmClearBookmarks = true
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            Picker("Сортировка", selection: $sortMode) {
+                                Text("Недавно добавленные").tag(0)
+                                Text("Сначала с новыми ответами").tag(1)
+                                Text("По последней активности").tag(2)
+                            }
                         } label: {
-                            Image(systemName: "xmark.circle")
+                            Image(systemName: "arrow.up.arrow.down")
                         }
-                        .accessibilityLabel("Очистить закладки")
+                        .accessibilityLabel("Сортировка закладок")
+                    }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        if !store.bookmarkedThreads.isEmpty {
+                            Button(role: .destructive) {
+                                confirmClearBookmarks = true
+                            } label: {
+                                Image(systemName: "xmark.circle")
+                            }
+                            .accessibilityLabel("Очистить закладки")
+                        }
                     }
                 }
             }
@@ -120,6 +117,33 @@ struct OpenThreadsView: View {
                 Button("Отмена", role: .cancel) {}
             }
             .appDestinations()
+        }
+    }
+
+    @ViewBuilder
+    private func bookmarksContent(_ displayedThreads: [FavThread]) -> some View {
+        if store.bookmarkedThreads.isEmpty {
+            EmptyStateView(
+                icon: "bookmark",
+                title: "Нет закладок",
+                message: "Добавляйте нужные треды через меню внутри треда или значок закладки в каталоге."
+            )
+        } else if displayedThreads.isEmpty {
+            EmptyStateView(
+                icon: "magnifyingglass",
+                title: "Ничего не найдено",
+                message: "Измените поисковый запрос."
+            )
+        } else {
+            List {
+                ForEach(displayedThreads) { thread in
+                    BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
+                }
+                .onDelete { delete(at: $0, from: displayedThreads) }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
         }
     }
 }

@@ -62,6 +62,7 @@ final class ThreadVM: ObservableObject {
         derivedTask = nil
         let request = loadGeneration.begin()
         let threadKey = API.shared.cacheStorageKey(board: ref.board, resource: String(ref.num))
+            + (ref.isOffline ? ":offline" : ":online")
         if loadedThreadKey != threadKey {
             readProgressTask?.cancel()
             readProgressTask = nil
@@ -89,6 +90,24 @@ final class ThreadVM: ObservableObject {
         loading = true
         defer {
             if loadGeneration.isCurrent(request) { loading = false }
+        }
+
+        // Скачанный тред — самостоятельная локальная копия. Не делаем даже
+        // фонового запроса к сайту: исходный тред мог быть удалён.
+        if ref.isOffline {
+            let archived = await API.shared.cachedArchivedThreadAsync(board: ref.board, num: ref.num)
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+            if let archived, !archived.isEmpty {
+                await apply(archived, ref: ref, request: request)
+                guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+                showingCached = true
+                gone = false
+                error = nil
+                notice = "Скачанная копия. Сайт не используется."
+            } else {
+                error = "Локальная копия треда не найдена или повреждена."
+            }
+            return
         }
 
         // Сначала показываем сохранённую копию, пока грузится свежая

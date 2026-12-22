@@ -343,15 +343,19 @@ struct ThreadView: View {
                                 if let l = vm.posts.last { proxy.scrollTo(l.num, anchor: .bottom) }
                             } label: { Label("К последнему посту", systemImage: "arrow.down.to.line") }
 
-                            Button {
-                                Task { await vm.archiveOffline(ref: ref) }
-                            } label: {
-                                Label(
-                                    vm.isArchiving ? "Сохраняю тред…" : "Сохранить тред офлайн",
-                                    systemImage: "archivebox"
-                                )
+                            if !ref.isOffline {
+                                Button {
+                                    Task { await vm.archiveOffline(ref: ref) }
+                                } label: {
+                                    Label(
+                                        vm.isArchiving ? "Скачиваю тред…" : "Скачать тред",
+                                        systemImage: "arrow.down.to.line"
+                                    )
+                                }
+                                .disabled(vm.isArchiving || vm.posts.isEmpty)
+                            } else {
+                                Label("Скачанный тред", systemImage: "checkmark.circle.fill")
                             }
-                            .disabled(vm.isArchiving || vm.posts.isEmpty)
 
                             Button {
                                 vm.toggleDownloadAll(ref: ref)
@@ -385,8 +389,8 @@ struct ThreadView: View {
                         .accessibilityLabel("Меню треда")
                     }
                 }
-                .task(id: "\(ref.board)-\(ref.num)") {
-                    OpenThreadStore.shared.open(ref)
+                .task(id: "\(ref.board)-\(ref.num)-\(ref.isOffline)") {
+                    if !ref.isOffline { OpenThreadStore.shared.open(ref) }
                     await start(proxy)
                 }
         }
@@ -708,8 +712,10 @@ struct ThreadView: View {
     private func start(_ proxy: ScrollViewProxy) async {
         let savedPosition = ref.targetPost
             ?? ReadStore.shared.scrollPosition(board: ref.board, num: ref.num)
-        store.addHistory(ref)
-        ReadStore.shared.visit(board: ref.board, num: ref.num)
+        if !ref.isOffline {
+            store.addHistory(ref)
+            ReadStore.shared.visit(board: ref.board, num: ref.num)
+        }
         await vm.load(ref)
         // Если сохранённый пост удалили/скрыли при обновлении треда,
         // возвращаемся к ближайшему существующему посту, а не в начало.
@@ -727,7 +733,7 @@ struct ThreadView: View {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 30_000_000_000)
             if Task.isCancelled { break }
-            if autoRefresh && !slow && !vm.gone { await vm.load(ref) }
+            if autoRefresh && !slow && !vm.gone && !ref.isOffline { await vm.load(ref) }
         }
     }
 }

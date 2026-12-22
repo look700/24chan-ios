@@ -6,7 +6,7 @@ struct OfflineArchiveEntry: Codable, Hashable, Identifiable {
     var title: String
     var archivedAt: Date
     var id: String { "\(board)/\(num)" }
-    var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
+    var ref: ThreadRef { ThreadRef(board: board, num: num, title: title, isOffline: true) }
 }
 
 /// Метаданные офлайн-архива; содержимое хранится отдельно в DiskCache.
@@ -42,13 +42,15 @@ final class OfflineArchiveStore: ObservableObject {
         var checked = Set<String>()
         var missing = Set<String>()
         for file in posts.flatMap({ $0.files }) {
-            guard let url = API.shared.url(file.path) else {
-                missing.insert("invalid:\(file.path)")
-                continue
+            for path in [file.path, file.thumbnail] where !path.isEmpty {
+                guard let url = API.shared.url(path) else {
+                    missing.insert("invalid:\(path)")
+                    continue
+                }
+                let key = url.absoluteString
+                guard checked.insert(key).inserted else { continue }
+                if DiskCache.localURL("archiveMedia", key: key) == nil { missing.insert(key) }
             }
-            let key = url.absoluteString
-            guard checked.insert(key).inserted else { continue }
-            if DiskCache.localURL("archiveMedia", key: key) == nil { missing.insert(key) }
         }
         return missing.count
     }
@@ -78,8 +80,10 @@ final class OfflineArchiveStore: ObservableObject {
                 // Сначала читаем список вложений, затем удаляем JSON архива.
                 let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num) ?? []
                 for file in posts.flatMap({ $0.files }) {
-                    if let url = API.shared.url(file.path) {
-                        ownedMediaKeys.insert(url.absoluteString)
+                    for path in [file.path, file.thumbnail] where !path.isEmpty {
+                        if let url = API.shared.url(path) {
+                            ownedMediaKeys.insert(url.absoluteString)
+                        }
                     }
                 }
                 DiskCache.remove("archiveThreads", key: cacheKey)
@@ -91,8 +95,10 @@ final class OfflineArchiveStore: ObservableObject {
                     continue
                 }
                 for file in posts.flatMap({ $0.files }) {
-                    if let url = API.shared.url(file.path) {
-                        retainedMediaKeys.insert(url.absoluteString)
+                    for path in [file.path, file.thumbnail] where !path.isEmpty {
+                        if let url = API.shared.url(path) {
+                            retainedMediaKeys.insert(url.absoluteString)
+                        }
                     }
                 }
             }
@@ -101,6 +107,10 @@ final class OfflineArchiveStore: ObservableObject {
                 DiskCache.remove("archiveMedia", key: mediaKey)
             }
         }
+    }
+
+    func removeAll() {
+        remove(entries)
     }
 
     private func persist() {

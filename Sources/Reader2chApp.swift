@@ -152,7 +152,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .boards: return "Доски"
         case .favorites: return "Избранное"
-        case .bookmarks: return "Закладки"
+        case .bookmarks: return "Треды"
         case .history: return "История"
         case .settings: return "Настройки"
         }
@@ -161,7 +161,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .boards: return "square.grid.2x2.fill"
         case .favorites: return "star.fill"
-        case .bookmarks: return "bookmark.fill"
+        case .bookmarks: return "text.book.closed.fill"
         case .history: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"
         }

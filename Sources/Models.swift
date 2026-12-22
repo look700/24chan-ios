@@ -240,4 +240,6 @@ struct ThreadRef: Hashable {
     let title: String
     /// Необязательная точка входа в тред, например собственный пост из раздела «Мои посты».
     var targetPost: Int? = nil
+    /// Открывать только постоянную локальную копию, не обращаясь к сайту.
+    var isOffline: Bool = false
 }

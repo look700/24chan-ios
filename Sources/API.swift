@@ -461,29 +461,35 @@ final class API {
         // а видео/аудио — как локальные file URL без сетевого подключения.
         let posts = (try? JSONDecoder().decode(ThreadResponse.self, from: data).threads.first?.posts) ?? []
         let files = posts.flatMap { $0.files }
+        // Сохраняем и оригинал, и миниатюру: список постов должен выглядеть
+        // полноценно даже при отсутствии сети, ещё до открытия просмотрщика.
+        let resources: [(path: String, expectedSizeKB: Int)] = files.flatMap { file in
+            [
+                (path: file.path, expectedSizeKB: file.size),
+                (path: file.thumbnail, expectedSizeKB: 0)
+            ]
+        }
         var seen = Set<String>()
         var totalBytes = data.count
         var missingFiles = 0
-        for file in files {
+        for resource in resources {
             try Task.checkCancellation()
-            guard let mediaURL = url(file.path) else {
-                let invalidKey = "invalid:\(file.path)"
+            guard !resource.path.isEmpty else { continue }
+            guard let mediaURL = url(resource.path) else {
+                let invalidKey = "invalid:\(resource.path)"
                 if seen.insert(invalidKey).inserted { missingFiles += 1 }
                 continue
             }
             let mediaKey = mediaURL.absoluteString
-            // Разные варианты пути могут указывать на один и тот же URL.
-            // Считаем и скачиваем такой файл только один раз.
+            // Один и тот же URL может использоваться как оригинал и миниатюра.
             guard seen.insert(mediaKey).inserted else { continue }
-            // Не читаем уже сохранённое видео целиком в RAM только ради проверки наличия.
             if let existingURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
                 totalBytes += (try? existingURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 continue
             }
-            // Оставляем запас свободного места для временных файлов и работы iOS.
-            // Размер вложения приходит от API в килобайтах.
-            if let available = DiskCache.availableCapacityBytes(), file.size > 0 {
-                let expected = Double(file.size) * 1024
+            // Размер оригинала известен API в КБ; размер миниатюры заранее неизвестен.
+            if let available = DiskCache.availableCapacityBytes(), resource.expectedSizeKB > 0 {
+                let expected = Double(resource.expectedSizeKB) * 1024
                 let reserve = 16.0 * 1024 * 1024
                 if Double(available) < expected * 1.15 + reserve {
                     missingFiles += 1
@@ -507,6 +513,25 @@ final class API {
             }
         }
         return ArchiveResult(bytes: totalBytes, missingFiles: missingFiles)
+    }
+
+    /// Чтение и декодирование постоянной копии на utility-потоке.
+    func cachedArchivedThreadAsync(board: String, num: Int) async -> [Post]? {
+        let cacheKey = cacheStorageKey(board: board, resource: String(num))
+        let worker = Task.detached(priority: .utility) { () -> [Post]? in
+            guard !Task.isCancelled,
+                  let data = DiskCache.read("archiveThreads", key: cacheKey),
+                  !Task.isCancelled,
+                  let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: data),
+                  let posts = decoded.threads.first?.posts,
+                  !posts.isEmpty else { return nil }
+            return posts
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     /// Только постоянная копия треда из архива — без подмены обычным кэшем.

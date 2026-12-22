@@ -11,6 +11,8 @@ private struct SettingsCategoryView: View {
     @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
     @ObservedObject private var store = AppStore.shared
+    @StateObject private var offlineArchive = OfflineArchiveStore.shared
+    @State private var confirmDeleteAllDownloads = false
     @State private var info: String?
     @AppStorage("appLock") private var appLock = false
     @AppStorage("postFontSize") private var postFontSize = 17.0
@@ -232,6 +234,15 @@ private struct SettingsCategoryView: View {
                         }
                     }
                     .disabled(clearingCache)
+                    Button(role: .destructive) {
+                        confirmDeleteAllDownloads = true
+                    } label: {
+                        Label(
+                            "Удалить все скачанные треды (\(offlineArchive.entries.count))",
+                            systemImage: "trash"
+                        )
+                    }
+                    .disabled(offlineArchive.entries.isEmpty)
                     if !disableHistory {
                         Button("Очистить историю") {
                             store.history = []
@@ -384,6 +395,19 @@ private struct SettingsCategoryView: View {
                     let size = await Task.detached { DiskCache.totalSize() }.value
                     cacheSize = size
                 }
+            }
+            .confirmationDialog(
+                "Удалить все скачанные треды?",
+                isPresented: $confirmDeleteAllDownloads,
+                titleVisibility: .visible
+            ) {
+                Button("Удалить все скачанные треды", role: .destructive) {
+                    offlineArchive.removeAll()
+                    info = "Скачанные треды удалены. Закладки не затронуты; файлы очищаются в фоне."
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Будут удалены локальные копии всех тредов и вложения, которые больше не используются другими архивами.")
             }
             .alert("Готово", isPresented: Binding(
                 get: { info != nil },
