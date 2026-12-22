@@ -128,7 +128,8 @@ struct PostView: View {
             if !post.files.isEmpty && !hideMedia {
                 if expand && !disableMedia {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(post.files.enumerated()), id: \.element.id) { idx, f in
+                        ForEach(post.files.indices, id: \.self) { idx in
+                            let f = post.files[idx]
                             ExpandedMedia(file: f, isOffline: isOffline) { openFile(idx, f) }
                         }
                     }
@@ -144,7 +145,8 @@ struct PostView: View {
                         alignment: .leading,
                         spacing: 8
                     ) {
-                        ForEach(Array(post.files.enumerated()), id: \.element.id) { idx, f in
+                        ForEach(post.files.indices, id: \.self) { idx in
+                            let f = post.files[idx]
                             Thumb(file: f, isOffline: isOffline)
                                 .contentShape(Rectangle())
                                 .onTapGesture { openFile(idx, f) }

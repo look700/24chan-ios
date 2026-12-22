@@ -131,9 +131,9 @@ struct GalleryView: View {
                             Button {
                                 Task { await saveToFiles(savableFiles) }
                             } label: {
-                                Label("Все в Файлы (\(savable.count))", systemImage: "folder")
+                                Label("Все в Файлы (\(savableFiles.count))", systemImage: "folder")
                             }
-                            .disabled(savable.isEmpty || saving)
+                            .disabled(savableFiles.isEmpty || saving)
                         } label: {
                             Text("Сохранить")
                         }
@@ -153,15 +153,15 @@ struct GalleryView: View {
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
-                        Button("Все") { selected = Set(visibleFiles.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }.map { $0.id }) }
+                        Button("Все") { selected = Set(displayedFiles.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }.map { $0.id }) }
                         Spacer()
                         Button("В Файлы (\(selected.count))") {
-                            let picked = visibleFiles.filter { selected.contains($0.id) }
+                            let picked = displayedFiles.filter { selected.contains($0.id) }
                             Task { await saveToFiles(picked) }
                         }
                         .disabled(selected.isEmpty || saving)
                         Button("В Фото (\(selected.count))") {
-                            let picked = visibleFiles.filter { selected.contains($0.id) }
+                            let picked = displayedFiles.filter { selected.contains($0.id) }
                             Task { await save(picked) }
                         }
                         .disabled(selected.isEmpty || saving)
