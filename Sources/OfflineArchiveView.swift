@@ -43,257 +43,320 @@ struct OfflineArchiveView: View {
     }
 
     var body: some View {
-        List(selection: $selectedIDs) {
-            if filteredEntries.isEmpty {
-                EmptyStateView(
-                    icon: search.isEmpty ? "archivebox" : "magnifyingglass",
-                    title: search.isEmpty ? "Нет скачанных тредов" : "Ничего не найдено",
-                    message: search.isEmpty
-                        ? "Откройте тред и нажмите «Скачать тред». Его посты и вложения будут сохранены на устройстве."
-                        : "Измените поисковый запрос."
-                )
-                .listRowBackground(Color.clear)
-            } else {
-                Section {
-                    HStack {
-                        Label("Размер загрузок", systemImage: "externaldrive")
-                        Spacer()
-                        Text(integrity.map { DiskCache.sizeText($0.bytes) } ?? "Проверка…")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    if let free = integrity?.freeBytes {
-                        HStack {
-                            Label("Свободно на устройстве", systemImage: "internaldrive")
-                            Spacer()
-                            Text(DiskCache.sizeText(free))
-                                .monospacedDigit()
-                                .foregroundStyle(free < 512 * 1024 * 1024 ? Color.orange : Color.secondary)
-                        }
-                        if free < 512 * 1024 * 1024 {
-                            Text("На устройстве мало свободного места. Большие треды могут сохраниться не полностью.")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
+        archiveList
+            .listStyle(.insetGrouped)
+            .task(id: archive.entries) { await refreshIntegrity() }
+            .toolbar {
+                if !archive.entries.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button(editMode == .active ? "Готово" : "Выбрать") {
+                            editMode = editMode == .active ? .inactive : .active
+                            if editMode == .inactive { selectedIDs.removeAll() }
                         }
                     }
-                    let missingThreads = integrity?.missingThreads.count ?? 0
-                    let missingFiles = integrity?.missingFiles ?? 0
-                    HStack {
-                        Label("Скачано: \(archive.entries.count)", systemImage: "text.bubble")
-                        Spacer()
-                        if integrity == nil {
-                            ProgressView()
-                        } else if missingThreads + missingFiles == 0 {
-                            Label("Всё на месте", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                        } else {
-                            Label("Проблем: \(missingThreads + missingFiles)", systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                    .font(.caption)
-                    Text("Долгое нажатие по треду позволяет выбрать его для пакетного удаления. Скачанные копии не удаляются очисткой кэша.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
-
-                ForEach(filteredEntries) { entry in
-                    NavigationLink(value: entry.ref) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
-                                    .lineLimit(2)
-                                Spacer(minLength: 4)
-                                if integrity?.missingThreads.contains(entry.id) == true {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .foregroundStyle(.orange)
-                                        .accessibilityLabel("Нет сохранённой копии треда")
-                                } else if let missing = integrity?.missingByEntry[entry.id] {
-                                    if missing == 0 {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(.green)
-                                            .accessibilityLabel("Все вложения сохранены")
-                                    } else {
-                                        Text("Нет файлов: \(missing)")
-                                            .font(.caption2.bold())
-                                            .foregroundStyle(.orange)
-                                    }
-                                } else {
-                                    ProgressView().controlSize(.small)
-                                }
-                            }
-                            HStack(spacing: 6) {
-                                Text("/\(entry.board)/")
-                                    .font(.system(.caption, design: .monospaced))
-                                Text("№ \(entry.num)")
-                                    .font(.caption.monospacedDigit())
-                                Text("·")
-                                Text("Скачан ")
-                                    .font(.caption)
-                                Text(entry.archivedAt, style: .relative)
-                                    .font(.caption)
-                            }
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-                    .contextMenu {
-                        Button {
-                            selectedIDs.insert(entry.id)
-                            editMode = .active
-                        } label: {
-                            Label("Выбрать", systemImage: "checkmark.circle")
-                        }
+                if !selectedIDs.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button(role: .destructive) {
-                            pendingDelete = entry
+                            confirmDeleteSelected = true
                         } label: {
-                            Label("Удалить скачанный тред", systemImage: "trash")
-                        }
-                        Button {
-                            guard retryingID == nil else { return }
-                            retryingID = entry.id
-                            Task {
-                                defer { retryingID = nil }
-                                do {
-                                    let result = try await API.shared.archiveThread(board: entry.board, num: entry.num)
-                                    archive.add(entry.ref)
-                                    archiveMessage = result.missingFiles == 0
-                                        ? "Копия обновлена. Все вложения сохранены."
-                                        : "Тред сохранён, но не удалось загрузить ресурсов: \(result.missingFiles). Можно повторить попытку."
-                                } catch {
-                                    archiveMessage = "Не удалось обновить копию: \(error.localizedDescription)"
-                                }
-                            }
-                        } label: {
-                            Label("Дозагрузить недостающие файлы", systemImage: "arrow.down.circle")
-                        }
-                        .disabled(retryingID != nil)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            archive.remove(entry)
-                        } label: {
-                            Label("Удалить", systemImage: "trash")
+                            Label("Удалить (\(selectedIDs.count))", systemImage: "trash")
                         }
                     }
                 }
             }
-        }
-        .environment(\.editMode, $editMode)
-        .listStyle(.insetGrouped)
-        .task(id: archive.entries) {
-            integrity = nil
-            let entries = archive.entries.map {
-                ArchiveEntryLookup(id: $0.id, board: $0.board, num: $0.num)
+            .onChange(of: archive.entries) { entries in
+                selectedIDs.formIntersection(Set(entries.map(\.id)))
             }
-            let worker = Task.detached(priority: .utility) { () -> ArchiveIntegritySnapshot in
-                let bytes = DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")
-                let freeBytes = DiskCache.availableCapacityBytes()
-                var missingThreads = Set<String>()
-                var missingByEntry: [String: Int] = [:]
-                var allMissingFiles = Set<String>()
-
-                for entry in entries {
-                    guard !Task.isCancelled else { break }
-                    guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else {
-                        missingThreads.insert(entry.id)
-                        continue
-                    }
-                    var entryMissing = Set<String>()
-                    for post in posts {
-                        for file in post.files {
-                            for path in [file.path, file.thumbnail] where !path.isEmpty {
-                                guard !Task.isCancelled else { break }
-                                let key = API.shared.url(path)?.absoluteString
-                                    ?? "invalid:\(entry.id):\(path)"
-                                if key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil {
-                                    entryMissing.insert(key)
-                                    allMissingFiles.insert(key)
-                                }
-                            }
-                        }
-                        if Task.isCancelled { break }
-                    }
-                    missingByEntry[entry.id] = entryMissing.count
-                }
-
-                return ArchiveIntegritySnapshot(
-                    bytes: bytes,
-                    freeBytes: freeBytes,
-                    missingThreads: missingThreads,
-                    missingByEntry: missingByEntry,
-                    missingFiles: allMissingFiles.count
-                )
-            }
-            let snapshot = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
-            guard !Task.isCancelled else { return }
-            integrity = snapshot
-        }
-        .toolbar {
-            if !archive.entries.isEmpty {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(editMode == .active ? "Готово" : "Выбрать") {
-                        editMode = editMode == .active ? .inactive : .active
-                        if editMode == .inactive { selectedIDs.removeAll() }
-                    }
-                }
-            }
-            if !selectedIDs.isEmpty {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(role: .destructive) {
-                        confirmDeleteSelected = true
-                    } label: {
-                        Label("Удалить (\(selectedIDs.count))", systemImage: "trash")
-                    }
-                }
-            }
-        }
-        .onChange(of: archive.entries) { entries in
-            selectedIDs.formIntersection(Set(entries.map(\.id)))
-        }
-        .onChange(of: editMode) { mode in
-            if mode == .inactive { selectedIDs.removeAll() }
-        }
-        .confirmationDialog(
-            "Удалить выбранные скачанные треды?",
-            isPresented: $confirmDeleteSelected,
-            titleVisibility: .visible
-        ) {
-            Button("Удалить (\(selectedEntries.count))", role: .destructive) {
-                archive.remove(selectedEntries)
+            .onChange(of: search) { _ in
                 selectedIDs.removeAll()
                 editMode = .inactive
             }
-            Button("Отмена", role: .cancel) {}
-        } message: {
-            Text("Закладки останутся. Будут удалены только локальные копии и неиспользуемые вложения.")
-        }
-        .confirmationDialog(
-            "Удалить скачанный тред?",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Удалить", role: .destructive) {
-                if let pendingDelete { archive.remove(pendingDelete) }
-                pendingDelete = nil
+            .onChange(of: editMode) { mode in
+                if mode == .inactive { selectedIDs.removeAll() }
             }
-            Button("Отмена", role: .cancel) { pendingDelete = nil }
-        } message: {
-            Text("Будет удалена локальная копия. Закладка на этот тред, если она есть, останется.")
+            .confirmationDialog(
+                "Удалить выбранные скачанные треды?",
+                isPresented: $confirmDeleteSelected,
+                titleVisibility: .visible
+            ) {
+                Button("Удалить (\(selectedEntries.count))", role: .destructive) {
+                    archive.remove(selectedEntries)
+                    selectedIDs.removeAll()
+                    editMode = .inactive
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Закладки останутся. Будут удалены только локальные копии и неиспользуемые вложения.")
+            }
+            .confirmationDialog(
+                "Удалить скачанный тред?",
+                isPresented: Binding(
+                    get: { pendingDelete != nil },
+                    set: { if !$0 { pendingDelete = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Удалить", role: .destructive) {
+                    if let pendingDelete { archive.remove(pendingDelete) }
+                    pendingDelete = nil
+                }
+                Button("Отмена", role: .cancel) { pendingDelete = nil }
+            } message: {
+                Text("Будет удалена локальная копия. Закладка на этот тред, если она есть, останется.")
+            }
+            .alert("Скачанные треды", isPresented: Binding(
+                get: { archiveMessage != nil },
+                set: { if !$0 { archiveMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { archiveMessage = nil }
+            } message: {
+                Text(archiveMessage ?? "")
+            }
+    }
+
+    private var archiveList: some View {
+        List {
+            if filteredEntries.isEmpty {
+                emptyState
+            } else {
+                Section { archiveSummary }
+                ForEach(filteredEntries) { entry in
+                    archiveEntryRow(entry)
+                }
+            }
         }
-        .alert("Скачанные треды", isPresented: Binding(
-            get: { archiveMessage != nil },
-            set: { if !$0 { archiveMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { archiveMessage = nil }
-        } message: {
-            Text(archiveMessage ?? "")
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        EmptyStateView(
+            icon: search.isEmpty ? "archivebox" : "magnifyingglass",
+            title: search.isEmpty ? "Нет скачанных тредов" : "Ничего не найдено",
+            message: search.isEmpty
+                ? "Откройте тред и нажмите «Скачать тред». Его посты и вложения будут сохранены на устройстве."
+                : "Измените поисковый запрос."
+        )
+        .listRowBackground(Color.clear)
+    }
+
+    private var archiveSummary: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Размер загрузок", systemImage: "externaldrive")
+                Spacer()
+                Text(integrity.map { DiskCache.sizeText($0.bytes) } ?? "Проверка…")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            if let free = integrity?.freeBytes {
+                HStack {
+                    Label("Свободно на устройстве", systemImage: "internaldrive")
+                    Spacer()
+                    Text(DiskCache.sizeText(free))
+                        .monospacedDigit()
+                        .foregroundStyle(free < 512 * 1024 * 1024 ? Color.orange : Color.secondary)
+                }
+                if free < 512 * 1024 * 1024 {
+                    Text("На устройстве мало свободного места. Большие треды могут сохраниться не полностью.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+            let missingThreads = integrity?.missingThreads.count ?? 0
+            let missingFiles = integrity?.missingFiles ?? 0
+            HStack {
+                Label("Скачано: \(archive.entries.count)", systemImage: "text.bubble")
+                Spacer()
+                if integrity == nil {
+                    ProgressView()
+                } else if missingThreads + missingFiles == 0 {
+                    Label("Всё на месте", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    Label("Проблем: \(missingThreads + missingFiles)", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+            .font(.caption)
+            Text("Долгое нажатие по треду позволяет выбрать его для пакетного удаления. Скачанные копии не удаляются очисткой кэша.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder
+    private func archiveEntryRow(_ entry: OfflineArchiveEntry) -> some View {
+        Group {
+            if editMode == .active {
+                Button {
+                    toggleSelection(entry)
+                } label: {
+                    archiveRow(entry)
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: entry.ref) {
+                    archiveRow(entry)
+                }
+            }
+        }
+        .contextMenu {
+            Button {
+                if editMode == .active {
+                    toggleSelection(entry)
+                } else {
+                    selectedIDs.insert(entry.id)
+                    editMode = .active
+                }
+            } label: {
+                Label(
+                    selectedIDs.contains(entry.id) ? "Снять выбор" : "Выбрать",
+                    systemImage: selectedIDs.contains(entry.id) ? "checkmark.circle.fill" : "checkmark.circle"
+                )
+            }
+            Button(role: .destructive) {
+                pendingDelete = entry
+            } label: {
+                Label("Удалить скачанный тред", systemImage: "trash")
+            }
+            Button {
+                guard retryingID == nil else { return }
+                retryingID = entry.id
+                Task {
+                    defer { retryingID = nil }
+                    do {
+                        let result = try await API.shared.archiveThread(board: entry.board, num: entry.num)
+                        archive.add(entry.ref)
+                        archiveMessage = result.missingFiles == 0
+                            ? "Копия обновлена. Все вложения сохранены."
+                            : "Тред сохранён, но не удалось загрузить ресурсов: \(result.missingFiles). Можно повторить попытку."
+                    } catch {
+                        archiveMessage = "Не удалось обновить копию: \(error.localizedDescription)"
+                    }
+                }
+            } label: {
+                Label("Дозагрузить недостающие файлы", systemImage: "arrow.down.circle")
+            }
+            .disabled(retryingID != nil || PrivacyMode.isEnabled)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if editMode == .inactive {
+                Button(role: .destructive) {
+                    archive.remove(entry)
+                } label: {
+                    Label("Удалить", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func archiveRow(_ entry: OfflineArchiveEntry) -> some View {
+        HStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    if integrity?.missingThreads.contains(entry.id) == true {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Нет сохранённой копии треда")
+                    } else if let missing = integrity?.missingByEntry[entry.id] {
+                        if missing == 0 {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                                .accessibilityLabel("Все вложения сохранены")
+                        } else {
+                            Text("Нет файлов: \(missing)")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.orange)
+                        }
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Text("/\(entry.board)/")
+                        .font(.system(.caption, design: .monospaced))
+                    Text("№ \(entry.num)")
+                        .font(.caption.monospacedDigit())
+                    Text("·")
+                    Text("Скачан ")
+                        .font(.caption)
+                    Text(entry.archivedAt, style: .relative)
+                        .font(.caption)
+                }
+                .foregroundStyle(.secondary)
+            }
+            if editMode == .active {
+                Image(systemName: selectedIDs.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selectedIDs.contains(entry.id) ? Color.accentColor : Color.secondary)
+                    .padding(.leading, 4)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func toggleSelection(_ entry: OfflineArchiveEntry) {
+        if selectedIDs.contains(entry.id) {
+            selectedIDs.remove(entry.id)
+        } else {
+            selectedIDs.insert(entry.id)
+        }
+    }
+
+    private func refreshIntegrity() async {
+        integrity = nil
+        let entries = archive.entries.map {
+            ArchiveEntryLookup(id: $0.id, board: $0.board, num: $0.num)
+        }
+        let worker = Task.detached(priority: .utility) { () -> ArchiveIntegritySnapshot in
+            let bytes = DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia")
+            let freeBytes = DiskCache.availableCapacityBytes()
+            var missingThreads = Set<String>()
+            var missingByEntry: [String: Int] = [:]
+            var allMissingFiles = Set<String>()
+
+            for entry in entries {
+                guard !Task.isCancelled else { break }
+                guard let posts = API.shared.cachedArchivedThread(board: entry.board, num: entry.num) else {
+                    missingThreads.insert(entry.id)
+                    continue
+                }
+                var entryMissing = Set<String>()
+                for post in posts {
+                    for file in post.files {
+                        for path in [file.path, file.thumbnail] where !path.isEmpty {
+                            guard !Task.isCancelled else { break }
+                            let key = API.shared.url(path)?.absoluteString
+                                ?? "invalid:\(entry.id):\(path)"
+                            if key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil {
+                                entryMissing.insert(key)
+                                allMissingFiles.insert(key)
+                            }
+                        }
+                    }
+                    if Task.isCancelled { break }
+                }
+                missingByEntry[entry.id] = entryMissing.count
+            }
+
+            return ArchiveIntegritySnapshot(
+                bytes: bytes,
+                freeBytes: freeBytes,
+                missingThreads: missingThreads,
+                missingByEntry: missingByEntry,
+                missingFiles: allMissingFiles.count
+            )
+        }
+        let snapshot = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        guard !Task.isCancelled else { return }
+        integrity = snapshot
     }
 }
