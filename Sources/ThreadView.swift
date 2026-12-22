@@ -602,7 +602,7 @@ struct ThreadView: View {
                                 Text("Подробно").tag(2)
                             }
                             Toggle(isOn: $readingHideMedia) {
-                                Label("Скрывать медиа при чтении", systemImage: "photo.slash")
+                                Label("Скрывать медиа при чтении", systemImage: "eye.slash")
                             }
                             Toggle(isOn: $showFilteredPosts) {
                                 Label("Показывать скрытые фильтрами", systemImage: "eye")

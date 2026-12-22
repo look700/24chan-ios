@@ -89,7 +89,7 @@ final class AppStore: ObservableObject {
     @Published var collapsedThreads: Set<String> = [] {
         didSet { if !isReloading { AppStore.save(collapsedThreads, "collapsedThreads") } }
     }
-    @Published var filterRules: [ContentFilterRule] = {
+    @Published var filterRules: [ContentFilterRule] = [] {
         didSet { if !isReloading { AppStore.save(filterRules, "contentFilterRules") } }
     }
     @Published var filterExceptions: Set<String> = [] {
