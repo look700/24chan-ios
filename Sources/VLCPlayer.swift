@@ -332,9 +332,9 @@ struct VLCPage: View {
             progress: Binding(get: { vc.position }, set: { vc.seek(to: $0) }),
             timeText: vc.timeText,
             isPlaying: vc.isPlaying,
-            isSeekEnabled: vc.canSeek,
             onToggle: { vc.toggle() },
-            onSeek: { vc.seek(to: $0) }
+            onSeek: { vc.seek(to: $0) },
+            isSeekEnabled: vc.canSeek
         )
         .opacity(vc.failed ? 0.45 : 1)
     }
@@ -379,4 +379,4 @@ struct VideoPage: View {
     var body: some View {
         VLCPage(url: url, isActive: isActive, muted: muted, memoryURL: url)
     }
-}}
+}
