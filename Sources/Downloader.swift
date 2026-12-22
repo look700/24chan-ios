@@ -63,12 +63,9 @@ enum Downloader {
                 guard FileManager.default.fileExists(atPath: remote.path) else { throw APIError.empty }
                 try FileManager.default.copyItem(at: remote, to: dest)
             } else {
-                let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
+                let (tmp, _) = try await API.shared.download(remote)
                 defer { try? FileManager.default.removeItem(at: tmp) }
                 try Task.checkCancellation()
-                if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-                    throw APIError.http(h.statusCode)
-                }
                 try FileManager.default.moveItem(at: tmp, to: dest)
             }
             return dest
@@ -104,12 +101,8 @@ enum Downloader {
         // URLSession's async download API propagates task cancellation to the
         // underlying URLSessionTask. Check again before moving the temp file so
         // a cancelled download can never be committed as a completed file.
-        let (tmp, resp) = try await URLSession.shared.download(for: API.shared.request(remote))
+        let (tmp, _) = try await API.shared.download(remote)
         defer { try? FileManager.default.removeItem(at: tmp) }
-        try Task.checkCancellation()
-        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-            throw APIError.http(h.statusCode)
-        }
         try Task.checkCancellation()
         do {
             try FileManager.default.moveItem(at: tmp, to: dest)

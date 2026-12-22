@@ -231,7 +231,10 @@ enum PostingAPI {
     private static func fetchJSON(_ req: URLRequest) async throws -> [String: Any] {
         do {
             let (d, resp) = try await URLSession.shared.data(for: req)
-            if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+            guard let h = resp as? HTTPURLResponse else {
+                throw PostingError(text: "Сервер вернул некорректный сетевой ответ.")
+            }
+            if !(200..<300).contains(h.statusCode) {
                 AppLog.add("сеть", "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? ""): HTTP \(h.statusCode)")
                 if let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
                     throw PostingError(text: errorText(obj))

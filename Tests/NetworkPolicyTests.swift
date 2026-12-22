@@ -31,6 +31,16 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertFalse(API.shouldRetry(APIError.badURL))
         XCTAssertFalse(API.shouldRetry(URLError(.cancelled)))
         XCTAssertFalse(API.shouldRetry(URLError(.badURL)))
+        XCTAssertTrue(API.shouldRetry(APIError.empty))
+        XCTAssertFalse(API.shouldRetry(APIError.invalidResponse))
+    }
+
+    func testRetryAfterAcceptsSecondsAndHTTPDate() {
+        XCTAssertEqual(API.retryAfterInterval("3") ?? -1, 3, accuracy: 0.001)
+        XCTAssertEqual(API.retryAfterInterval("0") ?? -1, 0, accuracy: 0.001)
+        XCTAssertNil(API.retryAfterInterval("not-a-date"))
+        XCTAssertNil(API.retryAfterInterval("-2"))
+        XCTAssertNotNil(API.retryAfterInterval("Wed, 21 Oct 2037 07:28:00 GMT"))
     }
 
     func testURLBuilderRejectsInsecureAndCrossHostRelativeURLs() {

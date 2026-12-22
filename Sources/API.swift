@@ -4,12 +4,14 @@ enum APIError: LocalizedError {
     case http(Int)
     case badURL
     case empty
+    case invalidResponse
 
     var errorDescription: String? {
         switch self {
         case .http(let code): return code == 404 ? "Не найдено (404). Тред мог утонуть." : "Ошибка сервера: \(code)"
         case .badURL: return "Неверный адрес"
         case .empty: return "Пустой ответ сервера"
+        case .invalidResponse: return "Сервер вернул некорректный сетевой ответ"
         }
     }
 }
@@ -151,18 +153,20 @@ final class API {
     // MARK: 4chan
 
     func fourBoards() async -> [Board]? {
+        let requestID = beginCacheRequest("boards:4chan")
+        defer { finishCacheRequest(requestID, for: "boards:4chan") }
         guard !Task.isCancelled,
               let url = URL(string: FourChan.apiHost + "/boards.json"),
               let data = try? await data(url),
               !Task.isCancelled,
               let list = FourChan.parseBoards(data) else { return nil }
-        cacheBoards(list, source: "4chan")
+        cacheBoards(list, source: "4chan", requestID: requestID)
         return list
     }
 
-    private func cacheBoards(_ boards: [Board], source: String) {
+    private func cacheBoards(_ boards: [Board], source: String, requestID: UUID) {
         guard let data = try? JSONEncoder().encode(boards) else { return }
-        DiskCache.write("boards", key: source, data: data)
+        writeCacheIfLatest(requestID, for: "boards:\(source)", category: "boards", key: source, data: data)
     }
 
     /// Последний успешно загруженный список досок для офлайн-режима.
@@ -196,10 +200,14 @@ final class API {
     /// Повторяет только безопасные GET-запросы при временных сетевых и серверных сбоях.
     static func shouldRetry(_ error: Error) -> Bool {
         if let apiError = error as? APIError {
-            if case .http(let code) = apiError {
+            switch apiError {
+            case .http(let code):
                 return [408, 425, 429, 500, 502, 503, 504].contains(code)
+            case .empty:
+                return true
+            default:
+                return false
             }
-            return false
         }
         guard let urlError = error as? URLError else { return false }
         switch urlError.code {
@@ -212,8 +220,8 @@ final class API {
         }
     }
 
-    private static func retryAfterInterval(_ value: String) -> TimeInterval? {
-        if let seconds = TimeInterval(value), seconds > 0 { return seconds }
+    static func retryAfterInterval(_ value: String) -> TimeInterval? {
+        if let seconds = TimeInterval(value), seconds >= 0 { return seconds }
         // Retry-After также может содержать HTTP-date, а не только число секунд.
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -237,14 +245,17 @@ final class API {
             var retryAfter: TimeInterval?
             do {
                 let (data, response) = try await URLSession.shared.data(for: request(url))
-                if let http = response as? HTTPURLResponse,
-                   !(200..<300).contains(http.statusCode) {
+                guard let http = response as? HTTPURLResponse else {
+                    throw APIError.invalidResponse
+                }
+                if !(200..<300).contains(http.statusCode) {
                     if http.statusCode == 429,
                        let value = http.value(forHTTPHeaderField: "Retry-After") {
                         retryAfter = Self.retryAfterInterval(value)
                     }
                     throw APIError.http(http.statusCode)
                 }
+                guard !data.isEmpty else { throw APIError.empty }
                 return data
             } catch {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled {
@@ -263,6 +274,37 @@ final class API {
         throw APIError.empty
     }
 
+    /// Загружает GET-файл с той же политикой повторов, что и JSON/API-запросы.
+    /// Временный файл удаляется при HTTP-ошибке, отмене и перед каждой повторной попыткой.
+    func download(_ url: URL) async throws -> (URL, HTTPURLResponse) {
+        for attempt in 0..<3 {
+            var retryAfter: TimeInterval?
+            var temporaryURL: URL?
+            do {
+                let (fileURL, response) = try await URLSession.shared.download(for: request(url))
+                temporaryURL = fileURL
+                guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+                guard (200..<300).contains(http.statusCode) else {
+                    if http.statusCode == 429, let value = http.value(forHTTPHeaderField: "Retry-After") {
+                        retryAfter = Self.retryAfterInterval(value)
+                    }
+                    throw APIError.http(http.statusCode)
+                }
+                try Task.checkCancellation()
+                return (fileURL, http)
+            } catch {
+                if let temporaryURL { try? FileManager.default.removeItem(at: temporaryURL) }
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+                guard attempt < 2, Self.shouldRetry(error) else {
+                    logNet(error.localizedDescription, url)
+                    throw error
+                }
+                logNet("\(error.localizedDescription) — повтор \(attempt + 1)/2", url)
+                try await Task.sleep(nanoseconds: Self.retryDelayNanoseconds(attempt: attempt, retryAfter: retryAfter))
+            }
+        }
+        throw APIError.empty
+    }
     /// Пишет в журнал сетевую ошибку (для картинок и видео 404 не считается ошибкой).
     private func logNet(_ text: String, _ url: URL) {
         let ext = url.pathExtension.lowercased()
@@ -283,6 +325,8 @@ final class API {
     // MARK: Доски
 
     func boards() async -> [Board]? {
+        let requestID = beginCacheRequest("boards:2ch")
+        defer { finishCacheRequest(requestID, for: "boards:2ch") }
         for path in ["/api/mobile/v2/boards", "/makaba/mobile.fcgi?task=get_boards"] {
             guard !Task.isCancelled else { return nil }
             guard let url = url(path) else { continue }
@@ -295,7 +339,7 @@ final class API {
             if let arr = try? JSONDecoder().decode([Board].self, from: d) {
                 let list = arr.filter { !$0.id.isEmpty }
                 if !list.isEmpty {
-                    cacheBoards(list, source: "2ch")
+                    cacheBoards(list, source: "2ch", requestID: requestID)
                     return list
                 }
             }
@@ -303,7 +347,7 @@ final class API {
                 let list = dict.values.flatMap { $0 }.filter { !$0.id.isEmpty }
                     .sorted { ($0.category, $0.id) < ($1.category, $1.id) }
                 if !list.isEmpty {
-                    cacheBoards(list, source: "2ch")
+                    cacheBoards(list, source: "2ch", requestID: requestID)
                     return list
                 }
             }
