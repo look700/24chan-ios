@@ -21,6 +21,7 @@ private struct CombinedCatalogResult {
 private final class CombinedCatalogVM: ObservableObject {
     @Published var boards: [Board] = []
     @Published var items: [CombinedCatalogItem] = []
+    @Published private(set) var itemsRevision = 0
     @Published var loadingBoards = false
     @Published var loadingCatalogs = false
     @Published var boardLoadOffline = false
@@ -29,6 +30,7 @@ private final class CombinedCatalogVM: ObservableObject {
 
     private var generation = 0
     private var boardsGeneration = 0
+    private var loadedBoardIDs: Set<String> = []
 
     func loadBoards() async {
         boardsGeneration += 1
@@ -64,8 +66,13 @@ private final class CombinedCatalogVM: ObservableObject {
     func loadCatalogs(for selected: [Board]) async {
         generation += 1
         let request = generation
-        guard !selected.isEmpty else {
+        let selectedIDs = Set(selected.map(\.id))
+        if selectedIDs != loadedBoardIDs {
+            loadedBoardIDs = selectedIDs
             items = []
+            itemsRevision += 1
+        }
+        guard !selected.isEmpty else {
             failedBoards = []
             usedOfflineCache = false
             loadingCatalogs = false
@@ -78,7 +85,6 @@ private final class CombinedCatalogVM: ObservableObject {
         }
         failedBoards = []
         usedOfflineCache = false
-        items = []
         var collectedItems: [CombinedCatalogItem] = []
         var collectedFailedBoards: [String] = []
         var loadedOfflineCache = false
@@ -147,6 +153,7 @@ private final class CombinedCatalogVM: ObservableObject {
         // Публикуем результат одной пачкой: не заставляем SwiftUI перестраивать
         // и повторно фильтровать общий каталог после каждого ответа доски.
         items = collectedItems
+        itemsRevision += 1
         failedBoards = collectedFailedBoards
         usedOfflineCache = loadedOfflineCache
     }
@@ -161,6 +168,8 @@ struct CombinedCatalogView: View {
     @State private var boardsReady = false
     @State private var search = ""
     @State private var rebuildTask: Task<Void, Never>?
+    @State private var filterTask: Task<Void, Never>?
+    @State private var filterGeneration = 0
     @State private var sort = 0
 
     private var selectedBoards: [Board] {
@@ -171,41 +180,93 @@ struct CombinedCatalogView: View {
 
     private var visibleItems: [CombinedCatalogItem] { cachedVisibleItems }
 
-    /// Не пересортировываем тысячи записей при каждом изменении несвязанного
-    /// состояния интерфейса (например, закладок или панели инструментов).
+    /// Фильтрация и сортировка большого объединённого каталога выполняются
+    /// в фоне; старый результат не применяется после смены запроса или настроек.
     private func rebuildVisibleItems() {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let filtered = vm.items.filter { item in
-            !store.isHidden(item.thread, board: item.board.id)
-                && (query.isEmpty
-                    || item.thread.subject.localizedCaseInsensitiveContains(query)
-                    || item.thread.plain.localizedCaseInsensitiveContains(query)
-                    || item.board.id.localizedCaseInsensitiveContains(query)
-                    || item.board.name.localizedCaseInsensitiveContains(query)
-                    || String(item.thread.num).contains(query))
+        filterGeneration &+= 1
+        let request = filterGeneration
+        filterTask?.cancel()
+        filterTask = nil
+
+        let source = vm.items
+        guard !source.isEmpty else {
+            cachedVisibleItems = []
+            return
         }
 
-        switch sort {
-        case 1:
-            cachedVisibleItems = filtered.sorted {
-                $0.thread.postsCount == $1.thread.postsCount
-                    ? $0.thread.timestamp > $1.thread.timestamp
-                    : $0.thread.postsCount > $1.thread.postsCount
+        let words = store.hiddenWords
+        let hidden = store.hiddenThreads
+        let rules = store.filterRules
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ordering = sort
+
+        let worker = Task.detached(priority: .userInitiated) { () -> [CombinedCatalogItem] in
+            var evaluators: [String: ContentFilterEvaluator] = [:]
+            for boardID in Set(source.map { $0.board.id }) {
+                evaluators[boardID] = ContentFilterEvaluator(
+                    board: boardID,
+                    hiddenWords: words,
+                    hiddenThreads: hidden,
+                    exceptions: [],
+                    rules: rules
+                )
             }
-        case 2:
-            cachedVisibleItems = filtered.sorted {
-                $0.thread.filesCount == $1.thread.filesCount
-                    ? $0.thread.timestamp > $1.thread.timestamp
-                    : $0.thread.filesCount > $1.thread.filesCount
+
+            var matching: [CombinedCatalogItem] = []
+            matching.reserveCapacity(source.count)
+            for item in source {
+                guard !Task.isCancelled else { return [] }
+                if evaluators[item.board.id]?.isHidden(item.thread) == true { continue }
+                if !query.isEmpty
+                    && !item.thread.subject.localizedCaseInsensitiveContains(query)
+                    && !item.thread.plain.localizedCaseInsensitiveContains(query)
+                    && !item.board.id.localizedCaseInsensitiveContains(query)
+                    && !item.board.name.localizedCaseInsensitiveContains(query)
+                    && !String(item.thread.num).contains(query) {
+                    continue
+                }
+                matching.append(item)
             }
-        case 3:
-            cachedVisibleItems = filtered.sorted {
-                $0.thread.views == $1.thread.views
-                    ? $0.thread.timestamp > $1.thread.timestamp
-                    : $0.thread.views > $1.thread.views
+
+            guard !Task.isCancelled else { return [] }
+            switch ordering {
+            case 1:
+                matching.sort {
+                    $0.thread.postsCount == $1.thread.postsCount
+                        ? $0.thread.timestamp > $1.thread.timestamp
+                        : $0.thread.postsCount > $1.thread.postsCount
+                }
+            case 2:
+                matching.sort {
+                    $0.thread.filesCount == $1.thread.filesCount
+                        ? $0.thread.timestamp > $1.thread.timestamp
+                        : $0.thread.filesCount > $1.thread.filesCount
+                }
+            case 3:
+                matching.sort {
+                    $0.thread.views == $1.thread.views
+                        ? $0.thread.timestamp > $1.thread.timestamp
+                        : $0.thread.views > $1.thread.views
+                }
+            default:
+                matching.sort {
+                    $0.thread.timestamp == $1.thread.timestamp
+                        ? $0.thread.num > $1.thread.num
+                        : $0.thread.timestamp > $1.thread.timestamp
+                }
             }
-        default:
-            cachedVisibleItems = filtered
+            return matching
+        }
+
+        filterTask = Task { @MainActor in
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled, filterGeneration == request else { return }
+            cachedVisibleItems = result
+            filterTask = nil
         }
     }
 
@@ -312,11 +373,8 @@ struct CombinedCatalogView: View {
 
     var body: some View {
         catalogContent
-        .onAppear { rebuildVisibleItems() }
-        .onChange(of: vm.items.count) { count in
-            if count == 0 { cachedVisibleItems = [] }
-            scheduleVisibleItemsRebuild()
-        }
+        .onAppear { scheduleVisibleItemsRebuild() }
+        .onChange(of: vm.itemsRevision) { _ in scheduleVisibleItemsRebuild() }
         .onChange(of: vm.loadingCatalogs) { loading in
             if !loading { scheduleVisibleItemsRebuild() }
         }
@@ -324,11 +382,14 @@ struct CombinedCatalogView: View {
         .onDisappear {
             rebuildTask?.cancel()
             rebuildTask = nil
+            filterGeneration &+= 1
+            filterTask?.cancel()
+            filterTask = nil
         }
-        .onChange(of: sort) { _ in rebuildVisibleItems() }
-        .onChange(of: store.hiddenThreads) { _ in rebuildVisibleItems() }
-        .onChange(of: store.hiddenWords) { _ in rebuildVisibleItems() }
-        .onChange(of: store.filterRules) { _ in rebuildVisibleItems() }
+        .onChange(of: sort) { _ in scheduleVisibleItemsRebuild() }
+        .onChange(of: store.hiddenThreads) { _ in scheduleVisibleItemsRebuild() }
+        .onChange(of: store.hiddenWords) { _ in scheduleVisibleItemsRebuild() }
+        .onChange(of: store.filterRules) { _ in scheduleVisibleItemsRebuild() }
         .navigationTitle("Общий каталог")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тредам и доскам")
