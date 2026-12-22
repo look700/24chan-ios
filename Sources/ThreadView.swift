@@ -8,7 +8,7 @@ private struct ThreadDerivedData: Sendable {
 
     init(loaded: [Post], previous: [Post]) {
         hasChanges = loaded != previous
-        mediaFiles = loaded.flatMap(\\.files)
+        mediaFiles = loaded.flatMap { $0.files }
         lookup = PostLookup(posts: loaded)
     }
 }
