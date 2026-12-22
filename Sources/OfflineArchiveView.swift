@@ -29,7 +29,7 @@ struct OfflineArchiveView: View {
     var search: String = ""
 
     private var availableBoards: [String] {
-        Array(Set(archive.entries.map(\\.board))).sorted {
+        Array(Set(archive.entries.map(\.board))).sorted {
             displayBoard($0).localizedStandardCompare(displayBoard($1)) == .orderedAscending
         }
     }
@@ -80,20 +80,20 @@ struct OfflineArchiveView: View {
                                     Text("Все доски")
                                 }
                             }
-                            ForEach(availableBoards, id: \\.self) { board in
+                            ForEach(availableBoards, id: \.self) { board in
                                 Button {
                                     selectedBoard = board
                                 } label: {
                                     if selectedBoard == board {
-                                        Label("/\\(board)/", systemImage: "checkmark")
+                                        Label("/\(board)/", systemImage: "checkmark")
                                     } else {
-                                        Text("/\\(board)/")
+                                        Text("/\(board)/")
                                     }
                                 }
                             }
                         } label: {
                             Label(
-                                selectedBoard.map { "/\\($0)/" } ?? "Все доски",
+                                selectedBoard.map { "/\($0)/" } ?? "Все доски",
                                 systemImage: "line.3.horizontal.decrease.circle"
                             )
                         }
