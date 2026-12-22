@@ -349,7 +349,7 @@ struct ThreadView: View {
 
                             if !ref.isOffline {
                                 Button {
-                                    offlineDownloads.start(ref)
+                                    offlineDownloads.request(ref)
                                 } label: {
                                     Label(
                                         offlineDownloads.isActive(ref) ? "Скачивается…" : "Скачать тред",
@@ -403,7 +403,32 @@ struct ThreadView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        
+        .confirmationDialog(
+            offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить скачанный тред?" : "Скачать тред?",
+            isPresented: Binding(
+                get: { offlineDownloads.pendingConfirmation != nil },
+                set: { if !$0 { offlineDownloads.dismissPendingConfirmation() } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить" : "Скачать") {
+                offlineDownloads.confirmPendingDownload()
+            }
+            Button("Отмена", role: .cancel) { offlineDownloads.dismissPendingConfirmation() }
+        } message: {
+            Text(offlineDownloads.pendingConfirmation?.message ?? "")
+        }
+        .alert(
+            "Не удалось подготовить скачивание",
+            isPresented: Binding(
+                get: { offlineDownloads.preparationError != nil },
+                set: { if !$0 { offlineDownloads.dismissPreparationError() } }
+            )
+        ) {
+            Button("ОК") { offlineDownloads.dismissPreparationError() }
+        } message: {
+            Text(offlineDownloads.preparationError ?? "")
+        }
         .onAppear { rebuildVisiblePosts() }
         .onChange(of: vm.postsRevision) { _ in rebuildVisiblePosts() }
         .onChange(of: store.filterRules) { _ in rebuildVisiblePosts() }

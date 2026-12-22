@@ -447,6 +447,40 @@ final class API {
         let missingFiles: Int
     }
 
+    struct ArchiveEstimate: Sendable {
+        let posts: Int
+        let media: Int
+        let bytes: Int
+    }
+
+    /// Получает структуру треда заранее и оценивает объём до начала скачивания.
+    /// Учитываются JSON и известные размеры оригиналов; миниатюры могут немного увеличить итог.
+    func estimateArchiveThread(board: String, num: Int) async throws -> ArchiveEstimate {
+        let key = cacheStorageKey(board: board, resource: String(num))
+        if DiskCache.read("threads", key: key) == nil,
+           DiskCache.read("archiveThreads", key: key) == nil {
+            _ = try await thread(board: board, num: num)
+        }
+        guard let data = DiskCache.read("threads", key: key)
+            ?? DiskCache.read("archiveThreads", key: key) else { throw APIError.empty }
+        let posts = try decode(ThreadResponse.self, from: data, what: "тред \(board)/\(num)").threads.first?.posts ?? []
+        guard !posts.isEmpty else { throw APIError.empty }
+
+        var seen = Set<String>()
+        var mediaCount = 0
+        var mediaBytes = 0
+        for file in posts.flatMap(\.files) {
+            guard let mediaURL = url(file.path) else { continue }
+            let mediaKey = mediaURL.absoluteString
+            guard seen.insert(mediaKey).inserted else { continue }
+            mediaCount += 1
+            if DiskCache.localURL("archiveMedia", key: mediaKey) == nil {
+                mediaBytes += max(0, file.size) * 1024
+            }
+        }
+        return ArchiveEstimate(posts: posts.count, media: mediaCount, bytes: data.count + mediaBytes)
+    }
+
     func archiveThread(
         board: String,
         num: Int,

@@ -139,6 +139,7 @@ struct CatalogView: View {
     let board: Board
     @StateObject private var vm = CatalogVM()
     @ObservedObject private var store = AppStore.shared
+    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @State private var search = ""
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var filterTask: Task<Void, Never>?
@@ -479,6 +480,32 @@ struct CatalogView: View {
                 }
             }
             .toolbar { toolbarItems }
+            .confirmationDialog(
+                offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить скачанный тред?" : "Скачать тред?",
+                isPresented: Binding(
+                    get: { offlineDownloads.pendingConfirmation != nil },
+                    set: { if !$0 { offlineDownloads.dismissPendingConfirmation() } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button(offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить" : "Скачать") {
+                    offlineDownloads.confirmPendingDownload()
+                }
+                Button("Отмена", role: .cancel) { offlineDownloads.dismissPendingConfirmation() }
+            } message: {
+                Text(offlineDownloads.pendingConfirmation?.message ?? "")
+            }
+            .alert(
+                "Не удалось подготовить скачивание",
+                isPresented: Binding(
+                    get: { offlineDownloads.preparationError != nil },
+                    set: { if !$0 { offlineDownloads.dismissPreparationError() } }
+                )
+            ) {
+                Button("ОК") { offlineDownloads.dismissPreparationError() }
+            } message: {
+                Text(offlineDownloads.preparationError ?? "")
+            }
     }
 
     private func listView(threads: [CatalogThread]) -> some View {
@@ -500,7 +527,7 @@ struct CatalogView: View {
                 } else {
                     NavigationLink(value: r) {
                         ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
-                            .padding(.trailing, 52)
+                            .padding(.trailing, 80)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -532,6 +559,18 @@ struct CatalogView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
+                    Button {
+                        offlineDownloads.request(r)
+                    } label: {
+                        Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(offlineDownloads.isDownloaded(r) ? Color.green : Color.secondary)
+                            .frame(width: 23, height: 23)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
+                    .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                 }
                 .padding(.top, 2)
                 .padding(.trailing, 2)
@@ -613,6 +652,18 @@ struct CatalogView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
+                            Button {
+                                offlineDownloads.request(r)
+                            } label: {
+                                Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(offlineDownloads.isDownloaded(r) ? Color.green : Color.secondary)
+                                    .frame(width: 23, height: 23)
+                                    .background(.regularMaterial, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
+                            .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                         }
                         .padding(4)
                     }

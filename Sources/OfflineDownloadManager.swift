@@ -1,5 +1,17 @@
 import SwiftUI
 
+struct OfflineDownloadConfirmation: Identifiable {
+    let ref: ThreadRef
+    let estimate: API.ArchiveEstimate
+    let isUpdate: Bool
+    var id: String { "\(ref.board)/\(ref.num)" }
+
+    var message: String {
+        let action = isUpdate ? "Обновить сохранённую копию" : "Сохранить тред для просмотра без интернета"
+        return "\(action)?\n\(estimate.posts) постов · \(estimate.media) вложений\nПримерный размер: \(DiskCache.sizeText(estimate.bytes)). Миниатюры могут немного увеличить итоговый объём."
+    }
+}
+
 struct OfflineDownloadJob: Identifiable {
     let ref: ThreadRef
     let startedAt: Date
@@ -24,6 +36,9 @@ struct OfflineDownloadJob: Identifiable {
 final class OfflineDownloadManager: ObservableObject {
     static let shared = OfflineDownloadManager()
     @Published private(set) var jobs: [String: OfflineDownloadJob] = [:]
+    @Published private(set) var preparingIDs = Set<String>()
+    @Published var pendingConfirmation: OfflineDownloadConfirmation?
+    @Published var preparationError: String?
     private var controls: [String: ArchiveDownloadControl] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
 
@@ -35,6 +50,45 @@ final class OfflineDownloadManager: ObservableObject {
         guard let job = jobs[key(ref)] else { return false }
         return job.error == nil
     }
+
+    func isPreparing(_ ref: ThreadRef) -> Bool {
+        preparingIDs.contains(key(ref))
+    }
+
+    func isDownloaded(_ ref: ThreadRef) -> Bool {
+        OfflineArchiveStore.shared.entries.contains { $0.id == key(ref) }
+    }
+
+    func request(_ ref: ThreadRef) {
+        guard !PrivacyMode.isEnabled, !isActive(ref), !isPreparing(ref) else { return }
+        let id = key(ref)
+        preparingIDs.insert(id)
+        preparationError = nil
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.preparingIDs.remove(id) }
+            do {
+                let estimate = try await API.shared.estimateArchiveThread(board: ref.board, num: ref.num)
+                guard !Task.isCancelled else { return }
+                self.pendingConfirmation = OfflineDownloadConfirmation(
+                    ref: ref,
+                    estimate: estimate,
+                    isUpdate: self.isDownloaded(ref)
+                )
+            } catch {
+                self.preparationError = "Не удалось получить тред для оценки размера: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func confirmPendingDownload() {
+        guard let confirmation = pendingConfirmation else { return }
+        pendingConfirmation = nil
+        start(confirmation.ref)
+    }
+
+    func dismissPendingConfirmation() { pendingConfirmation = nil }
+    func dismissPreparationError() { preparationError = nil }
 
     func start(_ ref: ThreadRef) {
         guard !PrivacyMode.isEnabled else { return }
