@@ -299,6 +299,31 @@ struct ThreadView: View {
     @State private var scrubbing = false
     @State private var scrubIndex = 0
 
+    private var threadSearchField: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Поиск по тексту, автору и файлам", text: $search)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !search.isEmpty {
+                Button { search = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Очистить поиск")
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.bar)
+    }
+
     private var translationKey: String { "\(ref.board)-\(ref.num)" }
 
     // Derived once when source data or filter settings change, not on every SwiftUI body pass.
@@ -341,6 +366,9 @@ struct ThreadView: View {
     var body: some View {
         ScrollViewReader { proxy in
             content
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    threadSearchField
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if let f = vm.firstNew, vm.newCount > 0 {
                         Button {
@@ -568,7 +596,7 @@ struct ThreadView: View {
         }
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Поиск по тексту, автору и файлам")
+        
         .onAppear { rebuildVisiblePosts() }
         .onChange(of: vm.postsRevision) { _ in rebuildVisiblePosts() }
         .onChange(of: store.filterRules) { _ in rebuildVisiblePosts() }

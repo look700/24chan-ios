@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import AVFoundation
 import WebKit
 
 /// Показывает просмотрщик поверх всего приложения: фон прозрачный, поэтому при закрытии свайпом
@@ -113,9 +114,18 @@ struct MediaViewer: View {
                 topBar
                     .opacity(max(0, 1 - Double(dragOffset) / 150))
 
-                TabView(selection: $index) {
+                TabView(selection: Binding(
+                    get: { current?.id ?? "" },
+                    set: { selectedID in
+                        if let next = state.files.firstIndex(where: { $0.id == selectedID }) {
+                            index = next
+                        }
+                    }
+                )) {
                     ForEach(pageIndices, id: \.self) { i in
-                        page(for: state.files[i], active: i == index).tag(i)
+                        page(for: state.files[i], active: i == index)
+                            .id(state.files[i].id)
+                            .tag(state.files[i].id)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
@@ -348,160 +358,238 @@ extension MediaViewer {
     }
 }
 
-// MARK: - Видео (mp4/mov) и аудио
+// MARK: - Унифицированный видеоплеер (AVPlayer / VLC)
+
+/// Одинаковая панель управления для системного и VLC-декодера.
+struct PlaybackControlBar: View {
+    @Binding var progress: Double
+    let timeText: String
+    let isPlaying: Bool
+    let onToggle: () -> Void
+    let onSeek: (Double) -> Void
+    @State private var isEditing = false
+    @State private var draftProgress = 0.0
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onToggle) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.title3)
+                    .frame(width: 28)
+            }
+            .accessibilityLabel(isPlaying ? "Пауза" : "Воспроизвести")
+
+            Slider(
+                value: Binding(
+                    get: { isEditing ? draftProgress : progress },
+                    set: { draftProgress = $0 }
+                ),
+                in: 0...1,
+                onEditingChanged: { editing in
+                    if editing {
+                        draftProgress = progress
+                        isEditing = true
+                    } else {
+                        isEditing = false
+                        onSeek(draftProgress)
+                    }
+                }
+            )
+            .disabled(timeText == "0:00 / 0:00")
+
+            Text(timeText)
+                .font(.caption.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal)
+        .padding(.bottom, 34)
+    }
+}
+
+/// AVPlayerLayer без системного VideoPlayer overlay: никаких плавающих seek-иконок.
+private final class AVPlayerSurfaceView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    private var videoLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    var player: AVPlayer? {
+        get { videoLayer.player }
+        set {
+            videoLayer.player = newValue
+            videoLayer.videoGravity = .resizeAspect
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+private struct AVPlayerSurface: UIViewRepresentable {
+    let player: AVPlayer?
+
+    func makeUIView(context: Context) -> AVPlayerSurfaceView {
+        let view = AVPlayerSurfaceView()
+        view.player = player
+        return view
+    }
+
+    func updateUIView(_ view: AVPlayerSurfaceView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+}
 
 struct VideoPage: View {
     let url: URL
     let isActive: Bool
     var muted: Bool = false
     var speed: Double = 1.0
+
     @State private var player: AVPlayer?
     @State private var playerURL: URL?
-    @State private var showSeekButtons = true
-    @State private var controlsTask: Task<Void, Never>?
+    @State private var progress = 0.0
+    @State private var duration = 0.0
+    @State private var isPlaying = false
+    @State private var timeObserver: Any?
+
+    private var timeText: String {
+        "\(Self.timeString(progress * duration)) / \(Self.timeString(duration))"
+    }
 
     var body: some View {
-        VideoPlayer(player: player)
-            .simultaneousGesture(TapGesture().onEnded { revealSeekButtons() })
-            .overlay {
-                ZStack {
-                    HStack(spacing: 0) {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { seek(by: -10) }
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { seek(by: 10) }
-                    }
-                    if showSeekButtons {
-                        HStack {
-                            Button {
-                                seek(by: -10)
-                                revealSeekButtons()
-                            } label: {
-                                Image(systemName: "gobackward.10")
-                                    .font(.system(size: 30, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .padding(12)
-                                    .background(.black.opacity(0.35), in: Circle())
-                            }
-                            .accessibilityLabel("Назад на 10 секунд")
-                            Spacer()
-                            Button {
-                                seek(by: 10)
-                                revealSeekButtons()
-                            } label: {
-                                Image(systemName: "goforward.10")
-                                    .font(.system(size: 30, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .padding(12)
-                                    .background(.black.opacity(0.35), in: Circle())
-                            }
-                            .accessibilityLabel("Вперёд на 10 секунд")
-                        }
-                        .padding(.horizontal, 28)
-                        .transition(.opacity)
-                    }
-                }
-            }
-            .onAppear {
-                if isActive {
-                    startPlayback()
-                    revealSeekButtons()
-                }
-            }
-            .onChange(of: isActive) { active in
-                if active {
-                    startPlayback()
-                    revealSeekButtons()
-                } else {
-                    controlsTask?.cancel()
-                    controlsTask = nil
-                    releasePlayback()
-                }
-            }
-            .onChange(of: url) { _ in
-                // SwiftUI может переиспользовать страницу плеера для другого файла.
-                if playerURL != url {
-                    releasePlayback()
-                    if isActive { startPlayback() }
-                }
-            }
-            .onChange(of: muted) { value in player?.isMuted = value }
-            .onChange(of: speed) { value in
-                if let player, player.rate > 0 { player.rate = Float(value) }
-            }
-            .onDisappear {
-                controlsTask?.cancel()
-                controlsTask = nil
-                releasePlayback()
-            }
-    }
+        ZStack(alignment: .bottom) {
+            AVPlayerSurface(player: player)
+                .background(Color.black)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-    private func revealSeekButtons() {
-        controlsTask?.cancel()
-        withAnimation(.easeOut(duration: 0.15)) { showSeekButtons = true }
-        controlsTask = Task {
-            do {
-                try await Task.sleep(nanoseconds: 2_500_000_000)
-            } catch {
-                return
+            if player == nil && isActive {
+                ProgressView().tint(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { showSeekButtons = false }
-            controlsTask = nil
+
+            PlaybackControlBar(
+                progress: $progress,
+                timeText: timeText,
+                isPlaying: isPlaying,
+                onToggle: togglePlayback,
+                onSeek: seek(to:)
+            )
+            .opacity(player == nil ? 0.65 : 1)
         }
+        .background(Color.black)
+        .onAppear { if isActive { startPlayback() } }
+        .onChange(of: isActive) { active in
+            if active { startPlayback() } else { releasePlayback() }
+        }
+        .onChange(of: url) { _ in
+            releasePlayback()
+            if isActive { startPlayback() }
+        }
+        .onChange(of: muted) { value in player?.isMuted = value }
+        .onChange(of: speed) { value in
+            if let player, player.rate > 0 { player.rate = Float(value) }
+        }
+        .onDisappear { releasePlayback() }
     }
 
-    private func seek(by seconds: Double) {
-        guard let player else { return }
-        let current = player.currentTime().seconds
-        guard current.isFinite else { return }
-        let duration = player.currentItem?.duration.seconds ?? .infinity
-        let safeDuration = duration.isFinite && duration >= 0 ? duration : current + seconds
-        let target = max(0, min(current + seconds, safeDuration))
-        guard target.isFinite else { return }
-        player.seek(
-            to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: .zero,
-            toleranceAfter: .zero
-        )
-    }
-
-    /// Не создаём декодер для соседних страниц галереи, пока они не активны.
     private func startPlayback() {
         if let player, playerURL == url {
-            player.play()
+            player.playImmediately(atRate: Float(speed))
+            isPlaying = true
             return
         }
-        if player != nil { releasePlayback() }
+        releasePlayback()
 
-        let newPlayer = AVPlayer(url: url)
-        newPlayer.isMuted = muted
+        let item = AVPlayerItem(url: url)
+        let newPlayer = AVPlayer(playerItem: item)
         if let position = PlaybackMemory.position(for: url) {
             newPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
         }
+        newPlayer.isMuted = muted
+        newPlayer.actionAtItemEnd = .pause
         playerURL = url
         player = newPlayer
-        newPlayer.play()
-        newPlayer.rate = Float(speed)
+        progress = 0
+        duration = 0
+        isPlaying = true
+
+        timeObserver = newPlayer.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { time in
+            let current = time.seconds
+            let total = item.duration.seconds
+            guard current.isFinite, current >= 0 else { return }
+            if total.isFinite, total > 0 {
+                duration = total
+                progress = min(1, max(0, current / total))
+            } else {
+                progress = 0
+            }
+            isPlaying = newPlayer.rate > 0
+        }
+
+        newPlayer.playImmediately(atRate: Float(speed))
     }
 
-    /// Сохраняем позицию именно для того URL, который создал текущий AVPlayer.
+    private func togglePlayback() {
+        guard let player else { return }
+        if player.rate > 0 {
+            player.pause()
+            isPlaying = false
+        } else {
+            player.playImmediately(atRate: Float(speed))
+            isPlaying = true
+        }
+    }
+
+    private func seek(to value: Double) {
+        guard let player, duration.isFinite, duration > 0 else { return }
+        let target = min(1, max(0, value)) * duration
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
+        )
+    }
+
     private func releasePlayback() {
-        if let playerURL { remember(for: playerURL) }
+        if let playerURL, let player, let item = player.currentItem {
+            let current = player.currentTime().seconds
+            let total = item.duration.seconds
+            if current.isFinite, total.isFinite, total > 0 {
+                PlaybackMemory.save(seconds: current, duration: total, for: playerURL)
+            }
+        }
+        if let observer = timeObserver, let player {
+            player.removeTimeObserver(observer)
+        }
+        timeObserver = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
         playerURL = nil
+        progress = 0
+        duration = 0
+        isPlaying = false
     }
 
-    private func remember(for mediaURL: URL) {
-        guard let player, let item = player.currentItem else { return }
-        let duration = item.duration.seconds
-        let current = player.currentTime().seconds
-        guard duration.isFinite, current.isFinite else { return }
-        PlaybackMemory.save(seconds: current, duration: duration, for: mediaURL)
+    private static func timeString(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let value = Int(seconds.rounded(.down))
+        let hours = value / 3600
+        let minutes = (value % 3600) / 60
+        let secs = value % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%d:%02d", minutes, secs)
     }
 }
 

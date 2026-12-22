@@ -211,30 +211,15 @@ struct VLCPage: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 12) {
-            Button { vc.toggle() } label: {
-                Image(systemName: vc.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title3)
-                    .frame(width: 28)
-            }
-            Slider(
-                value: Binding(
-                    get: { vc.position },
-                    set: { newValue in
-                        vc.player.position = Float(newValue)
-                        vc.position = newValue
-                    }
-                ),
-                in: 0...1
-            )
-            Text(vc.timeText)
-                .font(.caption.monospacedDigit())
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal)
-        .padding(.bottom, 34)
+        PlaybackControlBar(
+            progress: Binding(
+                get: { vc.position },
+                set: { vc.position = $0 }
+            ),
+            timeText: vc.timeText,
+            isPlaying: vc.isPlaying,
+            onToggle: { vc.toggle() },
+            onSeek: { vc.player.position = Float($0) }
+        )
     }
 }
