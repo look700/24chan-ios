@@ -613,10 +613,18 @@ final class OfflineArchiveStore: ObservableObject {
 final class ReadStore {
     static let shared = ReadStore()
 
+    private static let persistenceQueue = DispatchQueue(
+        label: "app.reader2ch.read-progress-persistence",
+        qos: .utility
+    )
+    // Доступ к persistedGeneration происходит только внутри persistenceQueue.
+    private static var persistedGeneration: UInt64 = 0
+
     private var data: [String: Int] = [:]
     private var positions: [String: Int] = [:]
     private var saveTask: Task<Void, Never>?
     private var positionSaveTask: Task<Void, Never>?
+    private var persistenceGeneration: UInt64 = 0
     private let storageKey = "readProgress"
     private let positionStorageKey = "threadScrollPositions"
 
@@ -656,10 +664,14 @@ final class ReadStore {
         positions[key(board, num)] = post
         positionSaveTask?.cancel()
         positionSaveTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            guard !Task.isCancelled, let self,
-                  let encoded = try? JSONEncoder().encode(self.positions) else { return }
-            UserDefaults.standard.set(encoded, forKey: self.positionStorageKey)
+            do {
+                try await Task.sleep(nanoseconds: 500_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.enqueuePersistence()
+            self.positionSaveTask = nil
         }
     }
 
@@ -688,35 +700,99 @@ final class ReadStore {
         saveTask = nil
         positionSaveTask?.cancel()
         positionSaveTask = nil
-        persist(force: true)
-        UserDefaults.standard.removeObject(forKey: positionStorageKey)
+
+        persistenceGeneration &+= 1
+        let generation = persistenceGeneration
+        Self.persistenceQueue.sync {
+            guard generation >= Self.persistedGeneration else { return }
+            if let encoded = try? JSONEncoder().encode([String: Int]()) {
+                UserDefaults.standard.set(encoded, forKey: storageKey)
+            }
+            UserDefaults.standard.removeObject(forKey: positionStorageKey)
+            Self.persistedGeneration = generation
+        }
     }
 
     func flush() {
-        // Сбрасываем обе отложенные записи: позиция прокрутки и прогресс чтения
-        // должны переживать быстрый выход из треда и сворачивание приложения.
+        // Сбрасываем обе отложенные записи перед уходом со страницы или сворачиванием.
         saveTask?.cancel()
         saveTask = nil
         positionSaveTask?.cancel()
         positionSaveTask = nil
-        persist()
-        guard !UserDefaults.standard.bool(forKey: "paranoia"),
-              let encoded = try? JSONEncoder().encode(positions) else { return }
-        UserDefaults.standard.set(encoded, forKey: positionStorageKey)
+        persistenceGeneration &+= 1
+        let generation = persistenceGeneration
+        let dataSnapshot = data
+        let positionsSnapshot = positions
+        let shouldPersist = !UserDefaults.standard.bool(forKey: "paranoia")
+
+        // Синхронно ждём только уже подготовленный снимок. JSON-кодирование и
+        // UserDefaults I/O выполняются на utility queue, а не на главном потоке.
+        Self.persistenceQueue.sync {
+            Self.writeSnapshot(
+                data: dataSnapshot,
+                positions: positionsSnapshot,
+                generation: generation,
+                shouldPersist: shouldPersist,
+                storageKey: storageKey,
+                positionStorageKey: positionStorageKey
+            )
+        }
     }
 
     private func schedule() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            if !Task.isCancelled { self?.persist() }
+            do {
+                try await Task.sleep(nanoseconds: 800_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.enqueuePersistence()
+            self.saveTask = nil
         }
     }
 
-    private func persist(force: Bool = false) {
-        guard force || !UserDefaults.standard.bool(forKey: "paranoia") else { return }
-        if let d = try? JSONEncoder().encode(data) {
-            UserDefaults.standard.set(d, forKey: storageKey)
+    /// Снимок словарей создаётся на вызывающем потоке; сериализация и запись — в фоне.
+    private func enqueuePersistence() {
+        persistenceGeneration &+= 1
+        let generation = persistenceGeneration
+        let dataSnapshot = data
+        let positionsSnapshot = positions
+        let shouldPersist = !UserDefaults.standard.bool(forKey: "paranoia")
+
+        Self.persistenceQueue.async {
+            Self.writeSnapshot(
+                data: dataSnapshot,
+                positions: positionsSnapshot,
+                generation: generation,
+                shouldPersist: shouldPersist,
+                storageKey: self.storageKey,
+                positionStorageKey: self.positionStorageKey
+            )
         }
+    }
+
+    private static func writeSnapshot(
+        data: [String: Int],
+        positions: [String: Int],
+        generation: UInt64,
+        shouldPersist: Bool,
+        storageKey: String,
+        positionStorageKey: String
+    ) {
+        // Отложенный старый debounce не должен перезаписать более новый flush.
+        guard generation >= persistedGeneration else { return }
+        guard shouldPersist else {
+            persistedGeneration = generation
+            return
+        }
+        if let encoded = try? JSONEncoder().encode(data) {
+            UserDefaults.standard.set(encoded, forKey: storageKey)
+        }
+        if let encoded = try? JSONEncoder().encode(positions) {
+            UserDefaults.standard.set(encoded, forKey: positionStorageKey)
+        }
+        persistedGeneration = generation
     }
 }
