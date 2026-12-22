@@ -6,15 +6,18 @@ import UIKit
 struct TabBarAutoHide: UIViewRepresentable {
     /// Прятать вместе с нижней панелью ещё и верхнюю (панель навигации).
     var navBar = false
+    var suspended = false
 
     func makeUIView(context: Context) -> TabBarHideView {
         let v = TabBarHideView()
         v.hidesNavBar = navBar
+        v.isSuspended = suspended
         return v
     }
 
     func updateUIView(_ uiView: TabBarHideView, context: Context) {
         uiView.hidesNavBar = navBar
+        uiView.isSuspended = suspended
     }
 
     static func dismantleUIView(_ uiView: TabBarHideView, coordinator: ()) {
@@ -29,8 +32,14 @@ final class TabBarHideView: UIView {
     private var barHidden = false
     private weak var navController: UINavigationController?
     private var ignoreUntil = Date.distantPast
-    /// Включается на время перетаскивания бегунка: панели показаны и не прячутся.
-    static var suspended = false
+    /// Локально приостанавливает автоскрытие для жеста текущего экрана.
+    var isSuspended = false {
+        didSet {
+            if isSuspended && !oldValue {
+                setBarHidden(false)
+            }
+        }
+    }
     private var wasSuspended = false
     private let popDelegate = PopGestureDelegate()
     private weak var originalPopDelegate: UIGestureRecognizerDelegate?
@@ -141,7 +150,7 @@ final class TabBarHideView: UIView {
 
     private func scrolled(_ sv: UIScrollView) {
         let y = sv.contentOffset.y
-        if TabBarHideView.suspended {
+        if isSuspended {
             wasSuspended = true
             setBarHidden(false)
             lastOffset = y

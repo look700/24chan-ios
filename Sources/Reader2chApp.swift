@@ -62,8 +62,6 @@ struct RootView: View {
         .transaction { t in
             if noAnimations { t.animation = nil }
         }
-        .onAppear { UIView.setAnimationsEnabled(!noAnimations) }
-        .onChange(of: noAnimations) { value in UIView.setAnimationsEnabled(!value) }
         .alert("Доски 18+", isPresented: Binding(
             get: { !ageChoiceMade },
             set: { _ in }

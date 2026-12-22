@@ -298,6 +298,7 @@ struct ThreadView: View {
     @State private var transNote: String?
     @State private var scrubbing = false
     @State private var scrubIndex = 0
+    @State private var searchDebounceTask: Task<Void, Never>?
 
     private var threadSearchField: some View {
         HStack(spacing: 9) {
@@ -626,11 +627,23 @@ struct ThreadView: View {
         .onChange(of: mediaOnly) { _ in rebuildVisiblePosts() }
         .onChange(of: search) { _ in
             searchIndex = 0
-            rebuildVisiblePosts()
+            searchDebounceTask?.cancel()
+            searchDebounceTask = Task { @MainActor in
+                do {
+                    try await Task.sleep(nanoseconds: 180_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                rebuildVisiblePosts()
+                searchDebounceTask = nil
+            }
         }
         .refreshable { await vm.load(ref) }
         .onDisappear {
-            TabBarHideView.suspended = false
+            scrubbing = false
+            searchDebounceTask?.cancel()
+            searchDebounceTask = nil
             ReadStore.shared.flush()
             // Не оставляем незавершённый перевод жить после закрытия треда.
             plans = [:]
@@ -769,7 +782,7 @@ struct ThreadView: View {
                 .padding(.vertical, 8)
                 .readableWidth()
                 
-                .background(TabBarAutoHide(navBar: hideTopBar))
+                .background(TabBarAutoHide(navBar: hideTopBar, suspended: scrubbing))
             }
         }
     }
@@ -876,10 +889,9 @@ struct ThreadView: View {
                             DragGesture(minimumDistance: 0)
                                 .onChanged { v in
                                     scrubbing = true
-                                    TabBarHideView.suspended = true
                                     let f = min(max((v.location.y - thumbH / 2) / max(h - thumbH, 1), 0), 1)
                                     let i = Int((f * CGFloat(posts.count - 1)).rounded())
-                                    if i != scrubIndex || !scrubbing {
+                                    if i != scrubIndex {
                                         scrubIndex = i
                                     }
                                     if i != position {
@@ -889,7 +901,6 @@ struct ThreadView: View {
                                 }
                                 .onEnded { _ in
                                     scrubbing = false
-                                    TabBarHideView.suspended = false
                                 }
                         )
                 }
