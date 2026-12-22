@@ -1,6 +1,18 @@
 import SwiftUI
 import UIKit
 
+private struct ThreadDerivedData: Sendable {
+    let hasChanges: Bool
+    let mediaFiles: [MediaFile]
+    let lookup: PostLookup
+
+    init(loaded: [Post], previous: [Post]) {
+        hasChanges = loaded != previous
+        mediaFiles = loaded.flatMap(\\.files)
+        lookup = PostLookup(posts: loaded)
+    }
+}
+
 struct LoadGeneration {
     private(set) var current = 0
 
@@ -81,7 +93,8 @@ final class ThreadVM: ObservableObject {
             let cached = await API.shared.cachedThreadAsync(board: ref.board, num: ref.num)
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             if let cached {
-                apply(cached, ref: ref)
+                await apply(cached, ref: ref, request: request)
+                guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
                 showingCached = true
             }
         }
@@ -92,10 +105,11 @@ final class ThreadVM: ObservableObject {
             let loaded = try await task.value
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             threadLoadTask = nil
+            await apply(loaded, ref: ref, request: request)
+            guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             showingCached = false
             gone = false
             notice = nil
-            apply(loaded, ref: ref)
             error = nil
         } catch {
             if loadGeneration.isCurrent(request) { threadLoadTask = nil }
@@ -130,14 +144,28 @@ final class ThreadVM: ObservableObject {
         return lower
     }
 
-    private func apply(_ loaded: [Post], ref: ThreadRef) {
-        let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
-        if loaded != posts {
+    private func apply(_ loaded: [Post], ref: ThreadRef, request: Int) async {
+        let previousPosts = posts
+        let derived: ThreadDerivedData
+        if loaded.count >= 100 {
+            // Сравнение больших массивов, сбор медиа и построение индекса ответов
+            // не должны занимать главный поток во время открытия длинного треда.
+            derived = await Task.detached(priority: .userInitiated) {
+                ThreadDerivedData(loaded: loaded, previous: previousPosts)
+            }.value
+        } else {
+            derived = ThreadDerivedData(loaded: loaded, previous: previousPosts)
+        }
+        guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+
+        let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num)
+            ?? 0
+        if derived.hasChanges {
             posts = loaded
-            mediaFiles = loaded.flatMap { $0.files }
-            mediaCount = mediaFiles.count
+            mediaFiles = derived.mediaFiles
+            mediaCount = derived.mediaFiles.count
             postsRevision += 1
-            lookup = PostLookup(posts: loaded)
+            lookup = derived.lookup
         }
         if lastRead > 0 {
             let firstFreshIndex = firstPostIndex(after: lastRead, in: loaded)

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Индекс постов треда и «кто кому ответил».
-struct PostLookup {
+struct PostLookup: Sendable {
     var byNum: [Int: Post] = [:]
     var replies: [Int: [Int]] = [:]   // номер поста → номера постов-ответов
     var firstNum: Int?
