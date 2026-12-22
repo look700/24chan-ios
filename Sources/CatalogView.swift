@@ -335,10 +335,10 @@ struct CatalogView: View {
     private var catalogLifecycleContent: some View {
         catalogDecoratedContent
             .refreshable { await reload(force: true) }
-            .task(id: "\\(board.id)-\\(sort == CatalogSort.newest.rawValue)") {
+            .task(id: "\(board.id)-\(sort == CatalogSort.newest.rawValue)") {
                 await reload()
             }
-            .task(id: "\\(autoRefreshCatalog)-\\(slowConnection)") {
+            .task(id: "\(autoRefreshCatalog)-\(slowConnection)") {
                 guard autoRefreshCatalog && !slowConnection else { return }
                 while !Task.isCancelled {
                     do {
@@ -415,13 +415,13 @@ struct CatalogView: View {
         ToolbarItem(placement: .principal) {
             Menu {
                 Picker("Сортировка", selection: $sort) {
-                    ForEach(CatalogSort.allCases, id: \\.rawValue) { option in
+                    ForEach(CatalogSort.allCases, id: \.rawValue) { option in
                         Text(option.title).tag(option.rawValue)
                     }
                 }
                 Toggle("Обратный порядок", isOn: $sortAscending)
                 Picker("Показать", selection: $quickFilter) {
-                    ForEach(CatalogQuickFilter.allCases, id: \\.rawValue) { filter in
+                    ForEach(CatalogQuickFilter.allCases, id: \.rawValue) { filter in
                         Text(filter.title).tag(filter.rawValue)
                     }
                 }
@@ -457,7 +457,7 @@ struct CatalogView: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Text("\\(displayBoard(board.id)) \\(board.name)")
+                    Text("\(displayBoard(board.id)) \(board.name)")
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Image(systemName: "chevron.down")
