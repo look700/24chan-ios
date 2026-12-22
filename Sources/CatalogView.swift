@@ -284,163 +284,200 @@ struct CatalogView: View {
         }
     }
 
-    var body: some View {
+    @ViewBuilder
+    private var catalogLoadingOverlay: some View {
+        if vm.threads.isEmpty && vm.loading {
+            ProgressView("Загрузка…")
+        } else if vm.threads.isEmpty, let message = vm.error {
+            ErrorView(text: message) {
+                Task { await reload(force: true) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var catalogEmptyOverlay: some View {
+        if !vm.loading && vm.error == nil && !vm.threads.isEmpty && filtered.isEmpty {
+            if isFilteringCatalog {
+                ProgressView("Применяю фильтры…")
+            } else {
+                EmptyStateView(
+                    icon: "magnifyingglass",
+                    title: "Ничего не найдено",
+                    message: "Попробуйте изменить поисковый запрос или проверьте скрытые слова в настройках."
+                )
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var catalogOfflineOverlay: some View {
+        if vm.offline {
+            Text("Нет связи. Показана сохранённая копия каталога.")
+                .font(.footnote)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.top, 6)
+        }
+    }
+
+    /// Отдельный уровень представления уменьшает сложность SwiftUI-выражения
+    /// и не заставляет компилятор проверять всю цепочку модификаторов целиком.
+    private var catalogDecoratedContent: some View {
         catalogContent
-        // Список всегда в иерархии: иначе строка поиска вверху «всплывает» и сворачивается при появлении данных
-        .overlay {
-            if vm.threads.isEmpty && vm.loading {
-                ProgressView("Загрузка…")
-            } else if vm.threads.isEmpty, let e = vm.error {
-                ErrorView(text: e) { Task { await reload(force: true) } }
+            .overlay { catalogLoadingOverlay }
+            .overlay { catalogEmptyOverlay }
+            .overlay(alignment: .top) { catalogOfflineOverlay }
+    }
+
+    private var catalogLifecycleContent: some View {
+        catalogDecoratedContent
+            .refreshable { await reload(force: true) }
+            .task(id: "\\(board.id)-\\(sort == CatalogSort.newest.rawValue)") {
+                await reload()
             }
-        }
-        .overlay {
-            if !vm.loading && vm.error == nil && !vm.threads.isEmpty && filtered.isEmpty {
-                if isFilteringCatalog {
-                    ProgressView("Применяю фильтры…")
-                } else {
-                    EmptyStateView(
-                        icon: "magnifyingglass",
-                        title: "Ничего не найдено",
-                        message: "Попробуйте изменить поисковый запрос или проверьте скрытые слова в настройках."
-                    )
-                    .allowsHitTesting(false)
+            .task(id: "\\(autoRefreshCatalog)-\\(slowConnection)") {
+                guard autoRefreshCatalog && !slowConnection else { return }
+                while !Task.isCancelled {
+                    do {
+                        try await Task.sleep(nanoseconds: 30_000_000_000)
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled else { return }
+                    await reload(force: true)
                 }
             }
-        }
-        .overlay(alignment: .top) {
-            if vm.offline {
-                Text("Нет связи. Показана сохранённая копия каталога.")
-                    .font(.footnote)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.top, 6)
-            }
-        }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тредам")
-        .refreshable { await reload(force: true) }
-        .task(id: "\(board.id)-\(sort == CatalogSort.newest.rawValue)") { await reload() }
-        .task(id: "\(autoRefreshCatalog)-\(slowConnection)") {
-            guard autoRefreshCatalog && !slowConnection else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 30_000_000_000) }
-                catch { return }
-                guard !Task.isCancelled else { return }
-                await reload(force: true)
-            }
-        }
-        .onAppear {
-            tick += 1
-            rebuildFilteredThreads()
-        }
-        .onChange(of: vm.threadsRevision) { _ in rebuildFilteredThreads() }
-        .onChange(of: search) { _ in
-            searchDebounceTask?.cancel()
-            searchDebounceTask = Task { @MainActor in
-                do {
-                    try await Task.sleep(nanoseconds: 150_000_000)
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
+            .onAppear {
+                tick += 1
                 rebuildFilteredThreads()
-                searchDebounceTask = nil
             }
-        }
-        .onDisappear {
-            searchDebounceTask?.cancel()
-            searchDebounceTask = nil
-            filterGeneration &+= 1
-            filterTask?.cancel()
-            filterTask = nil
-            isFilteringCatalog = false
-        }
-        .onChange(of: sort) { _ in rebuildFilteredThreads() }
-        .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }
-        .onChange(of: quickFilter) { _ in rebuildFilteredThreads() }
-        .onChange(of: store.favThreads) { _ in rebuildFilteredThreads() }
-        .onChange(of: store.bookmarkedThreads) { _ in rebuildFilteredThreads() }
-        .onChange(of: store.collapsedThreads) { value in collapsedThreadIDs = value }
-        .onChange(of: store.hiddenThreads) { _ in rebuildFilteredThreads() }
-        .onChange(of: store.hiddenWords) { _ in rebuildFilteredThreads() }
-        .onChange(of: store.filterRules) { _ in rebuildFilteredThreads() }
-        .sheet(isPresented: $composing) {
-            ComposeView(board: board.id, thread: 0, initialText: "") { _ in
-                Task { await reload() }
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                RefreshButton { await reload(force: true) }
-            }
-            if !FourChan.isFour(board.id) {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        composing = true
-                    } label: {
-                        Image(systemName: "square.and.pencil")
+            .onChange(of: vm.threadsRevision) { _ in rebuildFilteredThreads() }
+            .onChange(of: search) { _ in
+                searchDebounceTask?.cancel()
+                searchDebounceTask = Task { @MainActor in
+                    do {
+                        try await Task.sleep(nanoseconds: 150_000_000)
+                    } catch {
+                        return
                     }
+                    guard !Task.isCancelled else { return }
+                    rebuildFilteredThreads()
+                    searchDebounceTask = nil
                 }
             }
-            ToolbarItem(placement: .principal) {
-                Menu {
-                    Picker("Сортировка", selection: $sort) {
-                        ForEach(CatalogSort.allCases, id: \.rawValue) { option in
-                            Text(option.title).tag(option.rawValue)
-                        }
+            .onDisappear {
+                searchDebounceTask?.cancel()
+                searchDebounceTask = nil
+                filterGeneration += 1
+                filterTask?.cancel()
+                filterTask = nil
+                isFilteringCatalog = false
+            }
+            .onChange(of: sort) { _ in rebuildFilteredThreads() }
+            .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }
+            .onChange(of: quickFilter) { _ in rebuildFilteredThreads() }
+            .onChange(of: store.favThreads) { _ in rebuildFilteredThreads() }
+            .onChange(of: store.bookmarkedThreads) { _ in rebuildFilteredThreads() }
+            .onChange(of: store.collapsedThreads) { value in collapsedThreadIDs = value }
+            .onChange(of: store.hiddenThreads) { _ in rebuildFilteredThreads() }
+            .onChange(of: store.hiddenWords) { _ in rebuildFilteredThreads() }
+            .onChange(of: store.filterRules) { _ in rebuildFilteredThreads() }
+    }
+
+    private var catalogNavigationContent: some View {
+        catalogLifecycleContent
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $search,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Поиск по тредам"
+            )
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .navigationBarLeading) {
+            RefreshButton { await reload(force: true) }
+        }
+        if !FourChan.isFour(board.id) {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    composing = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+            }
+        }
+        ToolbarItem(placement: .principal) {
+            Menu {
+                Picker("Сортировка", selection: $sort) {
+                    ForEach(CatalogSort.allCases, id: \\.rawValue) { option in
+                        Text(option.title).tag(option.rawValue)
                     }
-                    Toggle("Обратный порядок", isOn: $sortAscending)
-                    Picker("Показать", selection: $quickFilter) {
-                        ForEach(CatalogQuickFilter.allCases, id: \.rawValue) { filter in
-                            Text(filter.title).tag(filter.rawValue)
-                        }
+                }
+                Toggle("Обратный порядок", isOn: $sortAscending)
+                Picker("Показать", selection: $quickFilter) {
+                    ForEach(CatalogQuickFilter.allCases, id: \\.rawValue) { filter in
+                        Text(filter.title).tag(filter.rawValue)
                     }
-                    Toggle("Режим сетки", isOn: $catalogGrid)
-                    if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button {
-                            store.saveSearch(search, board: board.id)
-                        } label: {
-                            Label("Сохранить поиск", systemImage: "bookmark")
-                        }
+                }
+                Toggle("Режим сетки", isOn: $catalogGrid)
+                if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        store.saveSearch(search, board: board.id)
+                    } label: {
+                        Label("Сохранить поиск", systemImage: "bookmark")
                     }
-                    if !store.savedSearches.isEmpty {
-                        Menu("Сохранённые поиски") {
+                }
+                if !store.savedSearches.isEmpty {
+                    Menu("Сохранённые поиски") {
+                        ForEach(store.savedSearches) { item in
+                            Button(item.title) { search = item.query }
+                        }
+                        Menu("Удалить сохранённый поиск") {
                             ForEach(store.savedSearches) { item in
-                                Button(item.title) { search = item.query }
-                            }
-                            Menu("Удалить сохранённый поиск") {
-                                ForEach(store.savedSearches) { item in
-                                    Button(item.title, role: .destructive) {
-                                        store.deleteSavedSearch(item)
-                                    }
+                                Button(item.title, role: .destructive) {
+                                    store.deleteSavedSearch(item)
                                 }
                             }
                         }
                     }
-                    Button {
-                        store.toggleFavBoard(board.id)
-                    } label: {
-                        Label(
-                            store.isFavBoard(board.id) ? "Убрать доску из избранного" : "Доска в избранное",
-                            systemImage: store.isFavBoard(board.id) ? "star.slash" : "star"
-                        )
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("\(displayBoard(board.id)) \(board.name)")
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Меню доски")
+                Button {
+                    store.toggleFavBoard(board.id)
+                } label: {
+                    Label(
+                        store.isFavBoard(board.id) ? "Убрать доску из избранного" : "Доска в избранное",
+                        systemImage: store.isFavBoard(board.id) ? "star.slash" : "star"
+                    )
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text("\\(displayBoard(board.id)) \\(board.name)")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
             }
+            .accessibilityLabel("Меню доски")
         }
+    }
+
+    var body: some View {
+        catalogNavigationContent
+            .sheet(isPresented: $composing) {
+                ComposeView(board: board.id, thread: 0, initialText: "") { _ in
+                    Task { await reload() }
+                }
+            }
+            .toolbar { toolbarItems }
     }
 
     private func listView(threads: [CatalogThread]) -> some View {
