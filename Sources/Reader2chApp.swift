@@ -86,7 +86,7 @@ struct RootView: View {
             if newPhase == .background {
                 // Сбрасываем отложенные данные до приостановки приложения.
                 AppStore.flushPersistence()
-                ReadStore.shared.flush()
+                ReadStore.shared.flushAndWait()
                 if appLock { locked = true }
             }
             if newPhase == .active && appLock && locked { Task { await unlock() } }

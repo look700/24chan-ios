@@ -713,20 +713,21 @@ final class ReadStore {
         }
     }
 
+    /// Немедленно ставит актуальный снимок в очередь, не задерживая переход между экранами.
     func flush() {
-        // Сбрасываем обе отложенные записи перед уходом со страницы или сворачиванием.
-        saveTask?.cancel()
-        saveTask = nil
-        positionSaveTask?.cancel()
-        positionSaveTask = nil
+        cancelPendingSaves()
+        enqueuePersistence()
+    }
+
+    /// Обязательный сброс для резервной копии и ухода приложения в фон.
+    func flushAndWait() {
+        cancelPendingSaves()
         persistenceGeneration &+= 1
         let generation = persistenceGeneration
         let dataSnapshot = data
         let positionsSnapshot = positions
         let shouldPersist = !UserDefaults.standard.bool(forKey: "paranoia")
 
-        // Синхронно ждём только уже подготовленный снимок. JSON-кодирование и
-        // UserDefaults I/O выполняются на utility queue, а не на главном потоке.
         Self.persistenceQueue.sync {
             Self.writeSnapshot(
                 data: dataSnapshot,
@@ -737,6 +738,13 @@ final class ReadStore {
                 positionStorageKey: positionStorageKey
             )
         }
+    }
+
+    private func cancelPendingSaves() {
+        saveTask?.cancel()
+        saveTask = nil
+        positionSaveTask?.cancel()
+        positionSaveTask = nil
     }
 
     private func schedule() {

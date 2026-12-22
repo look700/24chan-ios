@@ -23,7 +23,7 @@ enum Backup {
         // последние изменения избранного, истории и прогресса чтения.
         AppStore.flushPersistence()
         OpenThreadStore.flushPersistence()
-        ReadStore.shared.flush()
+        ReadStore.shared.flushAndWait()
         var values: [String: Any] = [:]
         for (k, v) in UserDefaults.standard.dictionaryRepresentation() where allowed(k) {
             values[k] = v
@@ -50,7 +50,7 @@ enum Backup {
         // Старые отложенные записи не должны перезаписать восстанавливаемые данные.
         AppStore.flushPersistence()
         OpenThreadStore.flushPersistence()
-        ReadStore.shared.flush()
+        ReadStore.shared.flushAndWait()
         var count = 0
         for (k, v) in values where allowed(k) {
             UserDefaults.standard.set(v, forKey: k)
