@@ -472,6 +472,7 @@ struct ThreadView: View {
             filterTask?.cancel()
             filterTask = nil
             isFilteringPosts = false
+            vm.cancelPendingLoad()
             vm.flushReadProgress(ref: ref)
             ReadStore.shared.flush()
             // Не оставляем незавершённый перевод жить после закрытия треда.
@@ -743,6 +744,23 @@ struct ThreadView: View {
         viewer = ViewerState(files: all, index: start, isOffline: ref.isOffline)
     }
 
+    /// Находим сохранённую позицию за O(log n), не создавая временный отфильтрованный массив.
+    private func nearestPost(atOrBefore number: Int) -> Int? {
+        if vm.lookup.byNum[number] != nil { return number }
+        var lower = 0
+        var upper = vm.posts.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if vm.posts[middle].num <= number {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        if lower > 0 { return vm.posts[lower - 1].num }
+        return vm.posts.first?.num
+    }
+
     /// Загрузка, возврат на место чтения и автообновление.
     private func start(_ proxy: ScrollViewProxy) async {
         let savedPosition = ref.targetPost
@@ -754,11 +772,7 @@ struct ThreadView: View {
         await vm.load(ref)
         // Если сохранённый пост удалили/скрыли при обновлении треда,
         // возвращаемся к ближайшему существующему посту, а не в начало.
-        let restorePost = savedPosition.flatMap { saved in
-            vm.posts.first(where: { $0.num == saved })?.num
-                ?? vm.posts.filter { $0.num <= saved }.max(by: { $0.num < $1.num })?.num
-                ?? vm.posts.first?.num
-        } ?? vm.restoreTarget
+        let restorePost = savedPosition.flatMap { nearestPost(atOrBefore: $0) } ?? vm.restoreTarget
 
         if let target = restorePost {
             try? await Task.sleep(nanoseconds: 350_000_000)

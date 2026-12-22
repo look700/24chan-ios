@@ -53,6 +53,18 @@ final class ThreadVM: ObservableObject {
     private var statusTask: Task<Void, Never>?
     private var loadedThreadKey: String?
 
+    /// Останавливает сетевую загрузку и построение индексов, если экран треда закрыли.
+    /// Явная отмена важна для вложенной unstructured Task, которая не отменяется
+    /// автоматически вместе с SwiftUI .task.
+    func cancelPendingLoad() {
+        _ = loadGeneration.begin()
+        threadLoadTask?.cancel()
+        threadLoadTask = nil
+        derivedTask?.cancel()
+        derivedTask = nil
+        loading = false
+    }
+
     func load(_ ref: ThreadRef) async {
         // Не держим старый запрос, если пользователь уже запустил обновление ещё раз.
         threadLoadTask?.cancel()
