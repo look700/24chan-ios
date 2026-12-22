@@ -41,6 +41,7 @@ final class ThreadVM: ObservableObject {
     @Published private(set) var isArchiving = false
     private var downloadTask: Task<Void, Never>?
     private var threadLoadTask: Task<[Post], Error>?
+    private var derivedTask: Task<ThreadDerivedData?, Never>?
     private var readProgressTask: Task<Void, Never>?
 
     var gone = false
@@ -57,6 +58,8 @@ final class ThreadVM: ObservableObject {
         // Не держим старый запрос, если пользователь уже запустил обновление ещё раз.
         threadLoadTask?.cancel()
         threadLoadTask = nil
+        derivedTask?.cancel()
+        derivedTask = nil
         let request = loadGeneration.begin()
         let threadKey = API.shared.cacheStorageKey(board: ref.board, resource: String(ref.num))
         if loadedThreadKey != threadKey {
@@ -150,9 +153,20 @@ final class ThreadVM: ObservableObject {
         if loaded.count >= 100 {
             // Сравнение больших массивов, сбор медиа и построение индекса ответов
             // не должны занимать главный поток во время открытия длинного треда.
-            derived = await Task.detached(priority: .userInitiated) {
-                ThreadDerivedData(loaded: loaded, previous: previousPosts)
-            }.value
+            let worker = Task.detached(priority: .userInitiated) { () -> ThreadDerivedData? in
+                guard !Task.isCancelled else { return nil }
+                let result = ThreadDerivedData(loaded: loaded, previous: previousPosts)
+                return Task.isCancelled ? nil : result
+            }
+            derivedTask = worker
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            if loadGeneration.isCurrent(request) { derivedTask = nil }
+            guard let result else { return }
+            derived = result
         } else {
             derived = ThreadDerivedData(loaded: loaded, previous: previousPosts)
         }
