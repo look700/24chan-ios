@@ -384,6 +384,7 @@ private struct SettingsCategoryView: View {
             } message: {
                 Text(info ?? "")
             }
+        }
     }
 }
 
