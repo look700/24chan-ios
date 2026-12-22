@@ -16,6 +16,15 @@ final class HTMLTextTests: XCTestCase {
         XCTAssertEqual(extractRefs(html: html, plain: ">>456 and >>789"), [123, 456, 789])
     }
 
+    func testPlainCommentLinksUseSharedReplyPattern() {
+        let rendered = styledComment("See >>321")
+        XCTAssertEqual(String(rendered.characters), "See >>321")
+        XCTAssertEqual(
+            rendered.runs.first(where: { $0.link != nil })?.link,
+            URL(string: "reply://321")
+        )
+    }
+
     func testStyledCommentParsesQuotedAndDoubleQuotedAttributes() {
         let html = #"<a href="https://example.com">link</a><span class='spoiler'>secret</span>"#
         let rendered = styledComment(html: html, revealSpoilers: false)

@@ -58,7 +58,7 @@ func decodeEntities(_ s: String) -> String {
 func styledComment(_ plain: String) -> AttributedString {
     var result = AttributedString()
     let lines = plain.components(separatedBy: "\n")
-    let re = try? NSRegularExpression(pattern: ">>(\\d+)")
+    let re = replyReferenceRegex
 
     for (i, line) in lines.enumerated() {
         let isQuote = line.hasPrefix(">") && !line.hasPrefix(">>")
@@ -71,18 +71,16 @@ func styledComment(_ plain: String) -> AttributedString {
 
         let ns = line as NSString
         var cursor = 0
-        if let re {
-            for m in re.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
-                if m.range.location > cursor {
-                    result += segment(ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)))
-                }
-                let num = ns.substring(with: m.range(at: 1))
-                var link = AttributedString(ns.substring(with: m.range))
-                link.foregroundColor = Color.blue
-                if let url = URL(string: "reply://\(num)") { link.link = url }
-                result += link
-                cursor = m.range.location + m.range.length
+        for m in re.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
+            if m.range.location > cursor {
+                result += segment(ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)))
             }
+            let num = ns.substring(with: m.range(at: 1))
+            var link = AttributedString(ns.substring(with: m.range))
+            link.foregroundColor = Color.blue
+            if let url = URL(string: "reply://\(num)") { link.link = url }
+            result += link
+            cursor = m.range.location + m.range.length
         }
         if cursor < ns.length {
             result += segment(ns.substring(from: cursor))

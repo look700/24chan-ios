@@ -60,7 +60,7 @@ final class ComposeVM: ObservableObject {
             message = reason
             return
         }
-        let worker = Task.detached(priority: .userInitiated) {
+        let worker = Task.detached(priority: .userInitiated) { () -> Attachment? in
             guard !Task.isCancelled else { return nil }
             return Attachment.make(data: data, ext: ext)
         }
