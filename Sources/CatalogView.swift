@@ -79,17 +79,26 @@ final class CatalogVM: ObservableObject {
     @Published var offline = false
     private var loadGeneration = LoadGeneration()
     private var loadedCatalogKey: String?
+    private var lastSuccessfulCatalogKey: String?
 
-    func load(board: String, byNum: Bool) async {
+    func load(board: String, byNum: Bool, force: Bool = false) async {
+        let resource = byNum ? "catalog_num.json" : "catalog.json"
+        let catalogKey = API.shared.cacheStorageKey(board: board, resource: resource)
+        let isNewCatalog = loadedCatalogKey != catalogKey
+
+        // Повторное появление экрана не должно само по себе перезагружать каталог.
+        // Сохраняем состав и порядок списка, пока пользователь не запросит обновление.
+        guard isNewCatalog || force || threads.isEmpty || lastSuccessfulCatalogKey != catalogKey else { return }
+
         let request = loadGeneration.begin()
         loading = true
         defer {
             if loadGeneration.isCurrent(request) { loading = false }
         }
-        let resource = byNum ? "catalog_num.json" : "catalog.json"
-        let catalogKey = API.shared.cacheStorageKey(board: board, resource: resource)
-        if loadedCatalogKey != catalogKey {
+
+        if isNewCatalog {
             loadedCatalogKey = catalogKey
+            lastSuccessfulCatalogKey = nil
             setThreads([])
             error = nil
             offline = false
@@ -100,10 +109,12 @@ final class CatalogVM: ObservableObject {
                 offline = true
             }
         }
+
         do {
             let loaded = try await API.shared.catalog(board: board, byNum: byNum)
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             setThreads(loaded)
+            lastSuccessfulCatalogKey = catalogKey
             error = nil
             offline = false
         } catch {
@@ -117,7 +128,7 @@ final class CatalogVM: ObservableObject {
             } else if threads.isEmpty {
                 self.error = error.localizedDescription
             } else {
-                // Не скрываем ошибку обновления, когда старый каталог уже на экране.
+                // Сохраняем предыдущий список и его порядок при сетевой ошибке.
                 offline = true
             }
         }
@@ -134,6 +145,8 @@ struct CatalogView: View {
     @State private var filterGeneration = 0
     @State private var isFilteringCatalog = false
     @State private var tick = 0
+    @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
+    @AppStorage("slowConnection") private var slowConnection = false
     @State private var composing = false
     @AppStorage("catalogSort") private var sort = 0
     @AppStorage("catalogSortAscending") private var sortAscending = false
@@ -250,7 +263,7 @@ struct CatalogView: View {
             if vm.threads.isEmpty && vm.loading {
                 ProgressView("Загрузка…")
             } else if vm.threads.isEmpty, let e = vm.error {
-                ErrorView(text: e) { Task { await reload() } }
+                ErrorView(text: e) { Task { await reload(force: true) } }
             }
         }
         .overlay {
@@ -279,8 +292,17 @@ struct CatalogView: View {
         .navigationTitle("\(displayBoard(board.id)) \(board.name)")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тредам")
-        .refreshable { await reload() }
+        .refreshable { await reload(force: true) }
         .task(id: "\(board.id)-\(sort == CatalogSort.newest.rawValue)") { await reload() }
+        .task(id: "\(autoRefreshCatalog)-\(slowConnection)") {
+            guard autoRefreshCatalog && !slowConnection else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                await reload(force: true)
+            }
+        }
         .onAppear {
             tick += 1
             rebuildFilteredThreads()
@@ -322,7 +344,7 @@ struct CatalogView: View {
         }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                RefreshButton { await reload() }
+                RefreshButton { await reload(force: true) }
             }
             if !FourChan.isFour(board.id) {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -493,8 +515,8 @@ struct CatalogView: View {
         }
     }
 
-    private func reload() async {
-        await vm.load(board: board.id, byNum: sort == 1)
+    private func reload(force: Bool = false) async {
+        await vm.load(board: board.id, byNum: sort == CatalogSort.newest.rawValue, force: force)
     }
 }
 

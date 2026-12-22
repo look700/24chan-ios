@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("blurThumbs") private var blurThumbs = false
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("autoRefresh") private var autoRefresh = true
+    @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
     @ObservedObject private var store = AppStore.shared
     @State private var info: String?
     @AppStorage("appLock") private var appLock = false
@@ -140,8 +141,12 @@ struct SettingsView: View {
                     Text("Медленное соединение: без автообновления и проверки избранного, таймаут запросов дольше. Режим паранойи: не пишет историю, отметки прочтения, позиции видео и кэш на диск.")
                 }
 
-                Section("Треды") {
-                    Toggle("Автообновление (раз в 30 секунд)", isOn: $autoRefresh)
+                Section("Список тредов") {
+                    Toggle("Автообновление списка (раз в 30 секунд)", isOn: $autoRefreshCatalog)
+                }
+
+                Section("Открытый тред") {
+                    Toggle("Автообновление постов (раз в 30 секунд)", isOn: $autoRefresh)
                     Toggle("Прятать верхнюю панель при прокрутке", isOn: $hideTopBar)
                 }
 
