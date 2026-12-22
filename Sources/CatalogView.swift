@@ -159,6 +159,7 @@ struct CatalogView: View {
     @State private var cachedFilteredThreads: [CatalogThread] = []
     @State private var favoriteThreadIDs: Set<String> = []
     @State private var bookmarkedThreadIDs: Set<String> = []
+    @State private var collapsedThreadIDs: Set<String> = []
 
     private var filtered: [CatalogThread] { cachedFilteredThreads }
 
@@ -177,6 +178,7 @@ struct CatalogView: View {
         let rules = store.filterRules
         let favorites = Set(store.favThreads.map { "\($0.board)/\($0.num)" })
         let bookmarks = Set(store.bookmarkedThreads.map { "\($0.board)/\($0.num)" })
+        collapsedThreadIDs = store.collapsedThreads
         let visited = Set(source.compactMap { thread in
             ReadStore.shared.isVisited(board: boardID, num: thread.num) ? thread.num : nil
         })
@@ -241,6 +243,32 @@ struct CatalogView: View {
 
     private func ref(_ t: CatalogThread) -> ThreadRef {
         ThreadRef(board: board.id, num: t.num, title: t.title)
+    }
+
+    private func isCollapsed(_ thread: CatalogThread) -> Bool {
+        collapsedThreadIDs.contains("\(board.id)/\(thread.num)")
+    }
+
+    private func collapsedRow(_ thread: CatalogThread) -> some View {
+        let source = thread.plain.isEmpty ? thread.subject : thread.plain
+        let preview = source.split(whereSeparator: { $0.isWhitespace }).prefix(5).joined(separator: " ")
+        return HStack(spacing: 7) {
+            Image(systemName: "eye.slash")
+                .font(.caption2)
+                .foregroundStyle(.secondary.opacity(0.55))
+            Text(preview.isEmpty ? "Тред свёрнут" : preview)
+                .font(.caption)
+                .lineLimit(1)
+                .foregroundStyle(.secondary.opacity(0.48))
+            Spacer(minLength: 4)
+            Text("№ \(thread.num)")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+        .background(Color.secondary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
     }
 
     private func visited(_ t: CatalogThread) -> Bool {
@@ -334,6 +362,7 @@ struct CatalogView: View {
         .onChange(of: quickFilter) { _ in rebuildFilteredThreads() }
         .onChange(of: store.favThreads) { _ in rebuildFilteredThreads() }
         .onChange(of: store.bookmarkedThreads) { _ in rebuildFilteredThreads() }
+        .onChange(of: store.collapsedThreads) { value in collapsedThreadIDs = value }
         .onChange(of: store.hiddenThreads) { _ in rebuildFilteredThreads() }
         .onChange(of: store.hiddenWords) { _ in rebuildFilteredThreads() }
         .onChange(of: store.filterRules) { _ in rebuildFilteredThreads() }
@@ -410,13 +439,41 @@ struct CatalogView: View {
             let r = ref(t)
             let fav = favoriteThreadIDs.contains("\(r.board)/\(r.num)")
             HStack(spacing: 8) {
-                NavigationLink(value: r) {
-                    ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
-                        .padding(.trailing, 27)
+                if isCollapsed(t) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            store.toggleCollapsedThread(board: r.board, num: r.num)
+                        }
+                    } label: {
+                        collapsedRow(t)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Развернуть тред № \(t.num)")
+                } else {
+                    NavigationLink(value: r) {
+                        ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+                            .padding(.trailing, 52)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .topTrailing) {
+            }
+            .overlay(alignment: .topTrailing) {
+                HStack(spacing: 4) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            store.toggleCollapsedThread(board: r.board, num: r.num)
+                        }
+                    } label: {
+                        Image(systemName: isCollapsed(t) ? "eye" : "eye.slash")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.secondary)
+                            .frame(width: 23, height: 23)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isCollapsed(t) ? "Развернуть тред" : "Свернуть тред")
                     Button {
                         store.toggleBookmarkedThread(r)
                     } label: {
@@ -428,9 +485,9 @@ struct CatalogView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
-                    .padding(.top, 2)
-                    .padding(.trailing, 2)
                 }
+                .padding(.top, 2)
+                .padding(.trailing, 2)
             }
             .swipeActions(edge: .leading) {
                 if !disableQuickFav {
@@ -467,21 +524,49 @@ struct CatalogView: View {
                 ForEach(threads) { t in
                     let r = ref(t)
                     ZStack(alignment: .topTrailing) {
-                        NavigationLink(value: r) {
-                            GridCard(thread: t, visited: visited(t))
+                        if isCollapsed(t) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    store.toggleCollapsedThread(board: r.board, num: r.num)
+                                }
+                            } label: {
+                                collapsedRow(t)
+                                    .frame(minHeight: 76)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Развернуть тред № \(t.num)")
+                        } else {
+                            NavigationLink(value: r) {
+                                GridCard(thread: t, visited: visited(t))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                        Button {
-                            store.toggleBookmarkedThread(r)
-                        } label: {
-                            Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? Color.accentColor : Color.primary)
-                                .frame(width: 23, height: 23)
-                                .background(.regularMaterial, in: Circle())
+                        HStack(spacing: 3) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    store.toggleCollapsedThread(board: r.board, num: t.num)
+                                }
+                            } label: {
+                                Image(systemName: isCollapsed(t) ? "eye" : "eye.slash")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Color.secondary)
+                                    .frame(width: 23, height: 23)
+                                    .background(.regularMaterial, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isCollapsed(t) ? "Развернуть тред" : "Свернуть тред")
+                            Button {
+                                store.toggleBookmarkedThread(r)
+                            } label: {
+                                Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? Color.accentColor : Color.primary)
+                                    .frame(width: 23, height: 23)
+                                    .background(.regularMaterial, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
                         .padding(4)
                     }
                     .contextMenu {

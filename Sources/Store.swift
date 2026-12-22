@@ -85,7 +85,11 @@ final class AppStore: ObservableObject {
     @Published var hiddenThreads: Set<String> = [] {
         didSet { if !isReloading { AppStore.save(hiddenThreads, "hiddenThreads") } }
     }
-    @Published var filterRules: [ContentFilterRule] = [] {
+    /// Треды, свёрнутые пользователем в каталоге (не скрытые фильтрами).
+    @Published var collapsedThreads: Set<String> = [] {
+        didSet { if !isReloading { AppStore.save(collapsedThreads, "collapsedThreads") } }
+    }
+    @Published var filterRules: [ContentFilterRule] = {
         didSet { if !isReloading { AppStore.save(filterRules, "contentFilterRules") } }
     }
     @Published var filterExceptions: Set<String> = [] {
@@ -115,6 +119,7 @@ final class AppStore: ObservableObject {
         history = AppStore.load("history", [HistoryEntry]())
         hiddenWords = AppStore.load("hiddenWords", [String]())
         hiddenThreads = AppStore.load("hiddenThreads", Set<String>())
+        collapsedThreads = AppStore.load("collapsedThreads", Set<String>())
         filterRules = AppStore.load("contentFilterRules", [ContentFilterRule]())
         filterExceptions = AppStore.load("filterExceptions", Set<String>())
         savedSearches = AppStore.load("savedSearches", [SavedSearch]())
@@ -269,6 +274,17 @@ final class AppStore: ObservableObject {
 
     func hideThread(board: String, num: Int) {
         hiddenThreads.insert("\(board)/\(num)")
+    }
+
+    func isCollapsedThread(board: String, num: Int) -> Bool {
+        collapsedThreads.contains("\(board)/\(num)")
+    }
+
+    func toggleCollapsedThread(board: String, num: Int) {
+        let id = "\(board)/\(num)"
+        if !collapsedThreads.insert(id).inserted {
+            collapsedThreads.remove(id)
+        }
     }
 
     func isHidden(_ t: CatalogThread, board: String) -> Bool {

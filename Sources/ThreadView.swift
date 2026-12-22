@@ -601,8 +601,12 @@ struct ThreadView: View {
                                 Text("Обычно").tag(1)
                                 Text("Подробно").tag(2)
                             }
-                            Toggle("Скрывать медиа при чтении", isOn: $readingHideMedia)
-                            Toggle("Показывать скрытые фильтрами", isOn: $showFilteredPosts)
+                            Toggle(isOn: $readingHideMedia) {
+                                Label("Скрывать медиа при чтении", systemImage: "photo.slash")
+                            }
+                            Toggle(isOn: $showFilteredPosts) {
+                                Label("Показывать скрытые фильтрами", systemImage: "eye")
+                            }
 
                             if FourChan.isFour(ref.board) {
                                 Button {

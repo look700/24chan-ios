@@ -123,6 +123,11 @@ struct SettingsView: View {
                     NavigationLink("Правила фильтрации (\(store.filterRules.count))") {
                         ContentFiltersView()
                     }
+                    Button("Развернуть свёрнутые треды (\(store.collapsedThreads.count))") {
+                        store.collapsedThreads = []
+                        info = "Все свёрнутые треды развернуты"
+                    }
+                    .disabled(store.collapsedThreads.isEmpty)
                     Button("Вернуть скрытые треды (\(store.hiddenThreads.count))") {
                         store.hiddenThreads = []
                         info = "Скрытые треды возвращены"
