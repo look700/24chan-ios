@@ -162,6 +162,7 @@ private final class CombinedCatalogVM: ObservableObject {
 struct CombinedCatalogView: View {
     @StateObject private var vm = CombinedCatalogVM()
     @ObservedObject private var store = AppStore.shared
+    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @AppStorage("combinedCatalogBoards") private var savedSelection = ""
     @State private var selectedBoardIDs: Set<String> = []
     @State private var showingBoardPicker = false
@@ -332,23 +333,37 @@ struct CombinedCatalogView: View {
                                         visited: ReadStore.shared.isVisited(board: item.board.id, num: item.thread.num),
                                         thumb: 76
                                     )
-                                    .padding(.trailing, 27)
+                                    .padding(.top, 29)
                                 }
                             }
                             .buttonStyle(.plain)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .overlay(alignment: .topTrailing) {
-                                Button {
-                                    store.toggleBookmarkedThread(item.ref)
-                                } label: {
-                                    Image(systemName: store.isBookmarkedThread(item.ref) ? "bookmark.fill" : "bookmark")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(store.isBookmarkedThread(item.ref) ? Color.accentColor : Color.secondary)
-                                        .frame(width: 23, height: 23)
-                                        .background(.regularMaterial, in: Circle())
+                                HStack(spacing: 4) {
+                                    Button {
+                                        store.toggleBookmarkedThread(item.ref)
+                                    } label: {
+                                        Image(systemName: store.isBookmarkedThread(item.ref) ? "bookmark.fill" : "bookmark")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(store.isBookmarkedThread(item.ref) ? Color.accentColor : Color.secondary)
+                                            .frame(width: 23, height: 23)
+                                            .background(.regularMaterial, in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(store.isBookmarkedThread(item.ref) ? "Убрать из закладок" : "Добавить в закладки")
+                                    Button {
+                                        offlineDownloads.request(item.ref)
+                                    } label: {
+                                        Image(systemName: offlineDownloads.isPreparing(item.ref) ? "hourglass" : offlineDownloads.isActive(item.ref) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(item.ref) ? "checkmark.circle.fill" : "arrow.down.circle")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(offlineDownloads.isDownloaded(item.ref) ? Color.green : Color.secondary)
+                                            .frame(width: 23, height: 23)
+                                            .background(.regularMaterial, in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(offlineDownloads.isActive(item.ref) || offlineDownloads.isPreparing(item.ref) || PrivacyMode.isEnabled)
+                                    .accessibilityLabel(offlineDownloads.isDownloaded(item.ref) ? "Обновить скачанный тред" : "Скачать тред")
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(store.isBookmarkedThread(item.ref) ? "Убрать из закладок" : "Добавить в закладки")
                                 .padding(.top, 2)
                                 .padding(.trailing, 2)
                             }
@@ -392,6 +407,32 @@ struct CombinedCatalogView: View {
         .onChange(of: store.filterRules) { _ in scheduleVisibleItemsRebuild() }
         .navigationTitle("Общий каталог")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить скачанный тред?" : "Скачать тред?",
+            isPresented: Binding(
+                get: { offlineDownloads.pendingConfirmation != nil },
+                set: { if !$0 { offlineDownloads.dismissPendingConfirmation() } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить" : "Скачать") {
+                offlineDownloads.confirmPendingDownload()
+            }
+            Button("Отмена", role: .cancel) { offlineDownloads.dismissPendingConfirmation() }
+        } message: {
+            Text(offlineDownloads.pendingConfirmation?.message ?? "")
+        }
+        .alert(
+            "Не удалось подготовить скачивание",
+            isPresented: Binding(
+                get: { offlineDownloads.preparationError != nil },
+                set: { if !$0 { offlineDownloads.dismissPreparationError() } }
+            )
+        ) {
+            Button("ОК") { offlineDownloads.dismissPreparationError() }
+        } message: {
+            Text(offlineDownloads.preparationError ?? "")
+        }
         .searchable(text: $search, prompt: "Поиск по тредам и доскам")
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {

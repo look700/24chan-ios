@@ -187,7 +187,19 @@ struct ThreadView: View {
         ScrollViewReader { proxy in
             content
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    threadSearchField
+                    VStack(spacing: 0) {
+                        threadSearchField
+                        if let notice = vm.notice {
+                            Text(notice)
+                                .font(.footnote)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 5)
+                        }
+                    }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if let f = vm.firstNew, vm.newCount > 0 {
@@ -496,16 +508,6 @@ struct ThreadView: View {
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
                     .padding(.bottom, 60)
-            }
-        }
-        .overlay(alignment: .top) {
-            if let n = vm.notice {
-                Text(n)
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.top, 6)
             }
         }
         .overlay(alignment: .bottom) {
