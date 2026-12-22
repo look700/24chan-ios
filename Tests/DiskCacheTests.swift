@@ -12,6 +12,25 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertTrue(DiskCache.shouldPrune(writeCount: DiskCache.pruneInterval + 1))
     }
 
+    func testWriteFileStoresDownloadedFileInCache() throws {
+        let key = "disk-cache-test-\(UUID().uuidString)"
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reader2ch-\(UUID().uuidString).tmp")
+        let payload = Data("reader2ch-cache-test".utf8)
+        try payload.write(to: source)
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            DiskCache.remove("img", key: key)
+        }
+
+        XCTAssertTrue(DiskCache.writeFile("img", key: key, from: source))
+        guard let cached = DiskCache.localURL("img", key: key) else {
+            XCTFail("The downloaded file should be present in the cache")
+            return
+        }
+        XCTAssertEqual(try Data(contentsOf: cached), payload)
+    }
+
     func testPersistentOfflineStorageRemainsExcludedFromBackupAfterClear() {
         DiskCache.clear()
         XCTAssertTrue(DiskCache.persistentStorageExcludedFromBackup)

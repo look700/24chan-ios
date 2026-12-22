@@ -8,7 +8,7 @@ extension Board {
     }
 }
 
-struct SavedSearch: Codable, Hashable, Identifiable {
+struct SavedSearch: Codable, Hashable, Identifiable, Sendable {
     var id: UUID = UUID()
     var query: String
     /// Пустая строка означает поиск по всем доскам.
@@ -18,7 +18,7 @@ struct SavedSearch: Codable, Hashable, Identifiable {
     var title: String { board.isEmpty ? query : "\(query) · /\(board)/" }
 }
 
-struct FavThread: Codable, Hashable, Identifiable {
+struct FavThread: Codable, Hashable, Identifiable, Sendable {
     let board: String
     let num: Int
     let title: String
@@ -26,7 +26,7 @@ struct FavThread: Codable, Hashable, Identifiable {
     var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
 }
 
-struct HistoryEntry: Codable, Hashable, Identifiable {
+struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
     let board: String
     let num: Int
     let title: String
@@ -38,6 +38,7 @@ struct HistoryEntry: Codable, Hashable, Identifiable {
 /// Избранное, история, скрытые слова и треды. Хранится в UserDefaults.
 final class AppStore: ObservableObject {
     static let shared = AppStore()
+    private static let persistenceQueue = DispatchQueue(label: "app.reader2ch.store-persistence", qos: .utility)
 
     // Индексы часто запрашиваются из ячеек SwiftUI. Перестраиваем их только
     // при изменении исходных списков, а не выполняем линейный поиск на каждый render.
@@ -121,10 +122,18 @@ final class AppStore: ObservableObject {
         favoriteGroupNames = AppStore.load("favoriteGroupNames", [String]())
     }
 
-    private static func save<T: Encodable>(_ value: T, _ key: String) {
-        if let data = try? JSONEncoder().encode(value) {
+    private static func save<T: Encodable & Sendable>(_ value: T, _ key: String) {
+        // JSON-сериализация истории и списков может быть заметной на старых
+        // устройствах. Публикация состояния остаётся мгновенной, запись — в фоне.
+        persistenceQueue.async {
+            guard let data = try? JSONEncoder().encode(value) else { return }
             UserDefaults.standard.set(data, forKey: key)
         }
+    }
+
+    /// Дожидается завершения отложенных записей перед экспортом или восстановлением.
+    static func flushPersistence() {
+        persistenceQueue.sync {}
     }
 
     private static func load<T: Decodable>(_ key: String, _ fallback: T) -> T {

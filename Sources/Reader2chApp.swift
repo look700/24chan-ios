@@ -83,7 +83,12 @@ struct RootView: View {
             }
         }
         .onChange(of: phase) { newPhase in
-            if newPhase == .background && appLock { locked = true }
+            if newPhase == .background {
+                // Сбрасываем отложенные данные до приостановки приложения.
+                AppStore.flushPersistence()
+                ReadStore.shared.flush()
+                if appLock { locked = true }
+            }
             if newPhase == .active && appLock && locked { Task { await unlock() } }
         }
         .task {

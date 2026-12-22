@@ -153,7 +153,7 @@ enum DiskCache {
         clearLock.lock()
         let directory = folder(bucket)
         let destination = directory.appendingPathComponent(fileName(key))
-        let temporary = directory.appendingPathComponent(".\\(UUID().uuidString).tmp")
+        let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
         var didWrite = false
         do {
             // Сначала пробуем быстрое перемещение на том же томе; если источник

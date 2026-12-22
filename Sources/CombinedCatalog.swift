@@ -152,6 +152,7 @@ struct CombinedCatalogView: View {
     @State private var showingBoardPicker = false
     @State private var boardsReady = false
     @State private var search = ""
+    @State private var rebuildTask: Task<Void, Never>?
     @State private var sort = 0
 
     private var selectedBoards: [Board] {
@@ -197,6 +198,20 @@ struct CombinedCatalogView: View {
             }
         default:
             cachedVisibleItems = filtered
+        }
+    }
+
+    private func scheduleVisibleItemsRebuild() {
+        rebuildTask?.cancel()
+        rebuildTask = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 120_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            rebuildVisibleItems()
+            rebuildTask = nil
         }
     }
 
@@ -290,9 +305,18 @@ struct CombinedCatalogView: View {
     var body: some View {
         catalogContent
         .onAppear { rebuildVisibleItems() }
-        .onChange(of: vm.items.count) { _ in rebuildVisibleItems() }
-        .onChange(of: vm.loadingCatalogs) { loading in if !loading { rebuildVisibleItems() } }
-        .onChange(of: search) { _ in rebuildVisibleItems() }
+        .onChange(of: vm.items.count) { count in
+            if count == 0 { cachedVisibleItems = [] }
+            scheduleVisibleItemsRebuild()
+        }
+        .onChange(of: vm.loadingCatalogs) { loading in
+            if !loading { scheduleVisibleItemsRebuild() }
+        }
+        .onChange(of: search) { _ in scheduleVisibleItemsRebuild() }
+        .onDisappear {
+            rebuildTask?.cancel()
+            rebuildTask = nil
+        }
         .onChange(of: sort) { _ in rebuildVisibleItems() }
         .onChange(of: store.hiddenThreads) { _ in rebuildVisibleItems() }
         .onChange(of: store.hiddenWords) { _ in rebuildVisibleItems() }

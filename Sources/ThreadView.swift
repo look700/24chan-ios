@@ -29,6 +29,7 @@ final class ThreadVM: ObservableObject {
     @Published private(set) var isArchiving = false
     private var downloadTask: Task<Void, Never>?
     private var threadLoadTask: Task<[Post], Error>?
+    private var readProgressTask: Task<Void, Never>?
 
     var gone = false
     var restoreTarget: Int?
@@ -47,6 +48,8 @@ final class ThreadVM: ObservableObject {
         let request = loadGeneration.begin()
         let threadKey = API.shared.cacheStorageKey(board: ref.board, resource: String(ref.num))
         if loadedThreadKey != threadKey {
+            readProgressTask?.cancel()
+            readProgressTask = nil
             threadLoadTask?.cancel()
             threadLoadTask = nil
             loadedThreadKey = threadKey
@@ -156,11 +159,34 @@ final class ThreadVM: ObservableObject {
         guard num > maxSeen else { return }
         maxSeen = num
         ReadStore.shared.setLastRead(board: ref.board, num: ref.num, post: num)
-        OpenThreadStore.shared.updateReadProgress(ref, posts: posts)
+        scheduleReadProgressUpdate(ref: ref)
         if let f = firstNew, num >= f {
             firstNew = nil
             newCount = 0
         }
+    }
+
+    /// Сведения о непрочитанных ответах нужны вкладкам, но пересчитывать и
+    /// публиковать их на каждый появившийся пост слишком дорого при прокрутке.
+    /// Объединяем частые события в одно обновление после короткой паузы.
+    private func scheduleReadProgressUpdate(ref: ThreadRef) {
+        readProgressTask?.cancel()
+        readProgressTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 350_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            OpenThreadStore.shared.updateReadProgress(ref, posts: self.posts)
+            self.readProgressTask = nil
+        }
+    }
+
+    func flushReadProgress(ref: ThreadRef) {
+        readProgressTask?.cancel()
+        readProgressTask = nil
+        OpenThreadStore.shared.updateReadProgress(ref, posts: posts)
     }
 
     func archiveOffline(ref: ThreadRef) async {
@@ -646,6 +672,7 @@ struct ThreadView: View {
             scrubbing = false
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
+            vm.flushReadProgress(ref: ref)
             ReadStore.shared.flush()
             // Не оставляем незавершённый перевод жить после закрытия треда.
             plans = [:]

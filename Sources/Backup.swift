@@ -19,7 +19,9 @@ enum Backup {
     }
 
     static func export() -> Data? {
-        // Прогресс чтения пишется с задержкой, сбрасываем его на диск
+        // Перед экспортом завершаем отложенные записи, чтобы архив включал
+        // последние изменения избранного, истории и прогресса чтения.
+        AppStore.flushPersistence()
         ReadStore.shared.flush()
         var values: [String: Any] = [:]
         for (k, v) in UserDefaults.standard.dictionaryRepresentation() where allowed(k) {
@@ -44,6 +46,9 @@ enum Backup {
               (root["format"] as? Int) == 1,
               let values = root["values"] as? [String: Any],
               values.count <= maximumValueCount else { return nil }
+        // Старые отложенные записи не должны перезаписать восстанавливаемые данные.
+        AppStore.flushPersistence()
+        ReadStore.shared.flush()
         var count = 0
         for (k, v) in values where allowed(k) {
             UserDefaults.standard.set(v, forKey: k)

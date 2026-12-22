@@ -1,7 +1,7 @@
 import SwiftUI
 import Foundation
 
-enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable {
+enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case postText
     case author
     case threadText
@@ -31,7 +31,7 @@ enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable {
     }
 }
 
-struct ContentFilterRule: Codable, Hashable, Identifiable {
+struct ContentFilterRule: Codable, Hashable, Identifiable, Sendable {
     private static let regexCache = NSCache<NSString, NSRegularExpression>()
 
     var id: UUID = UUID()

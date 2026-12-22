@@ -162,20 +162,6 @@ struct FavoritesView: View {
         }
     }
 
-    private var grouped: [(String, [FavThread])] {
-        var dict: [String: [FavThread]] = [:]
-        for thread in filteredThreads {
-            dict[thread.board, default: []].append(thread)
-        }
-        let keys = dict.keys.sorted()
-        var result: [(String, [FavThread])] = []
-        result.reserveCapacity(keys.count)
-        for key in keys {
-            result.append((key, dict[key] ?? []))
-        }
-        return result
-    }
-
     private func deleteBoards(at offsets: IndexSet) {
         let ids = offsets.compactMap { filteredBoards.indices.contains($0) ? filteredBoards[$0] : nil }
         store.favBoards.removeAll { ids.contains($0) }
@@ -560,7 +546,11 @@ struct OfflineArchiveView: View {
                 }
                 .onDelete { offsets in
                     let entries = offsets.compactMap { archive.entries.indices.contains($0) ? archive.entries[$0] : nil }
-                    for entry in entries { archive.remove(entry) }
+                    Task {
+                        for entry in entries {
+                            await archive.remove(entry)
+                        }
+                    }
                 }
             }
         }

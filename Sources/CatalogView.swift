@@ -129,6 +129,7 @@ struct CatalogView: View {
     @StateObject private var vm = CatalogVM()
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
+    @State private var searchDebounceTask: Task<Void, Never>?
     @State private var tick = 0
     @State private var composing = false
     @AppStorage("catalogSort") private var sort = 0
@@ -234,7 +235,23 @@ struct CatalogView: View {
             rebuildFilteredThreads()
         }
         .onChange(of: vm.threadsRevision) { _ in rebuildFilteredThreads() }
-        .onChange(of: search) { _ in rebuildFilteredThreads() }
+        .onChange(of: search) { _ in
+            searchDebounceTask?.cancel()
+            searchDebounceTask = Task { @MainActor in
+                do {
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                rebuildFilteredThreads()
+                searchDebounceTask = nil
+            }
+        }
+        .onDisappear {
+            searchDebounceTask?.cancel()
+            searchDebounceTask = nil
+        }
         .onChange(of: sort) { _ in rebuildFilteredThreads() }
         .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }
         .onChange(of: quickFilter) { _ in rebuildFilteredThreads() }
