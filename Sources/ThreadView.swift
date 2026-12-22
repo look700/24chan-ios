@@ -390,6 +390,7 @@ struct ThreadView: View {
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.secondary)
                             }
+                            .frame(maxWidth: 150)
                             .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Меню треда")
