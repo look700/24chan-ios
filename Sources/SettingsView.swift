@@ -27,6 +27,7 @@ private struct SettingsCategoryView: View {
     @AppStorage("disableMedia") private var disableMedia = false
     @AppStorage("videoInline") private var videoInline = false
     @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
+    @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
     @AppStorage("favGroup") private var favGroup = false
     @AppStorage("autoRemoveGone") private var autoRemoveGone = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
@@ -100,6 +101,11 @@ private struct SettingsCategoryView: View {
                     Toggle("Показывать размер файла", isOn: $showSize)
                     Toggle("Играть mp4 прямо в ленте", isOn: $videoInline)
                     Toggle("Запускать видео без звука", isOn: $muteVideosByDefault)
+                    Picker("Скорость видео по умолчанию", selection: $playbackSpeed) {
+                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                            Text("\(rate, specifier: "%.2g")×").tag(rate)
+                        }
+                    }
                     Toggle("Отключить медиа (только текст)", isOn: $disableMedia)
                 } header: {
                     Text("Медиа")
