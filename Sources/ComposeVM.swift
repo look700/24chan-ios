@@ -60,9 +60,15 @@ final class ComposeVM: ObservableObject {
             message = reason
             return
         }
-        let attachment = await Task.detached(priority: .userInitiated) {
-            Attachment.make(data: data, ext: ext)
-        }.value
+        let worker = Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return nil }
+            return Attachment.make(data: data, ext: ext)
+        }
+        let attachment = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
         guard !Task.isCancelled else { return }
         guard let attachment else {
             message = "Не удалось обработать файл этого типа"
@@ -135,9 +141,15 @@ final class ComposeVM: ObservableObject {
             }
 
             do {
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try Data(contentsOf: url, options: .mappedIfSafe)
-                }.value
+                let worker = Task.detached(priority: .userInitiated) {
+                    guard !Task.isCancelled else { throw CancellationError() }
+                    return try Data(contentsOf: url, options: .mappedIfSafe)
+                }
+                let data = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
                 guard !Task.isCancelled else { return }
                 await appendAttachment(data: data, ext: url.pathExtension)
             } catch is CancellationError {

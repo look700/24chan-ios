@@ -357,6 +357,9 @@ struct ThreadView: View {
     @State private var cachedVisiblePosts: [Post] = []
     @State private var visiblePostPositions: [Int: Int] = [:]
     @State private var filteredPostIDs: Set<Int> = []
+    @State private var filterTask: Task<Void, Never>?
+    @State private var filterGeneration = 0
+    @State private var isFilteringPosts = false
 
     private var visiblePosts: [Post] { cachedVisiblePosts }
 
@@ -371,44 +374,87 @@ struct ThreadView: View {
     }
 
     private func rebuildVisiblePosts() {
-        let evaluator = ContentFilterEvaluator(
-            board: ref.board,
-            hiddenWords: store.hiddenWords,
-            hiddenThreads: store.hiddenThreads,
-            exceptions: store.filterExceptions,
-            rules: store.filterRules
-        )
-        var hiddenIDs = Set<Int>()
-        hiddenIDs.reserveCapacity(vm.posts.count / 8)
-        let unfiltered: [Post]
-        if showFilteredPosts {
-            unfiltered = vm.posts
-            for post in vm.posts where evaluator.isHidden(post) {
-                hiddenIDs.insert(post.num)
-            }
-        } else {
-            unfiltered = vm.posts.filter { post in
-                let hidden = evaluator.isHidden(post)
-                if hidden { hiddenIDs.insert(post.num) }
-                return !hidden
-            }
-        }
-        filteredPostIDs = hiddenIDs
-        let base = mediaOnly ? unfiltered.filter { !$0.files.isEmpty } : unfiltered
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            setVisiblePosts(base)
+        filterGeneration &+= 1
+        let request = filterGeneration
+        filterTask?.cancel()
+        filterTask = nil
+
+        let sourcePosts = vm.posts
+        guard !sourcePosts.isEmpty else {
+            isFilteringPosts = false
+            filteredPostIDs = []
+            setVisiblePosts([])
             return
         }
-        setVisiblePosts(base.filter { post in
-            post.plain.localizedCaseInsensitiveContains(query)
-                || post.subject.localizedCaseInsensitiveContains(query)
-                || post.name.localizedCaseInsensitiveContains(query)
-                || post.files.contains {
-                    $0.path.localizedCaseInsensitiveContains(query)
-                        || $0.id.localizedCaseInsensitiveContains(query)
+        isFilteringPosts = true
+
+        // Снимок настроек передаём worker-у: массовая фильтрация длинного треда
+        // не должна занимать главный поток и мешать прокрутке.
+        let board = ref.board
+        let hiddenWords = store.hiddenWords
+        let hiddenThreads = store.hiddenThreads
+        let exceptions = store.filterExceptions
+        let rules = store.filterRules
+        let includeHidden = showFilteredPosts
+        let onlyMedia = mediaOnly
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let worker = Task.detached(priority: .userInitiated) { () -> (posts: [Post], hiddenIDs: Set<Int>) in
+            guard !Task.isCancelled else { return ([], []) }
+            let evaluator = ContentFilterEvaluator(
+                board: board,
+                hiddenWords: hiddenWords,
+                hiddenThreads: hiddenThreads,
+                exceptions: exceptions,
+                rules: rules
+            )
+            var hiddenIDs = Set<Int>()
+            hiddenIDs.reserveCapacity(sourcePosts.count / 8)
+            var base: [Post] = []
+            base.reserveCapacity(sourcePosts.count)
+
+            for post in sourcePosts {
+                guard !Task.isCancelled else { return ([], []) }
+                let hidden = evaluator.isHidden(post)
+                if hidden { hiddenIDs.insert(post.num) }
+                if includeHidden || !hidden {
+                    if !onlyMedia || !post.files.isEmpty {
+                        base.append(post)
+                    }
                 }
-        })
+            }
+
+            guard !Task.isCancelled else { return ([], []) }
+            guard !query.isEmpty else { return (base, hiddenIDs) }
+
+            var visible: [Post] = []
+            visible.reserveCapacity(base.count)
+            for post in base {
+                guard !Task.isCancelled else { return ([], []) }
+                let matches = post.plain.localizedCaseInsensitiveContains(query)
+                    || post.subject.localizedCaseInsensitiveContains(query)
+                    || post.name.localizedCaseInsensitiveContains(query)
+                    || post.files.contains {
+                        $0.path.localizedCaseInsensitiveContains(query)
+                            || $0.id.localizedCaseInsensitiveContains(query)
+                    }
+                if matches { visible.append(post) }
+            }
+            return (visible, hiddenIDs)
+        }
+
+        filterTask = Task { @MainActor in
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled, filterGeneration == request else { return }
+            filteredPostIDs = result.hiddenIDs
+            setVisiblePosts(result.posts)
+            isFilteringPosts = false
+            filterTask = nil
+        }
     }
 
     var body: some View {
@@ -672,6 +718,10 @@ struct ThreadView: View {
             scrubbing = false
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
+            filterGeneration &+= 1
+            filterTask?.cancel()
+            filterTask = nil
+            isFilteringPosts = false
             vm.flushReadProgress(ref: ref)
             ReadStore.shared.flush()
             // Не оставляем незавершённый перевод жить после закрытия треда.
@@ -744,6 +794,8 @@ struct ThreadView: View {
                         .font(.footnote)
                 }
             }
+        } else if visiblePosts.isEmpty && isFilteringPosts {
+            ProgressView("Применяю фильтры…")
         } else if visiblePosts.isEmpty {
             VStack(spacing: 8) {
                 EmptyStateView(

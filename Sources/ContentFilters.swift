@@ -88,7 +88,7 @@ struct ContentFilterRule: Codable, Hashable, Identifiable, Sendable {
 
 /// Подготовленный набор правил для массовой фильтрации каталога или длинного треда.
 /// Области действия и отключённые правила вычисляются один раз на проход.
-struct ContentFilterEvaluator {
+struct ContentFilterEvaluator: Sendable {
     private let hiddenWords: [String]
     private let hiddenThreadIDs: Set<String>
     private let exceptions: Set<String>

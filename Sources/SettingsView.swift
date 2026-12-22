@@ -35,6 +35,7 @@ struct SettingsView: View {
     @AppStorage("disableAnimations") private var disableAnimations = false
     @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @State private var cacheSize = 0
+    @State private var clearingCache = false
     @AppStorage("postName") private var postName = ""
     @AppStorage("passLoggedIn") private var passLoggedIn = false
     @State private var passcode = ""
@@ -169,13 +170,28 @@ struct SettingsView: View {
                 }
                 Group {
                 Section("Данные") {
-                    Button("Очистить кэш (\(DiskCache.sizeText(cacheSize)))") {
-                        ImageCache.shared.removeAllObjects()
-                        URLCache.shared.removeAllCachedResponses()
-                        DiskCache.clear()
-                        cacheSize = 0
-                        info = "Кэш очищен: медиа, списки досок, каталоги и копии тредов"
+                    Button {
+                        guard !clearingCache else { return }
+                        clearingCache = true
+                        Task { @MainActor in
+                            let remainingSize = await Task.detached(priority: .utility) {
+                                ImageCache.shared.removeAllObjects()
+                                URLCache.shared.removeAllCachedResponses()
+                                DiskCache.clear()
+                                return DiskCache.totalSize()
+                            }.value
+                            cacheSize = remainingSize
+                            clearingCache = false
+                            info = "Временный кэш очищен. Офлайн-архивы сохранены."
+                        }
+                    } label: {
+                        if clearingCache {
+                            Label("Очищаю кэш…", systemImage: "hourglass")
+                        } else {
+                            Text("Очистить кэш (\(DiskCache.sizeText(cacheSize)))")
+                        }
                     }
+                    .disabled(clearingCache)
                     Button("Очистить историю") {
                         store.history = []
                         info = "История очищена"

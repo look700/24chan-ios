@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum CatalogQuickFilter: Int, CaseIterable {
+enum CatalogQuickFilter: Int, CaseIterable, Sendable {
     case all = 0
     case unread = 1
     case withMedia = 2
@@ -25,7 +25,7 @@ enum CatalogQuickFilter: Int, CaseIterable {
     }
 }
 
-enum CatalogSort: Int, CaseIterable {
+enum CatalogSort: Int, CaseIterable, Sendable {
     case bump = 0
     case newest = 1
     case replies = 2
@@ -130,6 +130,9 @@ struct CatalogView: View {
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
     @State private var searchDebounceTask: Task<Void, Never>?
+    @State private var filterTask: Task<Void, Never>?
+    @State private var filterGeneration = 0
+    @State private var isFilteringCatalog = false
     @State private var tick = 0
     @State private var composing = false
     @AppStorage("catalogSort") private var sort = 0
@@ -149,34 +152,78 @@ struct CatalogView: View {
     /// Фильтрация и сортировка выполняются только при изменении исходных данных
     /// или параметров, а не при каждом обновлении SwiftUI body.
     private func rebuildFilteredThreads() {
+        filterGeneration &+= 1
+        let request = filterGeneration
+        filterTask?.cancel()
+        filterTask = nil
+
+        let source = vm.threads
+        let boardID = board.id
+        let words = store.hiddenWords
+        let hidden = store.hiddenThreads
+        let rules = store.filterRules
+        let favorites = Set(store.favThreads.map { "\($0.board)/\($0.num)" })
+        let bookmarks = Set(store.bookmarkedThreads.map { "\($0.board)/\($0.num)" })
+        let visited = Set(source.compactMap { thread in
+            ReadStore.shared.isVisited(board: boardID, num: thread.num) ? thread.num : nil
+        })
         let filter = CatalogQuickFilter(rawValue: quickFilter) ?? .all
         let ordering = CatalogSort(rawValue: sort) ?? .bump
-        let favorites = Set(store.favThreads.map { "\($0.board)/\($0.num)" })
-        favoriteThreadIDs = favorites
-        bookmarkedThreadIDs = Set(store.bookmarkedThreads.map { "\($0.board)/\($0.num)" })
-        let evaluator = ContentFilterEvaluator(
-            board: board.id,
-            hiddenWords: store.hiddenWords,
-            hiddenThreads: store.hiddenThreads,
-            exceptions: [],
-            rules: store.filterRules
-        )
+        let ascending = sortAscending
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matching = vm.threads.filter { t in
-            if !query.isEmpty
-                && !t.subject.localizedCaseInsensitiveContains(query)
-                && !t.plain.localizedCaseInsensitiveContains(query) {
-                return false
-            }
-            let isFavorite = favorites.contains("\(board.id)/\(t.num)")
-            guard filter.matches(
-                isVisited: ReadStore.shared.isVisited(board: board.id, num: t.num),
-                hasMedia: !t.files.isEmpty,
-                isFavorite: isFavorite
-            ) else { return false }
-            return !evaluator.isHidden(t)
+
+        guard !source.isEmpty else {
+            isFilteringCatalog = false
+            favoriteThreadIDs = favorites
+            bookmarkedThreadIDs = bookmarks
+            cachedFilteredThreads = []
+            return
         }
-        cachedFilteredThreads = ordering.ordered(matching, ascending: sortAscending)
+        isFilteringCatalog = true
+
+        let worker = Task.detached(priority: .userInitiated) { () -> (threads: [CatalogThread], favorites: Set<String>, bookmarks: Set<String>) in
+            guard !Task.isCancelled else { return ([], favorites, bookmarks) }
+            let evaluator = ContentFilterEvaluator(
+                board: boardID,
+                hiddenWords: words,
+                hiddenThreads: hidden,
+                exceptions: [],
+                rules: rules
+            )
+            var matching: [CatalogThread] = []
+            matching.reserveCapacity(source.count)
+            for thread in source {
+                guard !Task.isCancelled else { return ([], favorites, bookmarks) }
+                if !query.isEmpty
+                    && !thread.subject.localizedCaseInsensitiveContains(query)
+                    && !thread.plain.localizedCaseInsensitiveContains(query) {
+                    continue
+                }
+                let isFavorite = favorites.contains("\(boardID)/\(thread.num)")
+                guard filter.matches(
+                    isVisited: visited.contains(thread.num),
+                    hasMedia: !thread.files.isEmpty,
+                    isFavorite: isFavorite
+                ), !evaluator.isHidden(thread) else { continue }
+                matching.append(thread)
+            }
+            guard !Task.isCancelled else { return ([], favorites, bookmarks) }
+            return (ordering.ordered(matching, ascending: ascending), favorites, bookmarks)
+        }
+
+        filterTask = Task { @MainActor in
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled, filterGeneration == request else { return }
+            favoriteThreadIDs = result.favorites
+            bookmarkedThreadIDs = result.bookmarks
+            cachedFilteredThreads = result.threads
+            isFilteringCatalog = false
+            filterTask = nil
+        }
     }
 
     private func ref(_ t: CatalogThread) -> ThreadRef {
@@ -208,12 +255,16 @@ struct CatalogView: View {
         }
         .overlay {
             if !vm.loading && vm.error == nil && !vm.threads.isEmpty && filtered.isEmpty {
-                EmptyStateView(
-                    icon: "magnifyingglass",
-                    title: "Ничего не найдено",
-                    message: "Попробуйте изменить поисковый запрос или проверьте скрытые слова в настройках."
-                )
-                .allowsHitTesting(false)
+                if isFilteringCatalog {
+                    ProgressView("Применяю фильтры…")
+                } else {
+                    EmptyStateView(
+                        icon: "magnifyingglass",
+                        title: "Ничего не найдено",
+                        message: "Попробуйте изменить поисковый запрос или проверьте скрытые слова в настройках."
+                    )
+                    .allowsHitTesting(false)
+                }
             }
         }
         .overlay(alignment: .top) {
@@ -251,6 +302,10 @@ struct CatalogView: View {
         .onDisappear {
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
+            filterGeneration &+= 1
+            filterTask?.cancel()
+            filterTask = nil
+            isFilteringCatalog = false
         }
         .onChange(of: sort) { _ in rebuildFilteredThreads() }
         .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }

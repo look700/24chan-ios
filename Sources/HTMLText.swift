@@ -1,13 +1,26 @@
 import SwiftUI
 
+// Regex-компиляция выполняется один раз, а не для каждого поста в длинном треде.
+private let htmlBreakRegex = try! NSRegularExpression(pattern: #"<br\s*/?>"#, options: [.caseInsensitive])
+private let htmlParagraphEndRegex = try! NSRegularExpression(pattern: "</p>", options: [.caseInsensitive])
+private let htmlTagStripRegex = try! NSRegularExpression(pattern: "<[^>]+>")
+private let numericEntityRegex = try! NSRegularExpression(pattern: "&#([xX]?)([0-9a-fA-F]+);")
+private let dataNumReferenceRegex = try! NSRegularExpression(pattern: #"data-num="(\d+)""#)
+private let replyReferenceRegex = try! NSRegularExpression(pattern: #">>(\d+)"#)
+
 /// Превращает HTML комментария (Makaba) в простой текст.
 func cleanHTML(_ html: String) -> String {
-    var s = html
-    s = s.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
-    s = s.replacingOccurrences(of: "</p>", with: "\n", options: .caseInsensitive)
-    s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-    s = decodeEntities(s)
-    return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    var value = html
+    value = htmlBreakRegex.stringByReplacingMatches(
+        in: value, range: NSRange(location: 0, length: (value as NSString).length), withTemplate: "\n"
+    )
+    value = htmlParagraphEndRegex.stringByReplacingMatches(
+        in: value, range: NSRange(location: 0, length: (value as NSString).length), withTemplate: "\n"
+    )
+    value = htmlTagStripRegex.stringByReplacingMatches(
+        in: value, range: NSRange(location: 0, length: (value as NSString).length), withTemplate: ""
+    )
+    return decodeEntities(value).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 func decodeEntities(_ s: String) -> String {
@@ -15,9 +28,9 @@ func decodeEntities(_ s: String) -> String {
     var out = s
 
     // Числовые: &#39; &#x27;
-    if let re = try? NSRegularExpression(pattern: "&#([xX]?)([0-9a-fA-F]+);") {
+    do {
         let ns = out as NSString
-        let matches = re.matches(in: out, range: NSRange(location: 0, length: ns.length))
+        let matches = numericEntityRegex.matches(in: out, range: NSRange(location: 0, length: ns.length))
         var result = out
         for m in matches.reversed() {
             let isHex = ns.substring(with: m.range(at: 1)).lowercased() == "x"
@@ -85,8 +98,7 @@ func styledComment(_ plain: String) -> AttributedString {
 func extractRefs(html: String, plain: String) -> [Int] {
     var result: [Int] = []
     var seen = Set<Int>()
-    func collect(_ pattern: String, in text: String) {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return }
+    func collect(_ re: NSRegularExpression, in text: String) {
         let ns = text as NSString
         for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             if let n = Int(ns.substring(with: m.range(at: 1))), seen.insert(n).inserted {
@@ -94,8 +106,8 @@ func extractRefs(html: String, plain: String) -> [Int] {
             }
         }
     }
-    collect("data-num=\"(\\d+)\"", in: html)
-    collect(">>(\\d+)", in: plain)
+    collect(dataNumReferenceRegex, in: html)
+    collect(replyReferenceRegex, in: plain)
     return result
 }
 
@@ -115,11 +127,24 @@ private let tagRegex = try! NSRegularExpression(pattern: "<(/?)([a-zA-Z][a-zA-Z0
 private let replyRegex = try! NSRegularExpression(pattern: ">>(\\d+)")
 private let urlRegex = try! NSRegularExpression(pattern: "https?://[^\\s<>\"']+")
 
+private let hrefAttributeRegex = try! NSRegularExpression(
+    pattern: #"href\s*=\s*(?:"([^"]*)"|'([^']*)')"#,
+    options: [.caseInsensitive]
+)
+private let classAttributeRegex = try! NSRegularExpression(
+    pattern: #"class\s*=\s*(?:"([^"]*)"|'([^']*)')"#,
+    options: [.caseInsensitive]
+)
+
 private func htmlAttribute(_ name: String, in attrs: String) -> String? {
-    let pattern = name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"
-    guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return nil }
+    let regex: NSRegularExpression
+    switch name.lowercased() {
+    case "href": regex = hrefAttributeRegex
+    case "class": regex = classAttributeRegex
+    default: return nil
+    }
     let ns = attrs as NSString
-    guard let m = re.firstMatch(in: attrs, range: NSRange(location: 0, length: ns.length)) else { return nil }
+    guard let m = regex.firstMatch(in: attrs, range: NSRange(location: 0, length: ns.length)) else { return nil }
     for i in 1...2 where m.range(at: i).location != NSNotFound {
         return ns.substring(with: m.range(at: i))
     }

@@ -40,9 +40,11 @@ struct SelectableText: UIViewRepresentable {
         c.onReveal = onReveal
         c.needsReveal = hasSpoiler && !revealed
 
-        let signature = "\(revealed)|\(size)|\(light)|\(html.hashValue)"
-        if c.signature != signature {
-            c.signature = signature
+        if c.html != html || c.revealed != revealed || c.size != size || c.light != light {
+            c.html = html
+            c.revealed = revealed
+            c.size = size
+            c.light = light
             tv.attributedText = Self.render(html: html, revealed: revealed, size: size, light: light)
         }
     }
@@ -90,7 +92,10 @@ struct SelectableText: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
-        var signature = ""
+        var html: String?
+        var revealed: Bool?
+        var size: CGFloat?
+        var light: Bool?
         var needsReveal = false
         var onLink: (Int) -> Void = { _ in }
         var onReveal: () -> Void = {}

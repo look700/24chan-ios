@@ -1,0 +1,25 @@
+import XCTest
+@testable import Reader2ch
+
+final class HTMLTextTests: XCTestCase {
+    func testCleanHTMLUsesExpectedLineBreaksAndDecodesEntities() {
+        let html = "<p>Hello &amp; welcome</p><p><b>World</b><br>next</p>"
+        XCTAssertEqual(cleanHTML(html), "Hello & welcome\nWorld\nnext")
+    }
+
+    func testNumericAndNamedEntitiesDecode() {
+        XCTAssertEqual(decodeEntities("A &gt; B &#39; &#x1F600;"), "A > B ' 😀")
+    }
+
+    func testExtractRefsKeepsUniqueReferencesInEncounterOrder() {
+        let html = #"<a data-num="123">>>456</a>"#
+        XCTAssertEqual(extractRefs(html: html, plain: ">>456 and >>789"), [123, 456, 789])
+    }
+
+    func testStyledCommentParsesQuotedAndDoubleQuotedAttributes() {
+        let html = #"<a href="https://example.com">link</a><span class='spoiler'>secret</span>"#
+        let rendered = styledComment(html: html, revealSpoilers: false)
+        XCTAssertEqual(String(rendered.characters), "linksecret")
+        XCTAssertEqual(rendered.runs.first?.link, URL(string: "https://example.com"))
+    }
+}

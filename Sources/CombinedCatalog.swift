@@ -79,6 +79,9 @@ private final class CombinedCatalogVM: ObservableObject {
         failedBoards = []
         usedOfflineCache = false
         items = []
+        var collectedItems: [CombinedCatalogItem] = []
+        var collectedFailedBoards: [String] = []
+        var loadedOfflineCache = false
 
         await withTaskGroup(of: CombinedCatalogResult.self) { group in
             var iterator = selected.makeIterator()
@@ -121,10 +124,10 @@ private final class CombinedCatalogVM: ObservableObject {
                 }
 
                 if result.error != nil {
-                    failedBoards.append(result.board.id)
+                    collectedFailedBoards.append(result.board.id)
                 }
-                if result.usedCache { usedOfflineCache = true }
-                items.append(contentsOf: result.threads.map {
+                if result.usedCache { loadedOfflineCache = true }
+                collectedItems.append(contentsOf: result.threads.map {
                     CombinedCatalogItem(board: result.board, thread: $0)
                 })
 
@@ -135,12 +138,17 @@ private final class CombinedCatalogVM: ObservableObject {
         }
 
         guard request == generation, !Task.isCancelled else { return }
-        items.sort {
+        collectedItems.sort {
             if $0.thread.timestamp != $1.thread.timestamp {
                 return $0.thread.timestamp > $1.thread.timestamp
             }
             return $0.thread.num > $1.thread.num
         }
+        // Публикуем результат одной пачкой: не заставляем SwiftUI перестраивать
+        // и повторно фильтровать общий каталог после каждого ответа доски.
+        items = collectedItems
+        failedBoards = collectedFailedBoards
+        usedOfflineCache = loadedOfflineCache
     }
 }
 

@@ -265,6 +265,9 @@ enum DiskCache {
         guard bucket != "archiveThreads", bucket != "archiveMedia" else { return }
         pruneLock.lock()
         defer { pruneLock.unlock() }
+        // Очистка и pruning не должны одновременно обходить/удалять один каталог.
+        clearLock.lock()
+        defer { clearLock.unlock() }
         let fm = FileManager.default
         let dir = folder(bucket)
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]

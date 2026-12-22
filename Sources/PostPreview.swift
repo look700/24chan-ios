@@ -125,9 +125,15 @@ private struct AttachmentPreviewThumb: View {
         .task(id: attachment.id) {
             guard !attachment.isVideo else { return }
             let data = attachment.data
-            let decoded = await Task.detached(priority: .utility) {
-                ImageCache.decode(data, maxPixelSize: 512)
-            }.value
+            let worker = Task.detached(priority: .utility) {
+                guard !Task.isCancelled else { return nil }
+                return ImageCache.decode(data, maxPixelSize: 512)
+            }
+            let decoded = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
             guard !Task.isCancelled else { return }
             image = decoded
         }

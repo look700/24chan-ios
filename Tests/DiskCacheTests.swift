@@ -31,6 +31,27 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cached), payload)
     }
 
+    func testClearPreservesExplicitOfflineArchiveData() {
+        let threadKey = "archive-thread-test-\(UUID().uuidString)"
+        let mediaKey = "archive-media-test-\(UUID().uuidString)"
+        let imageKey = "temporary-image-test-\(UUID().uuidString)"
+        let payload = Data("offline-archive".utf8)
+        defer {
+            DiskCache.remove("archiveThreads", key: threadKey)
+            DiskCache.remove("archiveMedia", key: mediaKey)
+            DiskCache.remove("img", key: imageKey)
+        }
+
+        DiskCache.write("archiveThreads", key: threadKey, data: payload)
+        DiskCache.write("archiveMedia", key: mediaKey, data: payload)
+        DiskCache.write("img", key: imageKey, data: payload)
+        DiskCache.clear()
+
+        XCTAssertEqual(DiskCache.read("archiveThreads", key: threadKey), payload)
+        XCTAssertEqual(DiskCache.read("archiveMedia", key: mediaKey), payload)
+        XCTAssertNil(DiskCache.read("img", key: imageKey))
+    }
+
     func testPersistentOfflineStorageRemainsExcludedFromBackupAfterClear() {
         DiskCache.clear()
         XCTAssertTrue(DiskCache.persistentStorageExcludedFromBackup)
