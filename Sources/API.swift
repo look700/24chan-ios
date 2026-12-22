@@ -463,24 +463,29 @@ final class API {
         let files = posts.flatMap { $0.files }
         // Сохраняем и оригинал, и миниатюру: список постов должен выглядеть
         // полноценно даже при отсутствии сети, ещё до открытия просмотрщика.
-        let resources: [(path: String, expectedSizeKB: Int)] = files.flatMap { file in
+        let resources: [(path: String, expectedSizeKB: Int, required: Bool, fileID: String)] = files.flatMap { file in
             [
-                (path: file.path, expectedSizeKB: file.size),
-                (path: file.thumbnail, expectedSizeKB: 0)
+                (path: file.path, expectedSizeKB: file.size, required: true, fileID: file.id),
+                (path: file.thumbnail, expectedSizeKB: 0, required: false, fileID: file.id)
             ]
         }
         var seen = Set<String>()
+        var failedMediaKeys = Set<String>()
+        var requiredMediaKeys = Set<String>()
+        var missingRequiredFiles = Set<String>()
         var totalBytes = data.count
-        var missingFiles = 0
         for resource in resources {
             try Task.checkCancellation()
-            guard !resource.path.isEmpty else { continue }
+            guard !resource.path.isEmpty else {
+                if resource.required { missingRequiredFiles.insert(resource.fileID) }
+                continue
+            }
             guard let mediaURL = url(resource.path) else {
-                let invalidKey = "invalid:\(resource.path)"
-                if seen.insert(invalidKey).inserted { missingFiles += 1 }
+                if resource.required { missingRequiredFiles.insert(resource.fileID) }
                 continue
             }
             let mediaKey = mediaURL.absoluteString
+            if resource.required { requiredMediaKeys.insert(mediaKey) }
             // Один и тот же URL может использоваться как оригинал и миниатюра.
             guard seen.insert(mediaKey).inserted else { continue }
             if let existingURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
@@ -492,7 +497,7 @@ final class API {
                 let expected = Double(resource.expectedSizeKB) * 1024
                 let reserve = 16.0 * 1024 * 1024
                 if Double(available) < expected * 1.15 + reserve {
-                    missingFiles += 1
+                    failedMediaKeys.insert(mediaKey)
                     continue
                 }
             }
@@ -504,14 +509,15 @@ final class API {
                    let savedURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
                     totalBytes += (try? savedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 } else {
-                    missingFiles += 1
+                    failedMediaKeys.insert(mediaKey)
                 }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                missingFiles += 1
+                failedMediaKeys.insert(mediaKey)
             }
         }
+        let missingFiles = missingRequiredFiles.count + requiredMediaKeys.intersection(failedMediaKeys).count
         return ArchiveResult(bytes: totalBytes, missingFiles: missingFiles)
     }
 
@@ -535,9 +541,9 @@ final class API {
     }
 
     /// Только постоянная копия треда из архива — без подмены обычным кэшем.
-    func cachedArchivedThread(board: String, num: Int) -> [Post]? {
+    func cachedArchivedThread(board: String, num: Int, allowPrivacyRead: Bool = false) -> [Post]? {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
-        guard let d = DiskCache.read("archiveThreads", key: cacheKey),
+        guard let d = DiskCache.read("archiveThreads", key: cacheKey, allowPrivacyRead: allowPrivacyRead),
               let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
               let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
         return posts

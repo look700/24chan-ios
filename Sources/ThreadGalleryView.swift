@@ -21,6 +21,7 @@ private enum GalleryFilter: String, CaseIterable, Identifiable {
 struct GalleryView: View {
     let files: [MediaFile]
     let folder: String
+    var isOffline: Bool = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @State private var viewer: ViewerState?
@@ -49,7 +50,7 @@ struct GalleryView: View {
             guard f.kind == .image || f.kind == .gif || f.kind == .video else { return }
             if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
         } else {
-            viewer = ViewerState(files: visible, index: idx)
+            viewer = ViewerState(files: visible, index: idx, isOffline: isOffline)
         }
     }
 
@@ -57,9 +58,9 @@ struct GalleryView: View {
     private func cell(_ idx: Int, _ f: MediaFile, visible: [MediaFile]) -> some View {
         Group {
             if expand {
-                ExpandedMedia(file: f) { tapped(idx, f, visible: visible) }
+                ExpandedMedia(file: f, isOffline: isOffline) { tapped(idx, f, visible: visible) }
             } else {
-                Thumb(file: f)
+                Thumb(file: f, isOffline: isOffline)
                     .contentShape(Rectangle())
                     .onTapGesture { tapped(idx, f, visible: visible) }
             }
@@ -201,8 +202,7 @@ struct GalleryView: View {
         var denied = false
         for f in items {
             status = "Сохраняю \(done + failed + 1) из \(items.count)…"
-            guard let remoteURL = API.shared.url(f.path) else { failed += 1; continue }
-            let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+            guard let url = resolvedMediaURL(for: f.path, offline: isOffline) else { failed += 1; continue }
             do {
                 try await Downloader.saveToPhotos(url, kind: f.kind, fileName: f.name)
                 done += 1
@@ -234,8 +234,7 @@ struct GalleryView: View {
         saving = true
         defer { saving = false }
         let downloads = items.compactMap { file -> (url: URL, name: String)? in
-            guard let remoteURL = API.shared.url(file.path) else { return nil }
-            let localURL = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+            guard let localURL = resolvedMediaURL(for: file.path, offline: isOffline) else { return nil }
             return (localURL, file.name)
         }
         let urls = downloads.map(\.url)

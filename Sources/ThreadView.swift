@@ -6,6 +6,7 @@ struct ViewerState: Identifiable {
     let id = UUID()
     let files: [MediaFile]
     let index: Int
+    var isOffline: Bool = false
 }
 
 enum ThreadSheet: Identifiable {
@@ -221,7 +222,7 @@ struct ThreadView: View {
                     }
                 }
                 .background {
-                    if FourChan.isFour(ref.board) {
+                    if FourChan.isFour(ref.board) && !ref.isOffline {
                         if #available(iOS 18.0, *) {
                             TranslateHost(
                                 requests: pendingRequests,
@@ -251,10 +252,12 @@ struct ThreadView: View {
                     }
                 }
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        RefreshButton { await vm.load(ref) }
+                    if !ref.isOffline {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            RefreshButton { await vm.load(ref) }
+                        }
                     }
-                    if !FourChan.isFour(ref.board) {
+                    if !FourChan.isFour(ref.board) && !ref.isOffline {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button {
                                 sheet = .compose("")
@@ -294,7 +297,7 @@ struct ThreadView: View {
                                 Label("Показывать скрытые фильтрами", systemImage: "eye")
                             }
 
-                            if FourChan.isFour(ref.board) {
+                            if FourChan.isFour(ref.board) && !ref.isOffline {
                                 Button {
                                     toggleTranslation()
                                 } label: {
@@ -357,15 +360,17 @@ struct ThreadView: View {
                                 Label("Скачанный тред", systemImage: "checkmark.circle.fill")
                             }
 
-                            Button {
-                                vm.toggleDownloadAll(ref: ref)
-                            } label: {
-                                Label(
-                                    vm.isDownloading ? "Отменить загрузку" : "Скачать все файлы",
-                                    systemImage: vm.isDownloading ? "xmark.circle" : "square.and.arrow.down"
-                                )
+                            if !ref.isOffline {
+                                Button {
+                                    vm.toggleDownloadAll(ref: ref)
+                                } label: {
+                                    Label(
+                                        vm.isDownloading ? "Отменить загрузку" : "Сохранить медиа в Файлы",
+                                        systemImage: vm.isDownloading ? "xmark.circle" : "folder"
+                                    )
+                                }
+                                .disabled(vm.mediaCount == 0 && !vm.isDownloading)
                             }
-                            .disabled(vm.mediaCount == 0 && !vm.isDownloading)
 
                             if let url = API.shared.webURL(board: ref.board, num: ref.num) {
                                 Link(destination: url) {
@@ -447,9 +452,9 @@ struct ThreadView: View {
         .sheet(item: $sheet) { s in
             switch s {
             case .branch(let node):
-                BranchSheet(initial: node, lookup: vm.lookup)
+                BranchSheet(initial: node, lookup: vm.lookup, isOffline: ref.isOffline)
             case .gallery:
-                GalleryView(files: vm.mediaFiles, folder: "\(ref.board)-\(ref.num)")
+                GalleryView(files: vm.mediaFiles, folder: "\(ref.board)-\(ref.num)", isOffline: ref.isOffline)
             case .compose(let text):
                 ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
                     Task { await vm.load(ref) }
@@ -529,10 +534,11 @@ struct ThreadView: View {
                             expand: expandThreads,
                             density: readingDensity,
                             hideMedia: readingHideMedia,
+                            isOffline: ref.isOffline,
                             onOpen: { idx in openViewer(post: post, idx: idx) },
                             onReplies: { sheet = .branch(BranchNode(num: post.num, mode: .replies)) },
                             onLink: { sheet = .branch(BranchNode(num: $0, mode: .post)) },
-                            onReply: FourChan.isFour(ref.board) ? nil : { sheet = .compose(">>\(post.num)\n") },
+                            onReply: FourChan.isFour(ref.board) || ref.isOffline ? nil : { sheet = .compose(">>\(post.num)\n") },
                             translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
                             toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) },
@@ -705,7 +711,7 @@ struct ThreadView: View {
             if p.num == post.num { start = all.count + idx }
             all.append(contentsOf: p.files)
         }
-        viewer = ViewerState(files: all, index: start)
+        viewer = ViewerState(files: all, index: start, isOffline: ref.isOffline)
     }
 
     /// Загрузка, возврат на место чтения и автообновление.
@@ -730,6 +736,8 @@ struct ThreadView: View {
             proxy.scrollTo(target, anchor: .top)
         }
 
+        // Локальная копия неизменна: не запускаем цикл периодического обновления.
+        guard !ref.isOffline else { return }
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 30_000_000_000)
             if Task.isCancelled { break }

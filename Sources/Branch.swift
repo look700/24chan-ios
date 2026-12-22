@@ -35,14 +35,15 @@ struct BranchNode: Hashable, Identifiable {
 struct BranchSheet: View {
     let initial: BranchNode
     let lookup: PostLookup
+    var isOffline: Bool = false
     @Environment(\.dismiss) private var dismiss
     @State private var path: [BranchNode] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            BranchPage(node: initial, lookup: lookup, push: { path.append($0) })
+            BranchPage(node: initial, lookup: lookup, isOffline: isOffline, push: { path.append($0) })
                 .navigationDestination(for: BranchNode.self) { node in
-                    BranchPage(node: node, lookup: lookup, push: { path.append($0) })
+                    BranchPage(node: node, lookup: lookup, isOffline: isOffline, push: { path.append($0) })
                 }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -56,6 +57,7 @@ struct BranchSheet: View {
 struct BranchPage: View {
     let node: BranchNode
     let lookup: PostLookup
+    var isOffline: Bool = false
     let push: (BranchNode) -> Void
     @State private var viewer: ViewerState?
     @AppStorage("expandPosts") private var expandPosts = false
@@ -110,7 +112,8 @@ struct BranchPage: View {
             replyCount: showReplies ? (lookup.replies[p.num]?.count ?? 0) : 0,
             lookup: lookup,
             expand: expandPosts,
-            onOpen: { idx in viewer = ViewerState(files: p.files, index: idx) },
+            isOffline: isOffline,
+            onOpen: { idx in viewer = ViewerState(files: p.files, index: idx, isOffline: isOffline) },
             onReplies: { push(BranchNode(num: p.num, mode: .replies)) },
             onLink: { push(BranchNode(num: $0, mode: .post)) }
         )

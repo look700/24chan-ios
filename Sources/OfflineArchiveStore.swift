@@ -42,15 +42,13 @@ final class OfflineArchiveStore: ObservableObject {
         var checked = Set<String>()
         var missing = Set<String>()
         for file in posts.flatMap({ $0.files }) {
-            for path in [file.path, file.thumbnail] where !path.isEmpty {
-                guard let url = API.shared.url(path) else {
-                    missing.insert("invalid:\(path)")
-                    continue
-                }
-                let key = url.absoluteString
-                guard checked.insert(key).inserted else { continue }
-                if DiskCache.localURL("archiveMedia", key: key) == nil { missing.insert(key) }
+            guard !file.path.isEmpty, let url = API.shared.url(file.path) else {
+                missing.insert("invalid:\(file.path)")
+                continue
             }
+            let key = url.absoluteString
+            guard checked.insert(key).inserted else { continue }
+            if DiskCache.localURL("archiveMedia", key: key) == nil { missing.insert(key) }
         }
         return missing.count
     }
@@ -78,7 +76,7 @@ final class OfflineArchiveStore: ObservableObject {
                     resource: String(item.num)
                 )
                 // Сначала читаем список вложений, затем удаляем JSON архива.
-                let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num) ?? []
+                let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num, allowPrivacyRead: true) ?? []
                 for file in posts.flatMap({ $0.files }) {
                     for path in [file.path, file.thumbnail] where !path.isEmpty {
                         if let url = API.shared.url(path) {
@@ -91,7 +89,7 @@ final class OfflineArchiveStore: ObservableObject {
 
             var retainedMediaKeys = Set<String>()
             for item in retained {
-                guard let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num) else {
+                guard let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num, allowPrivacyRead: true) else {
                     continue
                 }
                 for file in posts.flatMap({ $0.files }) {

@@ -220,7 +220,7 @@ private struct SettingsCategoryView: View {
                                 ImageCache.shared.removeAllObjects()
                                 URLCache.shared.removeAllCachedResponses()
                                 DiskCache.clear()
-                                return DiskCache.totalSize()
+                                return DiskCache.clearableSize()
                             }.value
                             cacheSize = remainingSize
                             clearingCache = false
@@ -319,7 +319,7 @@ private struct SettingsCategoryView: View {
                 }
 
                 Section("Файлы") {
-                    Text("Кнопка «Скачать все файлы» в треде сохраняет медиа в папку приложения. Её видно в приложении «Файлы» → «На iPhone» → «\(AppInfo.name)».")
+                    Text("Кнопка «Сохранить медиа в Файлы» в треде сохраняет вложения в папку приложения. Её видно в приложении «Файлы» → «На iPhone» → «\(AppInfo.name)».")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -392,7 +392,7 @@ private struct SettingsCategoryView: View {
             }
             .onAppear {
                 Task {
-                    let size = await Task.detached { DiskCache.totalSize() }.value
+                    let size = await Task.detached { DiskCache.clearableSize() }.value
                     cacheSize = size
                 }
             }

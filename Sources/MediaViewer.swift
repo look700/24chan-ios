@@ -235,9 +235,8 @@ struct MediaViewer: View {
         guard !PrivacyMode.isEnabled else { return }
         let candidates = [index - 1, index + 1].compactMap { candidate -> URL? in
             guard state.files.indices.contains(candidate),
-                  state.files[candidate].kind == .image,
-                  let remote = API.shared.url(state.files[candidate].path) else { return nil }
-            return DiskCache.localURL("archiveMedia", key: remote.absoluteString) ?? remote
+                  state.files[candidate].kind == .image else { return nil }
+            return resolvedMediaURL(for: state.files[candidate].path, offline: state.isOffline)
         }
         guard !candidates.isEmpty else { return }
         prefetchTask = Task {
@@ -319,8 +318,7 @@ struct MediaViewer: View {
 
     @ViewBuilder
     private func page(for f: MediaFile, active: Bool, muted: Bool, muteOnStart: Bool = false) -> some View {
-        if let remoteURL = API.shared.url(f.path) {
-            let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+        if let url = resolvedMediaURL(for: f.path, offline: state.isOffline) {
             switch f.kind {
             case .image:
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
@@ -347,14 +345,22 @@ struct MediaViewer: View {
                     .foregroundStyle(.white)
                     .padding()
             }
+        } else if state.isOffline {
+            Text("Это вложение не было сохранено в скачанной копии.")
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding()
         } else {
             Color.clear
         }
     }
 
     private func share() async {
-        guard let f = current, let remoteURL = API.shared.url(f.path) else { return }
-        let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+        guard let f = current,
+              let url = resolvedMediaURL(for: f.path, offline: state.isOffline) else {
+            errorText = "Файл недоступен в локальной копии."
+            return
+        }
         busy = true
         defer { busy = false }
         do {
@@ -588,8 +594,11 @@ extension MediaViewer {
     }
 
     fileprivate func saveToPhotos() async {
-        guard let f = current, let remoteURL = API.shared.url(f.path) else { return }
-        let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+        guard let f = current,
+              let url = resolvedMediaURL(for: f.path, offline: state.isOffline) else {
+            errorText = "Файл недоступен в локальной копии."
+            return
+        }
         busy = true
         defer { busy = false }
         do {
@@ -604,8 +613,7 @@ extension MediaViewer {
 
     fileprivate func openInVLC() {
         guard let f = current,
-              let remoteURL = API.shared.url(f.path) else { return }
-        let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
+              let url = resolvedMediaURL(for: f.path, offline: state.isOffline) else { return }
         guard let vlc = URL(string: "vlc://" + url.absoluteString) else { return }
         UIApplication.shared.open(vlc) { ok in
             if !ok { errorText = "Не удалось открыть VLC. Установите VLC for Mobile из App Store." }

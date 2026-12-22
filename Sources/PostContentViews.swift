@@ -9,6 +9,7 @@ struct PostView: View {
     var expand = false
     var density = 1
     var hideMedia = false
+    var isOffline = false
     let onOpen: (Int) -> Void
     var onReplies: () -> Void = {}
     var onLink: (Int) -> Void = { _ in }
@@ -96,7 +97,7 @@ struct PostView: View {
             }
 
             if videoInline, let i = inlineIdx, post.files.indices.contains(i),
-               let url = API.shared.url(post.files[i].path) {
+               let url = resolvedMediaURL(for: post.files[i].path, offline: isOffline) {
                 ZStack(alignment: .topTrailing) {
                     VideoPage(url: url, isActive: true, muted: inlineMuted)
                         .frame(height: 230)
@@ -128,7 +129,7 @@ struct PostView: View {
                 if expand && !disableMedia {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(post.files.enumerated()), id: \.element.id) { idx, f in
-                            ExpandedMedia(file: f) { openFile(idx, f) }
+                            ExpandedMedia(file: f, isOffline: isOffline) { openFile(idx, f) }
                         }
                     }
                 } else {
@@ -144,7 +145,7 @@ struct PostView: View {
                         spacing: 8
                     ) {
                         ForEach(Array(post.files.enumerated()), id: \.element.id) { idx, f in
-                            Thumb(file: f)
+                            Thumb(file: f, isOffline: isOffline)
                                 .contentShape(Rectangle())
                                 .onTapGesture { openFile(idx, f) }
                         }
@@ -215,6 +216,7 @@ struct PostView: View {
 /// Картинка на всю ширину вместо миниатюры (режим «Раскрывать картинки»).
 struct ExpandedMedia: View {
     let file: MediaFile
+    var isOffline: Bool = false
     let tap: () -> Void
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("blurThumbs") private var blur = false
@@ -225,14 +227,14 @@ struct ExpandedMedia: View {
 
     var body: some View {
         Group {
-            if file.kind == .image, let url = API.shared.url(file.path) {
+            if file.kind == .image, let url = resolvedMediaURL(for: file.path, offline: isOffline) {
                 RemoteImage(url: url, contentMode: .fit, maxPixelSize: 3072)
                     .aspectRatio(ratio, contentMode: .fit)
                     .frame(maxWidth: .infinity)
                     .blur(radius: blur ? 14 : 0)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             } else {
-                Thumb(file: file, size: CGFloat(thumbSize))
+                Thumb(file: file, size: CGFloat(thumbSize), isOffline: isOffline)
             }
         }
         .contentShape(Rectangle())

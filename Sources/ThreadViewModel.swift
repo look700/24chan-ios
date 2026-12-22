@@ -252,6 +252,10 @@ final class ThreadVM: ObservableObject {
 
     func archiveOffline(ref: ThreadRef) async {
         guard !isArchiving else { return }
+        guard !PrivacyMode.isEnabled else {
+            await flash("Скачивание отключено в режиме паранойи.")
+            return
+        }
         isArchiving = true
         defer { isArchiving = false }
         do {

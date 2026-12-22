@@ -230,7 +230,7 @@ struct OfflineArchiveView: View {
                         archive.add(entry.ref)
                         archiveMessage = result.missingFiles == 0
                             ? "Копия обновлена. Все вложения сохранены."
-                            : "Тред сохранён, но не удалось загрузить ресурсов: \(result.missingFiles). Можно повторить попытку."
+                            : "Тред сохранён, но не удалось загрузить вложений: \(result.missingFiles). Можно повторить попытку."
                     } catch {
                         archiveMessage = "Не удалось обновить копию: \(error.localizedDescription)"
                     }
@@ -328,14 +328,12 @@ struct OfflineArchiveView: View {
                 var entryMissing = Set<String>()
                 for post in posts {
                     for file in post.files {
-                        for path in [file.path, file.thumbnail] where !path.isEmpty {
-                            guard !Task.isCancelled else { break }
-                            let key = API.shared.url(path)?.absoluteString
-                                ?? "invalid:\(entry.id):\(path)"
-                            if key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil {
-                                entryMissing.insert(key)
-                                allMissingFiles.insert(key)
-                            }
+                        guard !Task.isCancelled else { break }
+                        let key = API.shared.url(file.path)?.absoluteString
+                            ?? "invalid:\(entry.id):\(file.path)"
+                        if key.hasPrefix("invalid:") || DiskCache.localURL("archiveMedia", key: key) == nil {
+                            entryMissing.insert(key)
+                            allMissingFiles.insert(key)
                         }
                     }
                     if Task.isCancelled { break }

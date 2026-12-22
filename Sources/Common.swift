@@ -114,11 +114,21 @@ struct RemoteImage: View {
     }
 }
 
+// MARK: - Локальный URL для медиа
+
+/// В скачанном треде никогда не подменяем отсутствующий файл сетевым URL.
+func resolvedMediaURL(for path: String, offline: Bool) -> URL? {
+    guard let remote = API.shared.url(path) else { return nil }
+    let local = DiskCache.localURL("archiveMedia", key: remote.absoluteString)
+    return offline ? local : (local ?? remote)
+}
+
 // MARK: - Миниатюра файла
 
 struct Thumb: View {
     let file: MediaFile
     var size: CGFloat? = nil
+    var isOffline: Bool = false
     @AppStorage("blurThumbs") private var blur = false
     @AppStorage("disableMedia") private var disableMedia = false
     @AppStorage("showMediaExt") private var showExt = false
@@ -144,7 +154,12 @@ struct Thumb: View {
                 .foregroundStyle(.secondary)
             }
         } else {
-            RemoteImage(url: API.shared.url(file.thumbnail), contentMode: .fill, maxPixelSize: 512)
+            RemoteImage(
+                url: resolvedMediaURL(for: file.thumbnail, offline: isOffline)
+                    ?? resolvedMediaURL(for: file.path, offline: isOffline),
+                contentMode: .fill,
+                maxPixelSize: 512
+            )
         }
     }
 

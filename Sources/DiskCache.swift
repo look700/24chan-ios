@@ -99,9 +99,10 @@ enum DiskCache {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    static func read(_ bucket: String, key: String) -> Data? {
-        // Не используем ранее сохранённые данные в режиме паранойи.
-        guard !PrivacyMode.isEnabled else { return nil }
+    static func read(_ bucket: String, key: String, allowPrivacyRead: Bool = false) -> Data? {
+        // Обычное чтение отключено в режиме паранойи. Разрешение нужно только
+        // внутренней очистке, чтобы удалить медиа, связанные с архивными JSON.
+        guard allowPrivacyRead || !PrivacyMode.isEnabled else { return nil }
         let name = fileName(key)
         let url = folder(bucket).appendingPathComponent(name)
         if let data = try? Data(contentsOf: url) { return data }
@@ -204,8 +205,16 @@ enum DiskCache {
 
     static func remove(_ bucket: String, key: String) {
         clearLock.lock()
-        let url = folder(bucket).appendingPathComponent(fileName(key))
+        let name = fileName(key)
+        let url = folder(bucket).appendingPathComponent(name)
         try? FileManager.default.removeItem(at: url)
+        // Удаляем и старую копию из Caches: иначе следующий read() может
+        // импортировать её обратно после того, как пользователь удалил архив.
+        if persistentBuckets.contains(bucket) {
+            let legacyURL = cacheRoot.appendingPathComponent(bucket, isDirectory: true)
+                .appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: legacyURL)
+        }
         clearLock.unlock()
     }
 
@@ -253,6 +262,23 @@ enum DiskCache {
         return [cacheRoot, offlineRoot].reduce(into: 0) { total, root in
             guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey]) else { return }
             for case let url as URL in en {
+                total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            }
+        }
+    }
+
+    /// Размер данных, которые удалит кнопка «Очистить кэш» (без постоянных архивов).
+    static func clearableSize() -> Int {
+        let fm = FileManager.default
+        var roots = [cacheRoot]
+        if let items = try? fm.contentsOfDirectory(at: offlineRoot, includingPropertiesForKeys: nil) {
+            roots.append(contentsOf: items.filter {
+                !["archiveThreads", "archiveMedia"].contains($0.lastPathComponent)
+            })
+        }
+        return roots.reduce(into: 0) { total, root in
+            guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey]) else { return }
+            for case let url as URL in enumerator {
                 total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             }
         }
