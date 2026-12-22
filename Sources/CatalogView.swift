@@ -234,7 +234,6 @@ struct CatalogView: View {
             rebuildFilteredThreads()
         }
         .onChange(of: vm.threadsRevision) { _ in rebuildFilteredThreads() }
-        .onChange(of: vm.loading) { loading in if !loading { rebuildFilteredThreads() } }
         .onChange(of: search) { _ in rebuildFilteredThreads() }
         .onChange(of: sort) { _ in rebuildFilteredThreads() }
         .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }

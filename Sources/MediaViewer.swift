@@ -438,8 +438,14 @@ private struct MediaPager: UIViewControllerRepresentable {
         }
 
         func refreshPages() {
-            for (pageIndex, host) in pages {
-                host.rootView = parent.page(pageIndex, pageIndex == displayedIndex)
+            // Сначала останавливаем все неактивные страницы и только потом
+            // запускаем текущую. Порядок обхода Dictionary не определён:
+            // без двух фаз старый и новый ролики могли кратковременно играть вместе.
+            for (pageIndex, host) in pages where pageIndex != displayedIndex {
+                host.rootView = parent.page(pageIndex, false)
+            }
+            if let activeHost = pages[displayedIndex] {
+                activeHost.rootView = parent.page(displayedIndex, true)
             }
         }
 

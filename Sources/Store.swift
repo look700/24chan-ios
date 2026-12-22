@@ -45,64 +45,67 @@ final class AppStore: ObservableObject {
     private var pinnedBoardIDs: Set<String> = []
     private var favThreadIDs: Set<String> = []
     private var bookmarkedThreadIDs: Set<String> = []
+    private var isReloading = false
 
     @Published var favBoards: [String] = [] {
         didSet {
             favBoardIDs = Set(favBoards)
-            AppStore.save(favBoards, "favBoards")
+            if !isReloading { AppStore.save(favBoards, "favBoards") }
         }
     }
     @Published var pinnedBoards: [String] = [] {
         didSet {
             pinnedBoardIDs = Set(pinnedBoards)
-            AppStore.save(pinnedBoards, "pinnedBoards")
+            if !isReloading { AppStore.save(pinnedBoards, "pinnedBoards") }
         }
     }
     @Published var recentBoards: [String] = [] {
-        didSet { AppStore.save(recentBoards, "recentBoards") }
+        didSet { if !isReloading { AppStore.save(recentBoards, "recentBoards") } }
     }
     @Published var favThreads: [FavThread] = [] {
         didSet {
             favThreadIDs = Set(favThreads.map(\.id))
-            AppStore.save(favThreads, "favThreads")
+            if !isReloading { AppStore.save(favThreads, "favThreads") }
         }
     }
     /// Закладки — отдельный список: в него попадают только треды, выбранные пользователем.
     @Published var bookmarkedThreads: [FavThread] = [] {
         didSet {
             bookmarkedThreadIDs = Set(bookmarkedThreads.map(\.id))
-            AppStore.save(bookmarkedThreads, "bookmarkedThreads")
+            if !isReloading { AppStore.save(bookmarkedThreads, "bookmarkedThreads") }
         }
     }
     @Published var history: [HistoryEntry] = [] {
-        didSet { AppStore.save(history, "history") }
+        didSet { if !isReloading { AppStore.save(history, "history") } }
     }
     @Published var hiddenWords: [String] = [] {
-        didSet { AppStore.save(hiddenWords, "hiddenWords") }
+        didSet { if !isReloading { AppStore.save(hiddenWords, "hiddenWords") } }
     }
     @Published var hiddenThreads: Set<String> = [] {
-        didSet { AppStore.save(hiddenThreads, "hiddenThreads") }
+        didSet { if !isReloading { AppStore.save(hiddenThreads, "hiddenThreads") } }
     }
     @Published var filterRules: [ContentFilterRule] = [] {
-        didSet { AppStore.save(filterRules, "contentFilterRules") }
+        didSet { if !isReloading { AppStore.save(filterRules, "contentFilterRules") } }
     }
     @Published var filterExceptions: Set<String> = [] {
-        didSet { AppStore.save(filterExceptions, "filterExceptions") }
+        didSet { if !isReloading { AppStore.save(filterExceptions, "filterExceptions") } }
     }
     @Published var savedSearches: [SavedSearch] = [] {
-        didSet { AppStore.save(savedSearches, "savedSearches") }
+        didSet { if !isReloading { AppStore.save(savedSearches, "savedSearches") } }
     }
     @Published var favoriteBoardGroups: [String: String] = [:] {
-        didSet { AppStore.save(favoriteBoardGroups, "favoriteBoardGroups") }
+        didSet { if !isReloading { AppStore.save(favoriteBoardGroups, "favoriteBoardGroups") } }
     }
     @Published var favoriteGroupNames: [String] = [] {
-        didSet { AppStore.save(favoriteGroupNames, "favoriteGroupNames") }
+        didSet { if !isReloading { AppStore.save(favoriteGroupNames, "favoriteGroupNames") } }
     }
 
     private init() { reload() }
 
     /// Перечитывает данные из UserDefaults (после восстановления из резервной копии).
     func reload() {
+        isReloading = true
+        defer { isReloading = false }
         favBoards = AppStore.load("favBoards", [String]())
         pinnedBoards = AppStore.load("pinnedBoards", [String]())
         recentBoards = AppStore.load("recentBoards", [String]())

@@ -28,15 +28,20 @@ private final class CombinedCatalogVM: ObservableObject {
     @Published var usedOfflineCache = false
 
     private var generation = 0
+    private var boardsGeneration = 0
 
     func loadBoards() async {
+        boardsGeneration += 1
+        let request = boardsGeneration
         loadingBoards = true
-        defer { loadingBoards = false }
+        defer {
+            if request == boardsGeneration { loadingBoards = false }
+        }
 
         async let twoTask = API.shared.boards()
         async let fourTask = API.shared.fourBoards()
         let (two, four) = await (twoTask, fourTask)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, request == boardsGeneration else { return }
 
         let twoBoards: [Board]
         if let two {
@@ -50,7 +55,7 @@ private final class CombinedCatalogVM: ObservableObject {
         } else {
             fourBoards = await API.shared.cachedBoardsAsync(isFourChan: true) ?? []
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, request == boardsGeneration else { return }
         var seen = Set<String>()
         boards = (twoBoards + fourBoards).filter { seen.insert($0.id).inserted }
         boardLoadOffline = two == nil || four == nil

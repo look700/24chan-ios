@@ -77,47 +77,22 @@ struct RemoteImage: View {
     }
 
     private func load() async {
-        // Сбрасываем состояние при смене URL: старое изображение не должно
-        // оставаться на экране, если новая загрузка завершится ошибкой.
         image = nil
         failed = false
-        guard let url else { failed = true; return }
-        guard !Task.isCancelled else { return }
-
-        if let cached = ImageCache.image(for: url) {
-            guard !Task.isCancelled else { return }
-            image = cached
+        guard let url else {
+            failed = true
             return
         }
-
-        let key = url.absoluteString
-        let fromDisk: UIImage? = await Task.detached(priority: .utility) { () -> UIImage? in
-            // Архивные вложения не обязаны дублироваться во временном img-кэше.
-            // Проверяем постоянный архив первым, чтобы картинки треда работали офлайн.
-            guard let d = DiskCache.read("archiveMedia", key: key)
-                ?? DiskCache.read("img", key: key) else { return nil }
-            return ImageCache.decode(d, maxPixelSize: maxPixelSize)
-        }.value
         guard !Task.isCancelled else { return }
-        if let fromDisk {
-            ImageCache.store(fromDisk, for: url)
-            image = fromDisk
-            return
-        }
 
-        do {
-            let data = try await API.shared.data(url)
-            guard !Task.isCancelled else { return }
-            let decoded = await Task.detached(priority: .userInitiated) {
-                ImageCache.decode(data, maxPixelSize: maxPixelSize)
-            }.value
-            guard !Task.isCancelled else { return }
-            guard let img = decoded else { failed = true; return }
-            ImageCache.store(img, for: url)
-            image = img
-            Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
-        } catch {
-            if !Task.isCancelled { failed = true }
+        // Единый загрузчик обслуживает и миниатюры, и полноэкранный просмотр:
+        // один путь к памяти, диску, сети и декодированию вместо двух реализаций.
+        let loaded = await ImageLoader.load(url, maxPixelSize: maxPixelSize)
+        guard !Task.isCancelled else { return }
+        if let loaded {
+            image = loaded
+        } else {
+            failed = true
         }
     }
 }

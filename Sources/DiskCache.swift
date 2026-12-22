@@ -24,6 +24,9 @@ enum DiskCache {
     private static let maintenanceLock = NSLock()
     private static let folderLock = NSLock()
     private static let pruneLock = NSLock()
+    // Координирует очистку с записями: очистка не должна удалить каталог
+    // между вычислением пути и атомарной записью нового файла.
+    private static let clearLock = NSLock()
     private static var createdFolders: Set<String> = []
     private static let offlineRootLock = NSLock()
     private static var offlineRootReady = false
@@ -115,12 +118,18 @@ enum DiskCache {
 
     static func write(_ bucket: String, key: String, data: Data) {
         guard !PrivacyMode.isEnabled else { return }
+
+        clearLock.lock()
         let url = folder(bucket).appendingPathComponent(fileName(key))
+        let didWrite: Bool
         do {
             try data.write(to: url, options: .atomic)
+            didWrite = true
         } catch {
-            return
+            didWrite = false
         }
+        clearLock.unlock()
+        guard didWrite else { return }
 
         guard let maxBytes = bucketLimits[bucket] else { return }
         maintenanceLock.lock()
@@ -140,9 +149,12 @@ enum DiskCache {
     static func writeFile(_ bucket: String, key: String, from sourceURL: URL) -> Bool {
         guard !PrivacyMode.isEnabled,
               FileManager.default.fileExists(atPath: sourceURL.path) else { return false }
+
+        clearLock.lock()
         let directory = folder(bucket)
         let destination = directory.appendingPathComponent(fileName(key))
-        let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
+        let temporary = directory.appendingPathComponent(".\\(UUID().uuidString).tmp")
+        var didWrite = false
         do {
             // Сначала пробуем быстрое перемещение на том же томе; если источник
             // находится на другом томе, используем копирование как запасной путь.
@@ -153,23 +165,27 @@ enum DiskCache {
             }
             if FileManager.default.fileExists(atPath: destination.path) {
                 try? FileManager.default.removeItem(at: temporary)
-                return true
-            }
-            do {
-                try FileManager.default.moveItem(at: temporary, to: destination)
-            } catch {
-                // Параллельная загрузка могла первой сохранить тот же URL.
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try? FileManager.default.removeItem(at: temporary)
-                    return true
+                didWrite = true
+            } else {
+                do {
+                    try FileManager.default.moveItem(at: temporary, to: destination)
+                    didWrite = true
+                } catch {
+                    // Параллельная загрузка могла первой сохранить тот же URL.
+                    if FileManager.default.fileExists(atPath: destination.path) {
+                        try? FileManager.default.removeItem(at: temporary)
+                        didWrite = true
+                    } else {
+                        throw error
+                    }
                 }
-                throw error
             }
         } catch {
             try? FileManager.default.removeItem(at: temporary)
-            return false
         }
+        clearLock.unlock()
 
+        guard didWrite else { return false }
         guard let maxBytes = bucketLimits[bucket] else { return true }
         maintenanceLock.lock()
         let count = (writesSincePrune[bucket] ?? 0) + 1
@@ -187,11 +203,15 @@ enum DiskCache {
     }
 
     static func remove(_ bucket: String, key: String) {
+        clearLock.lock()
         let url = folder(bucket).appendingPathComponent(fileName(key))
         try? FileManager.default.removeItem(at: url)
+        clearLock.unlock()
     }
 
     static func clear() {
+        clearLock.lock()
+        defer { clearLock.unlock() }
         ensureOfflineRoot()
         folderLock.lock()
         defer { folderLock.unlock() }

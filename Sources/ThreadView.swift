@@ -622,6 +622,8 @@ struct ThreadView: View {
         .onAppear { rebuildVisiblePosts() }
         .onChange(of: vm.postsRevision) { _ in rebuildVisiblePosts() }
         .onChange(of: store.filterRules) { _ in rebuildVisiblePosts() }
+        .onChange(of: store.hiddenWords) { _ in rebuildVisiblePosts() }
+        .onChange(of: store.hiddenThreads) { _ in rebuildVisiblePosts() }
         .onChange(of: store.filterExceptions) { _ in rebuildVisiblePosts() }
         .onChange(of: showFilteredPosts) { _ in rebuildVisiblePosts() }
         .onChange(of: mediaOnly) { _ in rebuildVisiblePosts() }

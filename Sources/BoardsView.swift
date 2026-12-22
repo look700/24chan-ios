@@ -75,21 +75,9 @@ struct BoardsView: View {
         }
     }
 
-    private var favorites: [Board] {
-        store.favBoards.compactMap { id in visible.first { $0.id == id } }
-    }
-
     private var pinned: [Board] {
         let keys = store.pinnedBoards.filter { $0.hasPrefix(source == 1 ? "4:" : "2:") }
         return keys.compactMap { key in
-            let id = String(key.dropFirst(2))
-            return visible.first { $0.id == id }
-        }
-    }
-
-    private var recent: [Board] {
-        store.recentBoards.compactMap { key in
-            guard key.hasPrefix(source == 1 ? "4:" : "2:") else { return nil }
             let id = String(key.dropFirst(2))
             return visible.first { $0.id == id }
         }
@@ -107,16 +95,6 @@ struct BoardsView: View {
             if let next = iterator.next() { keys[index] = next }
         }
         store.pinnedBoards = keys
-    }
-
-    private var groups: [(String, [Board])] {
-        var order: [String] = []
-        var dict: [String: [Board]] = [:]
-        for b in visible {
-            if dict[b.category] == nil { order.append(b.category) }
-            dict[b.category, default: []].append(b)
-        }
-        return order.map { ($0, dict[$0] ?? []) }
     }
 
     var body: some View {

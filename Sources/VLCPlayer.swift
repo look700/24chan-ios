@@ -5,7 +5,7 @@ import AVFoundation
 /// Единый VLC-движок для видео и аудио. Контроллер принадлежит странице галереи,
 /// а медиа загружается только пока эта страница активна.
 final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
-    let player = VLCMediaPlayer()
+    private(set) var player = VLCMediaPlayer()
     @Published private(set) var position = 0.0
     @Published private(set) var isPlaying = false
     @Published private(set) var isBuffering = false
@@ -104,8 +104,19 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         // Инвалидируем сессию до stop(): поздние callback-и уже не затронут новую страницу.
         activeURL = nil
         stopProgressTimer()
-        player.stop()
-        player.media = nil
+        // Старый объект плеера больше не используется этой страницей.
+        // Отвязываем delegate до stop(), чтобы отложенные события старой сессии
+        // не могли изменить состояние уже загруженного следующего ролика.
+        let previousPlayer = player
+        previousPlayer.delegate = nil
+        previousPlayer.stop()
+        previousPlayer.media = nil
+        previousPlayer.drawable = nil
+
+        let nextPlayer = VLCMediaPlayer()
+        nextPlayer.delegate = self
+        if let drawableView { nextPlayer.drawable = drawableView }
+        player = nextPlayer
 
         position = 0
         isPlaying = false
@@ -410,6 +421,7 @@ private final class NativePlaybackController: ObservableObject {
     @Published private(set) var failed = false
 
     private var activeURL: URL?
+    private var generation: UInt64 = 0
     private var speed: Double = 1
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
@@ -427,6 +439,7 @@ private final class NativePlaybackController: ObservableObject {
         }
 
         release()
+        let session = generation
         activeURL = url
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
@@ -434,7 +447,7 @@ private final class NativePlaybackController: ObservableObject {
 
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             DispatchQueue.main.async {
-                guard let self, self.activeURL == url else { return }
+                guard let self, self.generation == session, self.activeURL == url, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
                     self.isReady = true
@@ -453,7 +466,8 @@ private final class NativePlaybackController: ObservableObject {
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
         ) { [weak self] _ in
-            self?.refreshTime()
+            guard let self, self.generation == session else { return }
+            self.refreshTime()
         }
 
         endObserver = NotificationCenter.default.addObserver(
@@ -461,7 +475,7 @@ private final class NativePlaybackController: ObservableObject {
             object: item,
             queue: .main
         ) { [weak self] _ in
-            guard let self, self.activeURL == url else { return }
+            guard let self, self.generation == session, self.activeURL == url, self.player.currentItem === item else { return }
             self.player.pause()
             self.progress = 1
             self.isPlaying = false
@@ -470,6 +484,7 @@ private final class NativePlaybackController: ObservableObject {
     }
 
     func release() {
+        generation &+= 1
         activeURL = nil
         statusObservation?.invalidate()
         statusObservation = nil
@@ -495,8 +510,16 @@ private final class NativePlaybackController: ObservableObject {
         if player.rate > 0 {
             player.pause()
             isPlaying = false
+        } else if progress >= 0.999 {
+            let session = generation
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                DispatchQueue.main.async {
+                    guard let self, finished, self.generation == session else { return }
+                    self.player.playImmediately(atRate: Float(self.speed))
+                    self.isPlaying = true
+                }
+            }
         } else {
-            if progress >= 0.999 { seek(to: 0) }
             player.playImmediately(atRate: Float(speed))
             isPlaying = true
         }
@@ -507,12 +530,16 @@ private final class NativePlaybackController: ObservableObject {
               let duration = player.currentItem?.duration.seconds,
               duration.isFinite, duration > 0 else { return }
         let fraction = min(1, max(0, rawProgress))
+        let session = generation
         player.seek(
             to: CMTime(seconds: fraction * duration, preferredTimescale: 600),
             toleranceBefore: .zero,
             toleranceAfter: .zero
         ) { [weak self] _ in
-            DispatchQueue.main.async { self?.refreshTime() }
+            DispatchQueue.main.async {
+                guard let self, self.generation == session else { return }
+                self.refreshTime()
+            }
         }
         progress = fraction
     }
