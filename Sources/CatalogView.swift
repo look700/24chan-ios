@@ -88,7 +88,7 @@ final class CatalogVM: ObservableObject {
 
         // Повторное появление экрана не должно само по себе перезагружать каталог.
         // Сохраняем состав и порядок списка, пока пользователь не запросит обновление.
-        guard isNewCatalog || force || threads.isEmpty || lastSuccessfulCatalogKey != catalogKey else { return }
+        guard isNewCatalog || force || lastSuccessfulCatalogKey != catalogKey else { return }
 
         let request = loadGeneration.begin()
         loading = true

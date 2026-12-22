@@ -169,8 +169,13 @@ struct MediaViewer: View {
                     pageRevision: "\(muted)-\(muteVideosByDefault)-\(muteOverride)-\(playbackSpeed)-\(privacyMode)",
                     page: { pageIndex, active in
                         let file = state.files[pageIndex]
-                        let muteOnStart = muteVideosByDefault && (file.kind == .video || file.kind == .vlc)
-                        return AnyView(page(for: file, active: active, muted: currentMuted, muteOnStart: muteOnStart))
+                        // Каждая соседняя страница получает собственное эффективное состояние mute.
+                        // Иначе видео рядом с изображением могло стартовать со звуком,
+                        // а ручное выключение mute могло тут же отменяться флагом muteOnStart.
+                        let pageMuted = muteVideosByDefault
+                            && (file.kind == .video || file.kind == .vlc)
+                            && !muteOverride ? true : muted
+                        return AnyView(page(for: file, active: active, muted: pageMuted))
                     },
                     onVerticalDrag: { dragOffset = $0 },
                     onVerticalDismiss: {

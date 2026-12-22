@@ -434,6 +434,7 @@ private final class NativePlaybackController: ObservableObject {
     @Published private(set) var timeText = "0:00 / 0:00"
     @Published private(set) var isPlaying = false
     @Published private(set) var isReady = false
+    @Published private(set) var isBuffering = false
     @Published private(set) var failed = false
 
     private var activeURL: URL?
@@ -441,6 +442,7 @@ private final class NativePlaybackController: ObservableObject {
     private var speed: Double = 1
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
+    private var timeControlObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
 
     func activate(_ url: URL, muted: Bool, speed: Double) {
@@ -472,8 +474,30 @@ private final class NativePlaybackController: ObservableObject {
                 case .failed:
                     self.failed = true
                     self.isPlaying = false
+                    self.isBuffering = false
                 default:
                     break
+                }
+            }
+        }
+
+        // AVPlayer может перейти в buffering уже после первого кадра (например,
+        // при просадке сети). Одного status == readyToPlay для индикатора недостаточно.
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
+            DispatchQueue.main.async {
+                guard let self, self.generation == session, self.activeURL == url else { return }
+                switch player.timeControlStatus {
+                case .playing:
+                    self.isPlaying = true
+                    self.isBuffering = false
+                case .waitingToPlayAtSpecifiedRate:
+                    self.isPlaying = false
+                    self.isBuffering = true
+                case .paused:
+                    self.isPlaying = false
+                    self.isBuffering = false
+                @unknown default:
+                    self.isBuffering = false
                 }
             }
         }
@@ -504,6 +528,8 @@ private final class NativePlaybackController: ObservableObject {
         activeURL = nil
         statusObservation?.invalidate()
         statusObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
@@ -518,6 +544,7 @@ private final class NativePlaybackController: ObservableObject {
         timeText = "0:00 / 0:00"
         isPlaying = false
         isReady = false
+        isBuffering = false
         failed = false
     }
 
@@ -579,7 +606,8 @@ private final class NativePlaybackController: ObservableObject {
         } else {
             timeText = "\(Self.timeString(current)) / 0:00"
         }
-        isPlaying = player.rate > 0
+        isPlaying = player.timeControlStatus == .playing
+        isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
     }
 
     private static func timeString(_ seconds: Double) -> String {
@@ -621,7 +649,7 @@ private struct NativeVideoPage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black)
 
-            if !controller.isReady && !controller.failed && isActive {
+            if (!controller.isReady || controller.isBuffering) && !controller.failed && isActive {
                 ProgressView()
                     .tint(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
