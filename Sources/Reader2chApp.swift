@@ -28,6 +28,7 @@ struct RootView: View {
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("tabOrder") private var tabOrder = AppTab.defaultOrder
     @State private var selectedTab: AppTab = .boards
+    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @Environment(\.scenePhase) private var phase
     @State private var locked = true
     @State private var authenticating = false
@@ -69,6 +70,9 @@ struct RootView: View {
             ForEach(orderedTabs) { tab in
                 tabContent(for: tab)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                    .badge(tab == .bookmarks && offlineDownloads.activeCount > 0
+                        ? Text("\(offlineDownloads.activeCount)")
+                        : nil)
                     .tag(tab)
             }
         }

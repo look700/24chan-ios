@@ -27,6 +27,7 @@ struct ThreadView: View {
     let ref: ThreadRef
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
+    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("slowConnection") private var slow = false
     @AppStorage("hideTopBar") private var hideTopBar = true
@@ -348,14 +349,14 @@ struct ThreadView: View {
 
                             if !ref.isOffline {
                                 Button {
-                                    Task { await vm.archiveOffline(ref: ref) }
+                                    offlineDownloads.start(ref)
                                 } label: {
                                     Label(
-                                        vm.isArchiving ? "Скачиваю тред…" : "Скачать тред",
-                                        systemImage: "arrow.down.to.line"
+                                        offlineDownloads.isActive(ref) ? "Скачивается…" : "Скачать тред",
+                                        systemImage: offlineDownloads.isActive(ref) ? "arrow.down.circle.fill" : "arrow.down.to.line"
                                     )
                                 }
-                                .disabled(vm.isArchiving || vm.posts.isEmpty)
+                                .disabled(offlineDownloads.isActive(ref) || vm.posts.isEmpty || PrivacyMode.isEnabled)
                             } else {
                                 Label("Скачанный тред", systemImage: "checkmark.circle.fill")
                             }

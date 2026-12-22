@@ -1,0 +1,187 @@
+import SwiftUI
+
+struct OfflineDownloadJob: Identifiable {
+    let ref: ThreadRef
+    let startedAt: Date
+    var completedResources = 0
+    var totalResources = 0
+    var bytesWritten: Int64 = 0
+    var expectedBytes: Int64 = 0
+    var currentFileName: String?
+    var isPaused = false
+    var isCancelling = false
+    var error: String?
+
+    var id: String { "\(ref.board)/\(ref.num)" }
+    var fractionCompleted: Double {
+        guard totalResources > 0 else { return 0 }
+        let current = expectedBytes > 0 ? min(1, Double(bytesWritten) / Double(expectedBytes)) : 0
+        return min(1, (Double(completedResources) + current) / Double(totalResources))
+    }
+}
+
+@MainActor
+final class OfflineDownloadManager: ObservableObject {
+    static let shared = OfflineDownloadManager()
+    @Published private(set) var jobs: [String: OfflineDownloadJob] = [:]
+    private var controls: [String: ArchiveDownloadControl] = [:]
+    private var tasks: [String: Task<Void, Never>] = [:]
+
+    private init() {}
+
+    var activeCount: Int { jobs.values.filter { $0.error == nil }.count }
+
+    func isActive(_ ref: ThreadRef) -> Bool {
+        guard let job = jobs[key(ref)] else { return false }
+        return job.error == nil
+    }
+
+    func start(_ ref: ThreadRef) {
+        guard !PrivacyMode.isEnabled else { return }
+        let id = key(ref)
+        if let existing = jobs[id] {
+            guard existing.error != nil else { return }
+            jobs.removeValue(forKey: id)
+        }
+        let control = ArchiveDownloadControl()
+        controls[id] = control
+        jobs[id] = OfflineDownloadJob(ref: ref, startedAt: Date())
+        tasks[id] = Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await API.shared.archiveThread(
+                    board: ref.board,
+                    num: ref.num,
+                    control: control,
+                    progress: { value in
+                        Task { @MainActor [weak self] in self?.update(id: id, progress: value) }
+                    }
+                )
+                OfflineArchiveStore.shared.add(ref)
+                self.jobs.removeValue(forKey: id)
+                self.controls.removeValue(forKey: id)
+                self.tasks.removeValue(forKey: id)
+            } catch is CancellationError {
+                self.jobs.removeValue(forKey: id)
+                self.controls.removeValue(forKey: id)
+                self.tasks.removeValue(forKey: id)
+            } catch {
+                self.jobs[id]?.error = error.localizedDescription
+                self.jobs[id]?.isPaused = false
+                self.controls.removeValue(forKey: id)
+                self.tasks.removeValue(forKey: id)
+            }
+        }
+    }
+
+    func pause(_ id: String) {
+        guard jobs[id]?.error == nil, jobs[id]?.isCancelling == false else { return }
+        controls[id]?.pause()
+        jobs[id]?.isPaused = true
+    }
+
+    func resume(_ id: String) {
+        guard jobs[id]?.error == nil, jobs[id]?.isCancelling == false else { return }
+        controls[id]?.resume()
+        jobs[id]?.isPaused = false
+    }
+
+    func cancel(_ id: String) {
+        guard jobs[id] != nil else { return }
+        guard jobs[id]?.error == nil else {
+            jobs.removeValue(forKey: id)
+            return
+        }
+        jobs[id]?.isCancelling = true
+        controls[id]?.cancel()
+        tasks[id]?.cancel()
+    }
+
+    func cancel(_ ref: ThreadRef) {
+        cancel(key(ref))
+    }
+
+    func cancelAll() {
+        for id in Array(jobs.keys) { cancel(id) }
+    }
+
+    func retry(_ ref: ThreadRef) {
+        let id = key(ref)
+        guard jobs[id]?.error != nil else { return }
+        jobs.removeValue(forKey: id)
+        start(ref)
+    }
+
+    private func update(id: String, progress: ArchiveDownloadProgress) {
+        guard jobs[id] != nil else { return }
+        jobs[id]?.completedResources = progress.completedResources
+        jobs[id]?.totalResources = progress.totalResources
+        jobs[id]?.bytesWritten = progress.bytesWritten
+        jobs[id]?.expectedBytes = progress.expectedBytes
+        jobs[id]?.currentFileName = progress.currentFileName
+    }
+
+    private func key(_ ref: ThreadRef) -> String { "\(ref.board)/\(ref.num)" }
+}
+
+struct OfflineDownloadRow: View {
+    let job: OfflineDownloadJob
+    let pause: () -> Void
+    let resume: () -> Void
+    let cancel: () -> Void
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: job.error == nil ? "arrow.down.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(job.error == nil ? Color.accentColor : Color.orange)
+                Text(job.ref.title.isEmpty ? "Тред №\(job.ref.num)" : job.ref.title)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                if job.isCancelling {
+                    Text("Отмена…").font(.caption).foregroundStyle(.secondary)
+                } else if job.isPaused {
+                    Text("Пауза").font(.caption).foregroundStyle(.secondary)
+                } else if job.error != nil {
+                    Text("Ошибка").font(.caption).foregroundStyle(.orange)
+                } else if job.totalResources == 0 {
+                    Text("Подготовка…").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("\(Int(job.fractionCompleted * 100))%")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            if let error = job.error {
+                Text(error).font(.caption).foregroundStyle(.orange)
+            } else if job.totalResources == 0 {
+                ProgressView()
+                Text("Подготовка треда и списка вложений…")
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else {
+                ProgressView(value: job.fractionCompleted)
+                HStack(spacing: 6) {
+                    Text("\(job.completedResources) из \(job.totalResources) файлов")
+                    if let name = job.currentFileName, !name.isEmpty, !job.isPaused {
+                        Text("·")
+                        Text(name).lineLimit(1)
+                    }
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+            }
+            HStack {
+                if job.error != nil {
+                    Button("Повторить", action: retry).font(.caption)
+                } else if job.isPaused {
+                    Button("Продолжить", action: resume).font(.caption).disabled(job.isCancelling)
+                } else {
+                    Button("Пауза", action: pause).font(.caption).disabled(job.isCancelling)
+                }
+                Spacer()
+                Button("Отмена", role: .destructive, action: cancel)
+                    .font(.caption).disabled(job.isCancelling)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}

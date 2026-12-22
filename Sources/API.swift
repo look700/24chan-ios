@@ -447,7 +447,13 @@ final class API {
         let missingFiles: Int
     }
 
-    func archiveThread(board: String, num: Int) async throws -> ArchiveResult {
+    func archiveThread(
+        board: String,
+        num: Int,
+        control: ArchiveDownloadControl? = nil,
+        progress: (@Sendable (ArchiveDownloadProgress) -> Void)? = nil
+    ) async throws -> ArchiveResult {
+        try await control?.waitIfPaused()
         let key = cacheStorageKey(board: board, resource: String(num))
         if DiskCache.read("threads", key: key) == nil,
            DiskCache.read("archiveThreads", key: key) == nil {
@@ -455,14 +461,9 @@ final class API {
         }
         guard let data = DiskCache.read("threads", key: key)
             ?? DiskCache.read("archiveThreads", key: key) else { throw APIError.empty }
-        DiskCache.write("archiveThreads", key: key, data: data)
 
-        // Сохраняем вложения отдельно: изображения смогут открываться через ImageLoader,
-        // а видео/аудио — как локальные file URL без сетевого подключения.
         let posts = (try? JSONDecoder().decode(ThreadResponse.self, from: data).threads.first?.posts) ?? []
         let files = posts.flatMap { $0.files }
-        // Сохраняем и оригинал, и миниатюру: список постов должен выглядеть
-        // полноценно даже при отсутствии сети, ещё до открытия просмотрщика.
         let resources: [(path: String, expectedSizeKB: Int, required: Bool, fileID: String)] = files.flatMap { file in
             [
                 (path: file.path, expectedSizeKB: file.size, required: true, fileID: file.id),
@@ -473,52 +474,136 @@ final class API {
         var failedMediaKeys = Set<String>()
         var requiredMediaKeys = Set<String>()
         var missingRequiredFiles = Set<String>()
+        var pendingMedia: [(key: String, url: URL)] = []
+        defer { pendingMedia.forEach { try? FileManager.default.removeItem(at: $0.url) } }
         var totalBytes = data.count
+        var completedResources = 0
+        let totalResources = resources.count
+
+        func report(bytesWritten: Int64 = 0, expectedBytes: Int64 = 0, fileName: String? = nil) {
+            progress?(ArchiveDownloadProgress(
+                completedResources: completedResources,
+                totalResources: totalResources,
+                bytesWritten: bytesWritten,
+                expectedBytes: expectedBytes,
+                currentFileName: fileName
+            ))
+        }
+        report()
+
         for resource in resources {
             try Task.checkCancellation()
+            try await control?.waitIfPaused()
             guard !resource.path.isEmpty else {
                 if resource.required { missingRequiredFiles.insert(resource.fileID) }
+                completedResources += 1
+                report()
                 continue
             }
             guard let mediaURL = url(resource.path) else {
                 if resource.required { missingRequiredFiles.insert(resource.fileID) }
+                completedResources += 1
+                report()
                 continue
             }
             let mediaKey = mediaURL.absoluteString
             if resource.required { requiredMediaKeys.insert(mediaKey) }
-            // Один и тот же URL может использоваться как оригинал и миниатюра.
-            guard seen.insert(mediaKey).inserted else { continue }
-            if let existingURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
-                totalBytes += (try? existingURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard seen.insert(mediaKey).inserted else {
+                completedResources += 1
+                report()
                 continue
             }
-            // Размер оригинала известен API в КБ; размер миниатюры заранее неизвестен.
+            if let existingURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
+                totalBytes += (try? existingURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                completedResources += 1
+                report()
+                continue
+            }
             if let available = DiskCache.availableCapacityBytes(), resource.expectedSizeKB > 0 {
                 let expected = Double(resource.expectedSizeKB) * 1024
                 let reserve = 16.0 * 1024 * 1024
                 if Double(available) < expected * 1.15 + reserve {
                     failedMediaKeys.insert(mediaKey)
+                    completedResources += 1
+                    report()
                     continue
                 }
             }
             do {
-                let (temporaryURL, _) = try await self.download(mediaURL)
-                defer { try? FileManager.default.removeItem(at: temporaryURL) }
-                try Task.checkCancellation()
-                if DiskCache.writeFile("archiveMedia", key: mediaKey, from: temporaryURL),
-                   let savedURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
-                    totalBytes += (try? savedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                } else {
-                    failedMediaKeys.insert(mediaKey)
-                }
+                let completedBeforeDownload = completedResources
+                let (temporaryURL, _) = try await self.download(
+                    mediaURL,
+                    controlledBy: control,
+                    progress: { written, expected in
+                        progress?(ArchiveDownloadProgress(
+                            completedResources: completedBeforeDownload,
+                            totalResources: totalResources,
+                            bytesWritten: written,
+                            expectedBytes: expected > 0 ? expected : Int64(max(0, resource.expectedSizeKB)) * 1024,
+                            currentFileName: mediaURL.lastPathComponent
+                        ))
+                    }
+                )
+                pendingMedia.append((key: mediaKey, url: temporaryURL))
+                completedResources += 1
+                report()
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 failedMediaKeys.insert(mediaKey)
+                completedResources += 1
+                report()
             }
         }
+
+        try Task.checkCancellation()
+        // До завершения загрузки файлы остаются во временной папке. Отмена не создаёт
+        // частичную запись архива и не оставляет недокачанный новый тред в списке.
+        for item in pendingMedia {
+            if DiskCache.writeFile("archiveMedia", key: item.key, from: item.url),
+               let savedURL = DiskCache.localURL("archiveMedia", key: item.key) {
+                totalBytes += (try? savedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            } else {
+                failedMediaKeys.insert(item.key)
+            }
+        }
+        DiskCache.write("archiveThreads", key: key, data: data)
         let missingFiles = missingRequiredFiles.count + requiredMediaKeys.intersection(failedMediaKeys).count
         return ArchiveResult(bytes: totalBytes, missingFiles: missingFiles)
+    }
+
+    func download(
+        _ url: URL,
+        controlledBy control: ArchiveDownloadControl?,
+        progress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws -> (URL, HTTPURLResponse) {
+        guard let control else { return try await download(url) }
+        for attempt in 0..<3 {
+            do {
+                let downloader = ControlledArchiveMediaDownload(control: control, progress: progress)
+                let result = try await downloader.run(request: request(url))
+                try Task.checkCancellation()
+                return result
+            } catch let failure as ArchiveHTTPError {
+                let apiError = APIError.http(failure.statusCode)
+                guard attempt < 2, Self.shouldRetry(apiError) else { throw apiError }
+                logNet("\(apiError.localizedDescription) — повтор \(attempt + 1)/2", url)
+                try await Task.sleep(
+                    nanoseconds: Self.retryDelayNanoseconds(attempt: attempt, retryAfter: failure.retryAfter)
+                )
+            } catch {
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                    throw CancellationError()
+                }
+                guard attempt < 2, Self.shouldRetry(error) else {
+                    logNet(error.localizedDescription, url)
+                    throw error
+                }
+                logNet("\(error.localizedDescription) — повтор \(attempt + 1)/2", url)
+                try await Task.sleep(nanoseconds: Self.retryDelayNanoseconds(attempt: attempt, retryAfter: nil))
+            }
+        }
+        throw APIError.empty
     }
 
     /// Чтение и декодирование постоянной копии на utility-потоке.

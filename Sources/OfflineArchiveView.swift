@@ -17,7 +17,7 @@ private struct ArchiveIntegritySnapshot: Sendable {
 /// Полноценные локальные копии тредов, независимые от доступности сайта.
 struct OfflineArchiveView: View {
     @StateObject private var archive = OfflineArchiveStore.shared
-    @State private var retryingID: String?
+    @ObservedObject private var downloads = OfflineDownloadManager.shared
     @State private var archiveMessage: String?
     @State private var integrity: ArchiveIntegritySnapshot?
     @State private var editMode: EditMode = .inactive
@@ -36,6 +36,18 @@ struct OfflineArchiveView: View {
                 || displayBoard(entry.board).localizedCaseInsensitiveContains(query)
                 || String(entry.num).contains(query)
         }
+    }
+
+    private var filteredJobs: [OfflineDownloadJob] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return downloads.jobs.values
+            .filter { job in
+                query.isEmpty
+                    || job.ref.title.localizedCaseInsensitiveContains(query)
+                    || job.ref.board.localizedCaseInsensitiveContains(query)
+                    || String(job.ref.num).contains(query)
+            }
+            .sorted { $0.startedAt < $1.startedAt }
     }
 
     private var selectedEntries: [OfflineArchiveEntry] {
@@ -81,6 +93,7 @@ struct OfflineArchiveView: View {
                 titleVisibility: .visible
             ) {
                 Button("Удалить (\(selectedEntries.count))", role: .destructive) {
+                    selectedEntries.forEach { downloads.cancel($0.ref) }
                     archive.remove(selectedEntries)
                     selectedIDs.removeAll()
                     editMode = .inactive
@@ -98,7 +111,10 @@ struct OfflineArchiveView: View {
                 titleVisibility: .visible
             ) {
                 Button("Удалить", role: .destructive) {
-                    if let pendingDelete { archive.remove(pendingDelete) }
+                    if let pendingDelete {
+                        downloads.cancel(pendingDelete.ref)
+                        archive.remove(pendingDelete)
+                    }
                     pendingDelete = nil
                 }
                 Button("Отмена", role: .cancel) { pendingDelete = nil }
@@ -117,8 +133,21 @@ struct OfflineArchiveView: View {
 
     private var archiveList: some View {
         List {
+            if !filteredJobs.isEmpty {
+                Section("Загрузка") {
+                    ForEach(filteredJobs) { job in
+                        OfflineDownloadRow(
+                            job: job,
+                            pause: { downloads.pause(job.id) },
+                            resume: { downloads.resume(job.id) },
+                            cancel: { downloads.cancel(job.id) },
+                            retry: { downloads.retry(job.ref) }
+                        )
+                    }
+                }
+            }
             if filteredEntries.isEmpty {
-                emptyState
+                if filteredJobs.isEmpty { emptyState }
             } else {
                 Section { archiveSummary }
                 ForEach(filteredEntries) { entry in
@@ -221,28 +250,16 @@ struct OfflineArchiveView: View {
                 Label("Удалить скачанный тред", systemImage: "trash")
             }
             Button {
-                guard retryingID == nil else { return }
-                retryingID = entry.id
-                Task {
-                    defer { retryingID = nil }
-                    do {
-                        let result = try await API.shared.archiveThread(board: entry.board, num: entry.num)
-                        archive.add(entry.ref)
-                        archiveMessage = result.missingFiles == 0
-                            ? "Копия обновлена. Все вложения сохранены."
-                            : "Тред сохранён, но не удалось загрузить вложений: \(result.missingFiles). Можно повторить попытку."
-                    } catch {
-                        archiveMessage = "Не удалось обновить копию: \(error.localizedDescription)"
-                    }
-                }
+                downloads.start(entry.ref)
             } label: {
                 Label("Дозагрузить недостающие файлы", systemImage: "arrow.down.circle")
             }
-            .disabled(retryingID != nil || PrivacyMode.isEnabled)
+            .disabled(downloads.isActive(entry.ref) || PrivacyMode.isEnabled)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if editMode == .inactive {
                 Button(role: .destructive) {
+                    downloads.cancel(entry.ref)
                     archive.remove(entry)
                 } label: {
                     Label("Удалить", systemImage: "trash")

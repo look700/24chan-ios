@@ -12,6 +12,7 @@ private struct SettingsCategoryView: View {
     @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
     @ObservedObject private var store = AppStore.shared
     @StateObject private var offlineArchive = OfflineArchiveStore.shared
+    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @State private var confirmDeleteAllDownloads = false
     @State private var info: String?
     @AppStorage("appLock") private var appLock = false
@@ -238,11 +239,11 @@ private struct SettingsCategoryView: View {
                         confirmDeleteAllDownloads = true
                     } label: {
                         Label(
-                            "Удалить все скачанные треды (\(offlineArchive.entries.count))",
+                            "Удалить все скачанные треды (\(offlineArchive.entries.count + offlineDownloads.activeCount))",
                             systemImage: "trash"
                         )
                     }
-                    .disabled(offlineArchive.entries.isEmpty)
+                    .disabled(offlineArchive.entries.isEmpty && offlineDownloads.activeCount == 0)
                     if !disableHistory {
                         Button("Очистить историю") {
                             store.history = []
@@ -402,6 +403,7 @@ private struct SettingsCategoryView: View {
                 titleVisibility: .visible
             ) {
                 Button("Удалить все скачанные треды", role: .destructive) {
+                    offlineDownloads.cancelAll()
                     offlineArchive.removeAll()
                     info = "Скачанные треды удалены. Закладки не затронуты; файлы очищаются в фоне."
                 }

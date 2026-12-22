@@ -38,7 +38,6 @@ final class ThreadVM: ObservableObject {
     @Published var firstNew: Int?
     @Published var notice: String?
     @Published private(set) var isDownloading = false
-    @Published private(set) var isArchiving = false
     private var downloadTask: Task<Void, Never>?
     private var threadLoadTask: Task<[Post], Error>?
     private var derivedTask: Task<ThreadDerivedData?, Never>?
@@ -248,27 +247,6 @@ final class ThreadVM: ObservableObject {
         readProgressTask?.cancel()
         readProgressTask = nil
         OpenThreadStore.shared.updateReadProgress(ref, posts: posts)
-    }
-
-    func archiveOffline(ref: ThreadRef) async {
-        guard !isArchiving else { return }
-        guard !PrivacyMode.isEnabled else {
-            await flash("Скачивание отключено в режиме паранойи.")
-            return
-        }
-        isArchiving = true
-        defer { isArchiving = false }
-        do {
-            let result = try await API.shared.archiveThread(board: ref.board, num: ref.num)
-            OfflineArchiveStore.shared.add(ref)
-            if result.missingFiles == 0 {
-                await flash("Тред и все вложения сохранены офлайн (\(DiskCache.sizeText(result.bytes))).")
-            } else {
-                await flash("Тред сохранён, но не удалось загрузить вложений: \(result.missingFiles). Повторите сохранение для дозагрузки.")
-            }
-        } catch {
-            await flash("Не удалось сохранить тред: \(error.localizedDescription)")
-        }
     }
 
     func toggleDownloadAll(ref: ThreadRef) {
