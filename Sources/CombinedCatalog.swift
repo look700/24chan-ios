@@ -365,8 +365,6 @@ struct CombinedCatalogView: View {
         }
     }
 
-    }
-
 
     private func reloadSelected() {
         guard boardsReady, !selectedBoardIDs.isEmpty else { return }
