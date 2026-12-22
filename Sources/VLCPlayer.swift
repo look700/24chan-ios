@@ -14,9 +14,13 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published private(set) var failed = false
 
     var muted = false {
-        didSet { applyMute() }
+        didSet {
+            muteApplyGeneration &+= 1
+            applyMute()
+        }
     }
 
+    private var muteApplyGeneration: UInt64 = 0
     private var activeURL: URL?
     private var playbackSpeed: Float = 1
     private weak var drawableView: UIView?
@@ -84,6 +88,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
 
         activeURL = url
+        muteApplyGeneration &+= 1
         failed = false
         isBuffering = true
         isPlaying = false
@@ -92,6 +97,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         timeText = "0:00 / 0:00"
 
         player.media = media
+        applyMute()
         player.play()
         startProgressTimer()
     }
@@ -156,8 +162,25 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         position = value
     }
 
-    private func applyMute() {
-        player.audio?.volume = muted ? 0 : 100
+    /// VLC может создать аудиодорожку уже после первого события .playing.
+    /// Повторяем применение громкости только для той же сессии и того же экземпляра плеера.
+    private func applyMute(retry: Int = 0) {
+        guard activeURL != nil else { return }
+        let targetPlayer = player
+        let targetURL = activeURL
+        let generation = muteApplyGeneration
+        guard let audio = targetPlayer.audio else {
+            guard retry < 10 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(120)) { [weak self] in
+                guard let self,
+                      self.player === targetPlayer,
+                      self.activeURL == targetURL,
+                      self.muteApplyGeneration == generation else { return }
+                self.applyMute(retry: retry + 1)
+            }
+            return
+        }
+        audio.volume = muted ? 0 : 100
     }
 
     private func applyRate() {
@@ -176,6 +199,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.isBuffering = true
                 self.isPlaying = false
                 self.canSeek = false
+                self.applyMute()
             case .opening, .buffering:
                 self.isBuffering = true
                 self.isPlaying = false

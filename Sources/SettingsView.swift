@@ -138,12 +138,26 @@ struct SettingsView: View {
                 Section {
                     Toggle("Медленное соединение", isOn: $slowConnection)
                     Toggle("Режим паранойи", isOn: $paranoia)
-                    Toggle("Не вести историю", isOn: $disableHistory)
+                    Toggle("Не вести историю", isOn: Binding(
+                        get: { disableHistory },
+                        set: { disabled in
+                            disableHistory = disabled
+                            if disabled {
+                                store.history = []
+                                OpenThreadStore.shared.closeAll()
+                            }
+                        }
+                    ))
                     Toggle("Отключить анимации", isOn: $disableAnimations)
+                    NavigationLink {
+                        TabOrderSettingsView()
+                    } label: {
+                        Label("Порядок нижней панели", systemImage: "arrow.left.arrow.right")
+                    }
                 } header: {
-                    Text("Система")
+                    Text("Приватность и поведение")
                 } footer: {
-                    Text("Медленное соединение: без автообновления и проверки избранного, таймаут запросов дольше. Режим паранойи: не пишет историю, отметки прочтения, позиции видео и кэш на диск.")
+                    Text("Медленное соединение: без автообновления и проверки избранного, таймаут запросов дольше. Режим паранойи отключает сохранение истории, отметок прочтения, позиций видео и дискового кэша. При отключении истории вкладка исчезает с нижней панели, а накопленная история очищается.")
                 }
 
                 Section("Список тредов") {
@@ -204,9 +218,15 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(clearingCache)
-                    Button("Очистить историю") {
-                        store.history = []
-                        info = "История очищена"
+                    if !disableHistory {
+                        Button("Очистить историю") {
+                            store.history = []
+                            info = "История очищена"
+                        }
+                    } else {
+                        Text("История отключена и не сохраняется.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     Button("Сбросить отметки прочтения", role: .destructive) {
                         ReadStore.shared.clear()
@@ -396,5 +416,55 @@ struct HiddenWordsView: View {
         guard !w.isEmpty, !store.hiddenWords.contains(w) else { return }
         store.hiddenWords.append(w)
         newWord = ""
+    }
+}
+
+
+struct TabOrderSettingsView: View {
+    @AppStorage("tabOrder") private var storedOrder = AppTab.defaultOrder
+    @AppStorage("disableHistory") private var disableHistory = false
+    @State private var order = AppTab.allCases
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(order) { tab in
+                    HStack(spacing: 12) {
+                        Image(systemName: tab.symbol)
+                            .frame(width: 24)
+                            .foregroundStyle(.secondary)
+                        Text(tab.title)
+                        Spacer()
+                        if tab == .history && disableHistory {
+                            Text("Отключена")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .opacity(tab == .history && disableHistory ? 0.45 : 1)
+                }
+                .onMove(perform: move)
+            } footer: {
+                Text("Нажмите «Изменить» и перетащите строки, чтобы поменять порядок вкладок. История появится на панели только если включена в разделе «Приватность и поведение».")
+            }
+        }
+        .navigationTitle("Нижняя панель")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { EditButton() }
+        .onAppear { restoreOrder() }
+    }
+
+    private func restoreOrder() {
+        let saved = storedOrder.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
+        var result: [AppTab] = []
+        for tab in saved + AppTab.allCases where !result.contains(tab) {
+            result.append(tab)
+        }
+        order = result
+    }
+
+    private func move(from source: IndexSet, to destination: Int) {
+        order.move(fromOffsets: source, toOffset: destination)
+        storedOrder = order.map(\.rawValue).joined(separator: ",")
     }
 }

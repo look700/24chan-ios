@@ -501,7 +501,9 @@ final class OpenThreadStore: ObservableObject {
     }
 
     func updateReadProgress(_ ref: ThreadRef, posts: [Post]) {
-        guard let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }) else { return }
+        guard !UserDefaults.standard.bool(forKey: "disableHistory"),
+              !UserDefaults.standard.bool(forKey: "paranoia"),
+              let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }) else { return }
         var entry = threads[index]
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
         entry.newReplyCount = unreadCount(in: posts, after: lastRead)

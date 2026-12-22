@@ -25,6 +25,9 @@ struct RootView: View {
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("ageChoiceMade") private var ageChoiceMade = false
     @AppStorage("disableAnimations") private var noAnimations = false
+    @AppStorage("disableHistory") private var disableHistory = false
+    @AppStorage("tabOrder") private var tabOrder = AppTab.defaultOrder
+    @State private var selectedTab: AppTab = .boards
     @Environment(\.scenePhase) private var phase
     @State private var locked = true
     @State private var authenticating = false
@@ -41,18 +44,33 @@ struct RootView: View {
         }
     }
 
+    private var orderedTabs: [AppTab] {
+        let saved = tabOrder.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
+        var result: [AppTab] = []
+        for tab in saved + AppTab.allCases where !result.contains(tab) {
+            result.append(tab)
+        }
+        return disableHistory ? result.filter { $0 != .history } : result
+    }
+
+    @ViewBuilder
+    private func tabContent(for tab: AppTab) -> some View {
+        switch tab {
+        case .boards: BoardsView()
+        case .favorites: FavoritesView()
+        case .bookmarks: OpenThreadsView()
+        case .history: HistoryView()
+        case .settings: SettingsView()
+        }
+    }
+
     var body: some View {
-        TabView {
-            BoardsView()
-                .tabItem { Label("Доски", systemImage: "square.grid.2x2.fill") }
-            FavoritesView()
-                .tabItem { Label("Избранное", systemImage: "star.fill") }
-            OpenThreadsView()
-                .tabItem { Label("Закладки", systemImage: "bookmark.fill") }
-            HistoryView()
-                .tabItem { Label("История", systemImage: "clock.arrow.circlepath") }
-            SettingsView()
-                .tabItem { Label("Настройки", systemImage: "slider.horizontal.3") }
+        TabView(selection: $selectedTab) {
+            ForEach(orderedTabs) { tab in
+                tabContent(for: tab)
+                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                    .tag(tab)
+            }
         }
         .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
         .toolbarBackground(.ultraThinMaterial, for: .tabBar)
@@ -98,6 +116,19 @@ struct RootView: View {
             if appLock { await unlock() }
         }
         .task {
+            if disableHistory {
+                AppStore.shared.history = []
+                OpenThreadStore.shared.closeAll()
+            }
+        }
+        .onChange(of: disableHistory) { disabled in
+            if disabled {
+                AppStore.shared.history = []
+                OpenThreadStore.shared.closeAll()
+                if selectedTab == .history { selectedTab = .boards }
+            }
+        }
+        .task {
             await Task.detached(priority: .background) { DiskCache.pruneAll() }.value
         }
     }
@@ -108,6 +139,31 @@ struct RootView: View {
         defer { authenticating = false }
         if await AppLock.authenticate(reason: "Разблокировать \(AppInfo.name)") {
             locked = false
+        }
+    }
+}
+
+
+enum AppTab: String, CaseIterable, Identifiable {
+    case boards, favorites, bookmarks, history, settings
+    static let defaultOrder = "boards,favorites,bookmarks,history,settings"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .boards: return "Доски"
+        case .favorites: return "Избранное"
+        case .bookmarks: return "Закладки"
+        case .history: return "История"
+        case .settings: return "Настройки"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .boards: return "square.grid.2x2.fill"
+        case .favorites: return "star.fill"
+        case .bookmarks: return "bookmark.fill"
+        case .history: return "clock.arrow.circlepath"
+        case .settings: return "slider.horizontal.3"
         }
     }
 }
