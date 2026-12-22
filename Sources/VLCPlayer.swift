@@ -294,6 +294,7 @@ struct VLCPage: View {
     var muted: Bool = false
     var speed: Double = 1
     var isAudio: Bool = false
+    var muteOnStart: Bool = false
     @StateObject private var vc = VLCController()
 
     private var playbackSurface: some View {
@@ -304,7 +305,11 @@ struct VLCPage: View {
     private var bufferingOverlay: some View {
         Group {
             if vc.isBuffering && isActive && !vc.failed {
-                ProgressView().tint(.white).scaleEffect(1.15).allowsHitTesting(false)
+                ProgressView()
+                    .tint(.white)
+                    .scaleEffect(1.15)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -355,16 +360,27 @@ struct VLCPage: View {
         }
         .background(Color.black)
         .onAppear {
-            vc.muted = muted
+            vc.muted = muted || muteOnStart
             if isActive { vc.activate(url, speed: speed) }
         }
         .onChange(of: isActive) { active in
-            if active { vc.activate(url, speed: speed) }
-            else { vc.releaseMedia() }
+            if active {
+                vc.muted = muted || muteOnStart
+                vc.activate(url, speed: speed)
+            } else {
+                vc.releaseMedia()
+            }
         }
         .onChange(of: url) { newURL in
-            if isActive { vc.activate(newURL, speed: speed) }
-            else { vc.releaseMedia() }
+            if isActive {
+                vc.muted = muted || muteOnStart
+                vc.activate(newURL, speed: speed)
+            } else {
+                vc.releaseMedia()
+            }
+        }
+        .onChange(of: muteOnStart) { enabled in
+            if isActive { vc.muted = enabled || muted }
         }
         .onChange(of: muted) { value in vc.muted = value }
         .onChange(of: speed) { value in if isActive { vc.setSpeed(value) } }
@@ -583,6 +599,7 @@ private struct NativeVideoPage: View {
     let isActive: Bool
     let muted: Bool
     let speed: Double
+    let muteOnStart: Bool
 
     @StateObject private var controller = NativePlaybackController()
 
@@ -605,7 +622,9 @@ private struct NativeVideoPage: View {
                 .background(Color.black)
 
             if !controller.isReady && !controller.failed && isActive {
-                ProgressView().tint(.white)
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
             if controller.failed {
                 Text("Не удалось воспроизвести видео. Попробуйте открыть файл через VLC.")
@@ -617,16 +636,19 @@ private struct NativeVideoPage: View {
             controls
         }
         .background(Color.black)
-        .onAppear { if isActive { controller.activate(url, muted: muted, speed: speed) } }
+        .onAppear { if isActive { controller.activate(url, muted: muted || muteOnStart, speed: speed) } }
         .onChange(of: isActive) { active in
-            if active { controller.activate(url, muted: muted, speed: speed) }
+            if active { controller.activate(url, muted: muted || muteOnStart, speed: speed) }
             else { controller.release() }
         }
         .onChange(of: url) { newURL in
-            if isActive { controller.activate(newURL, muted: muted, speed: speed) }
+            if isActive { controller.activate(newURL, muted: muted || muteOnStart, speed: speed) }
             else { controller.release() }
         }
         .onChange(of: muted) { controller.setMuted($0) }
+        .onChange(of: muteOnStart) { enabled in
+            if isActive { controller.setMuted(enabled || muted) }
+        }
         .onChange(of: speed) { controller.setSpeed($0) }
         .onDisappear { controller.release() }
     }
@@ -639,6 +661,7 @@ struct VideoPage: View {
     var isActive: Bool
     var muted: Bool = false
     var speed: Double = 1
+    var muteOnStart: Bool = false
 
     private var requiresVLC: Bool {
         ["webm", "mkv", "avi", "flv", "wmv", "ogv", "ts", "mts", "m2ts", "vob"]
@@ -648,9 +671,9 @@ struct VideoPage: View {
     @ViewBuilder
     var body: some View {
         if requiresVLC {
-            VLCPage(url: url, isActive: isActive, muted: muted, speed: speed)
+            VLCPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart)
         } else {
-            NativeVideoPage(url: url, isActive: isActive, muted: muted, speed: speed)
+            NativeVideoPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart)
         }
     }
 }

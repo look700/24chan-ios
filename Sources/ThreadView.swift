@@ -1055,6 +1055,8 @@ struct PostView: View {
     @AppStorage("disableMedia") private var disableMedia = false
     @AppStorage("videoInline") private var videoInline = false
     @AppStorage("playerMuted") private var muted = false
+    @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
+    @State private var inlineMuted = false
     // читаются, чтобы дата в посте обновлялась после смены настроек
     @AppStorage("relativeTime") private var relativeTime = false
     @AppStorage("dateUS") private var dateUS = false
@@ -1064,6 +1066,7 @@ struct PostView: View {
 
     private func openFile(_ idx: Int, _ f: MediaFile) {
         if videoInline && f.kind == .video {
+            inlineMuted = muteVideosByDefault || muted
             inlineIdx = idx
         } else {
             onOpen(idx)
@@ -1124,16 +1127,28 @@ struct PostView: View {
             if videoInline, let i = inlineIdx, post.files.indices.contains(i),
                let url = API.shared.url(post.files[i].path) {
                 ZStack(alignment: .topTrailing) {
-                    VideoPage(url: url, isActive: true, muted: muted)
+                    VideoPage(url: url, isActive: true, muted: inlineMuted)
                         .frame(height: 230)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                    Button { onOpen(i) } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.footnote)
-                            .padding(8)
-                            .background(Color.black.opacity(0.6), in: Circle())
-                            .foregroundStyle(.white)
+                    HStack(spacing: 8) {
+                        Button { inlineMuted.toggle() } label: {
+                            Image(systemName: inlineMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.footnote)
+                                .padding(8)
+                                .background(Color.black.opacity(0.6), in: Circle())
+                                .foregroundStyle(.white)
+                        }
+                        .accessibilityLabel(inlineMuted ? "Включить звук" : "Выключить звук")
+                        Button { onOpen(i) } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.footnote)
+                                .padding(8)
+                                .background(Color.black.opacity(0.6), in: Circle())
+                                .foregroundStyle(.white)
+                        }
+                        .accessibilityLabel("Открыть видео на весь экран")
                     }
+                    .buttonStyle(.plain)
                     .padding(6)
                 }
             }

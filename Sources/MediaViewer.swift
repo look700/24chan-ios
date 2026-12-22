@@ -123,7 +123,9 @@ struct MediaViewer: View {
     @State private var dragOffset: CGFloat = 0
     @State private var zoomed = false
     @State private var prefetchTask: Task<Void, Never>?
+    @State private var muteOverride = false
     @AppStorage("playerMuted") private var muted = false
+    @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
     @AppStorage("paranoia") private var privacyMode = false
 
@@ -142,6 +144,15 @@ struct MediaViewer: View {
         state.files.indices.contains(index) ? state.files[index] : nil
     }
 
+    private var currentIsVideo: Bool {
+        guard let kind = current?.kind else { return false }
+        return kind == .video || kind == .vlc
+    }
+
+    private var currentMuted: Bool {
+        muteVideosByDefault && currentIsVideo && !muteOverride ? true : muted
+    }
+
     var body: some View {
         ZStack {
             Color.black.opacity(backgroundOpacity).ignoresSafeArea()
@@ -155,9 +166,11 @@ struct MediaViewer: View {
                     index: $index,
                     count: state.files.count,
                     isZoomed: zoomed,
-                    pageRevision: "\(muted)-\(playbackSpeed)-\(privacyMode)",
+                    pageRevision: "\(muted)-\(muteVideosByDefault)-\(muteOverride)-\(playbackSpeed)-\(privacyMode)",
                     page: { pageIndex, active in
-                        AnyView(page(for: state.files[pageIndex], active: active))
+                        let file = state.files[pageIndex]
+                        let muteOnStart = muteVideosByDefault && (file.kind == .video || file.kind == .vlc)
+                        return AnyView(page(for: file, active: active, muted: currentMuted, muteOnStart: muteOnStart))
                     },
                     onVerticalDrag: { dragOffset = $0 },
                     onVerticalDismiss: {
@@ -178,10 +191,17 @@ struct MediaViewer: View {
             .opacity(closing ? 0 : 1)
         }
         .preferredColorScheme(.dark)
-        .onAppear { prefetchAdjacentImages() }
+        .onAppear {
+            muteOverride = false
+            prefetchAdjacentImages()
+        }
         .onChange(of: index) { _ in
+            muteOverride = false
             zoomed = false
             prefetchAdjacentImages()
+        }
+        .onChange(of: muteVideosByDefault) { _ in
+            muteOverride = false
         }
         .onDisappear { prefetchTask?.cancel() }
         .sheet(item: $shareItem) { ActivityView(url: $0.url) }
@@ -239,8 +259,11 @@ struct MediaViewer: View {
             }
             Spacer()
             if let f = current, f.kind == .video || f.kind == .vlc || f.kind == .audio {
-                Button { muted.toggle() } label: {
-                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                Button {
+                    muteOverride = true
+                    muted = !currentMuted
+                } label: {
+                    Image(systemName: currentMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.title3)
                 }
                 .padding(.trailing, 6)
@@ -290,7 +313,7 @@ struct MediaViewer: View {
     }
 
     @ViewBuilder
-    private func page(for f: MediaFile, active: Bool) -> some View {
+    private func page(for f: MediaFile, active: Bool, muted: Bool, muteOnStart: Bool = false) -> some View {
         if let remoteURL = API.shared.url(f.path) {
             let url = DiskCache.localURL("archiveMedia", key: remoteURL.absoluteString) ?? remoteURL
             switch f.kind {
@@ -303,14 +326,15 @@ struct MediaViewer: View {
                     .id(privacyMode)
             case .video:
                 // MP4/MOV используют системный AVPlayer; VLC оставляем для остальных кодеков.
-                VideoPage(url: url, isActive: active, muted: muted, speed: playbackSpeed)
+                VideoPage(url: url, isActive: active, muted: muted, speed: playbackSpeed, muteOnStart: muteOnStart)
             case .vlc, .audio:
                 VLCPage(
                     url: url,
                     isActive: active,
                     muted: muted,
                     speed: playbackSpeed,
-                    isAudio: f.kind == .audio
+                    isAudio: f.kind == .audio,
+                    muteOnStart: muteOnStart
                 )
             case .other:
                 Text("Этот тип файла нельзя показать в приложении.\nСкачайте его кнопкой сверху.")

@@ -22,6 +22,7 @@ enum Backup {
         // Перед экспортом завершаем отложенные записи, чтобы архив включал
         // последние изменения избранного, истории и прогресса чтения.
         AppStore.flushPersistence()
+        OpenThreadStore.flushPersistence()
         ReadStore.shared.flush()
         var values: [String: Any] = [:]
         for (k, v) in UserDefaults.standard.dictionaryRepresentation() where allowed(k) {
@@ -48,6 +49,7 @@ enum Backup {
               values.count <= maximumValueCount else { return nil }
         // Старые отложенные записи не должны перезаписать восстанавливаемые данные.
         AppStore.flushPersistence()
+        OpenThreadStore.flushPersistence()
         ReadStore.shared.flush()
         var count = 0
         for (k, v) in values where allowed(k) {
@@ -55,6 +57,7 @@ enum Backup {
             count += 1
         }
         AppStore.shared.reload()
+        OpenThreadStore.shared.reload()
         ReadStore.shared.reload()
         MyPosts.reload()
         return count

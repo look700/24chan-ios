@@ -278,7 +278,7 @@ struct CatalogView: View {
         }
         .navigationTitle("\(displayBoard(board.id)) \(board.name)")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Поиск по тредам")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тредам")
         .refreshable { await reload() }
         .task(id: "\(board.id)-\(sort == CatalogSort.newest.rawValue)") { await reload() }
         .onAppear {
@@ -559,31 +559,38 @@ struct ThreadCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(6)
             }
-            HStack(spacing: 14) {
+            HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.left")
-                    Text("\(thread.postsCount)")
+                    Text("\(thread.postsCount)").monospacedDigit()
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 HStack(spacing: 4) {
                     Image(systemName: "photo.on.rectangle")
-                    Text("\(thread.filesCount)")
+                    Text("\(thread.filesCount)").monospacedDigit()
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 if thread.views > 0 {
                     HStack(spacing: 4) {
                         Image(systemName: "eye")
-                        Text("\(thread.views)")
+                        Text("\(thread.views)").monospacedDigit()
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 if visited {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle")
-                        Text("открыт")
-                    }
+                    Image(systemName: "checkmark.circle.fill")
+                        .accessibilityLabel("Тред просмотрен")
+                        .fixedSize()
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Text("№ \(String(thread.num))")
+                    .font(.caption.monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .font(.caption)
+            .lineLimit(1)
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

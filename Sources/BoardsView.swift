@@ -288,6 +288,8 @@ struct BoardsView: View {
                         .foregroundStyle(.yellow)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .swipeActions(edge: .leading) {

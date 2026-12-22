@@ -404,12 +404,26 @@ final class OpenThreadStore: ObservableObject {
 
     private let storageKey = "openThreadTabs"
     private let maximumTabs = 30
+    private static let persistenceQueue = DispatchQueue(
+        label: "app.reader2ch.open-threads-persistence",
+        qos: .utility
+    )
 
     private init() {
+        reload()
+    }
+
+    func reload() {
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let saved = try? JSONDecoder().decode([OpenThreadEntry].self, from: data) {
             threads = Array(saved.prefix(maximumTabs))
+        } else {
+            threads = []
         }
+    }
+
+    static func flushPersistence() {
+        persistenceQueue.sync {}
     }
 
     func open(_ ref: ThreadRef) {
@@ -495,8 +509,12 @@ final class OpenThreadStore: ObservableObject {
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(threads) else { return }
-        UserDefaults.standard.set(data, forKey: storageKey)
+        let snapshot = threads
+        let key = storageKey
+        Self.persistenceQueue.async {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 }
 

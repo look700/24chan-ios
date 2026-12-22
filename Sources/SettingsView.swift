@@ -24,6 +24,7 @@ struct SettingsView: View {
     @AppStorage("showMediaSize") private var showSize = false
     @AppStorage("disableMedia") private var disableMedia = false
     @AppStorage("videoInline") private var videoInline = false
+    @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
     @AppStorage("favGroup") private var favGroup = false
     @AppStorage("autoRemoveGone") private var autoRemoveGone = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
@@ -96,11 +97,12 @@ struct SettingsView: View {
                     Toggle("Показывать расширение файла", isOn: $showExt)
                     Toggle("Показывать размер файла", isOn: $showSize)
                     Toggle("Играть mp4 прямо в ленте", isOn: $videoInline)
+                    Toggle("Запускать видео без звука", isOn: $muteVideosByDefault)
                     Toggle("Отключить медиа (только текст)", isOn: $disableMedia)
                 } header: {
                     Text("Медиа")
                 } footer: {
-                    Text("Раскрытые картинки грузят полные файлы, это расходует трафик. В ленте играют только mp4/mov, остальные форматы открываются в просмотрщике.")
+                    Text("Раскрытые картинки грузят полные файлы, это расходует трафик. В ленте играют только mp4/mov, остальные форматы открываются в просмотрщике. При включённой настройке каждое новое видео запускается без звука; его можно включить вручную в плеере.")
                 }
 
                 Section("Избранное") {
