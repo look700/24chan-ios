@@ -187,6 +187,10 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             guard let self, source === self.player, self.activeURL != nil else { return }
 
             switch source.state {
+            case .esAdded:
+                self.isBuffering = true
+                self.isPlaying = false
+                self.canSeek = false
             case .opening, .buffering:
                 self.isBuffering = true
                 self.isPlaying = false
@@ -291,34 +295,28 @@ struct VLCPage: View {
 
     @StateObject private var vc = VLCController()
 
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            VLCSurface(controller: vc)
-                .onTapGesture { vc.toggle() }
+    private var playbackSurface: some View {
+        VLCSurface(controller: vc)
+            .onTapGesture { vc.toggle() }
+    }
 
-            if isAudio {
-                Image(systemName: "music.note")
-                    .font(.system(size: 76, weight: .light))
-                    .foregroundStyle(.white.opacity(0.18))
-                    .allowsHitTesting(false)
-            }
-
+    private var bufferingOverlay: some View {
+        Group {
             if vc.isBuffering && isActive && !vc.failed {
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(1.15)
-                    .allowsHitTesting(false)
+                ProgressView().tint(.white).scaleEffect(1.15).allowsHitTesting(false)
             }
+        }
+    }
 
+    private var failureOverlay: some View {
+        Group {
             if vc.failed {
                 VStack(spacing: 10) {
                     Text("Не удалось воспроизвести файл. Проверьте соединение или скачайте его.")
                         .font(.footnote)
                         .multilineTextAlignment(.center)
-                    Button("Повторить") {
-                        vc.retry(url, memoryURL: memoryURL, speed: speed)
-                    }
-                    .buttonStyle(.borderedProminent)
+                    Button("Повторить") { vc.retry(url, memoryURL: memoryURL, speed: speed) }
+                        .buttonStyle(.borderedProminent)
                 }
                 .foregroundStyle(.white)
                 .padding(14)
@@ -326,19 +324,33 @@ struct VLCPage: View {
                 .padding(.bottom, 110)
                 .padding(.horizontal)
             }
+        }
+    }
 
-            PlaybackControlBar(
-                progress: Binding(
-                    get: { vc.position },
-                    set: { vc.seek(to: $0) }
-                ),
-                timeText: vc.timeText,
-                isPlaying: vc.isPlaying,
-                isSeekEnabled: vc.canSeek,
-                onToggle: { vc.toggle() },
-                onSeek: { vc.seek(to: $0) }
-            )
-            .opacity(vc.failed ? 0.45 : 1)
+    private var controls: some View {
+        PlaybackControlBar(
+            progress: Binding(get: { vc.position }, set: { vc.seek(to: $0) }),
+            timeText: vc.timeText,
+            isPlaying: vc.isPlaying,
+            isSeekEnabled: vc.canSeek,
+            onToggle: { vc.toggle() },
+            onSeek: { vc.seek(to: $0) }
+        )
+        .opacity(vc.failed ? 0.45 : 1)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            playbackSurface
+            if isAudio {
+                Image(systemName: "music.note")
+                    .font(.system(size: 76, weight: .light))
+                    .foregroundStyle(.white.opacity(0.18))
+                    .allowsHitTesting(false)
+            }
+            bufferingOverlay
+            failureOverlay
+            controls
         }
         .background(Color.black)
         .onAppear {
@@ -346,25 +358,25 @@ struct VLCPage: View {
             if isActive { vc.activate(url, memoryURL: memoryURL, speed: speed) }
         }
         .onChange(of: isActive) { active in
-            if active {
-                vc.activate(url, memoryURL: memoryURL, speed: speed)
-            } else {
-                vc.releaseMedia()
-            }
+            if active { vc.activate(url, memoryURL: memoryURL, speed: speed) }
+            else { vc.releaseMedia() }
         }
         .onChange(of: url) { newURL in
-            if isActive {
-                vc.activate(newURL, memoryURL: memoryURL, speed: speed)
-            } else {
-                vc.releaseMedia()
-            }
+            if isActive { vc.activate(newURL, memoryURL: newURL, speed: speed) }
+            else { vc.releaseMedia() }
         }
         .onChange(of: muted) { value in vc.muted = value }
-        .onChange(of: speed) { value in
-            if isActive { vc.setSpeed(value) }
-        }
-        .onDisappear {
-            vc.releaseMedia()
-        }
+        .onChange(of: speed) { value in if isActive { vc.setSpeed(value) } }
+        .onDisappear { vc.releaseMedia() }
     }
 }
+
+struct VideoPage: View {
+    let url: URL
+    var isActive: Bool
+    var muted: Bool = false
+
+    var body: some View {
+        VLCPage(url: url, isActive: isActive, muted: muted, memoryURL: url)
+    }
+}}
