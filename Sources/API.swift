@@ -61,6 +61,7 @@ final class API {
     }
 
     private let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    var mediaUserAgent: String { userAgent }
 
     /// Единственный поддерживаемый адрес 2ch.
     /// Старый пользовательский ключ "host" намеренно игнорируется.

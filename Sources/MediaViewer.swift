@@ -1,6 +1,4 @@
 import SwiftUI
-import AVKit
-import AVFoundation
 import WebKit
 
 /// Показывает просмотрщик поверх всего приложения: фон прозрачный, поэтому при закрытии свайпом
@@ -29,18 +27,33 @@ enum ViewerPresenter {
 
 /// Загрузка картинки через общий кэш (память → диск → сеть).
 enum ImageLoader {
-    static func load(_ url: URL) async -> UIImage? {
+    static func load(_ url: URL, maxPixelSize: Int = 4096) async -> UIImage? {
         guard !Task.isCancelled else { return nil }
         if let cached = ImageCache.image(for: url) { return cached }
+
+        // Архивные медиа представлены локальными файлами с хешированными именами.
+        // Не отправляем file:// в URLSession: декодируем файл напрямую на worker queue.
+        if url.isFileURL {
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                try? Data(contentsOf: url, options: .mappedIfSafe)
+            }.value
+            guard !Task.isCancelled, let data else { return nil }
+            let image = await Task.detached(priority: .userInitiated) {
+                ImageCache.decode(data, maxPixelSize: maxPixelSize)
+            }.value
+            guard !Task.isCancelled, let image else { return nil }
+            ImageCache.store(image, for: url)
+            return image
+        }
 
         let key = url.absoluteString
         let disk = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             if let archived = DiskCache.read("archiveMedia", key: key),
-               let image = ImageCache.decode(archived) {
+               let image = ImageCache.decode(archived, maxPixelSize: maxPixelSize) {
                 return image
             }
             guard let data = DiskCache.read("img", key: key) else { return nil }
-            return ImageCache.decode(data)
+            return ImageCache.decode(data, maxPixelSize: maxPixelSize)
         }.value
         guard !Task.isCancelled else { return nil }
         if let disk {
@@ -51,10 +64,10 @@ enum ImageLoader {
         do {
             let data = try await API.shared.data(url)
             guard !Task.isCancelled else { return nil }
-            // UIImage(data:) декодирует bitmap синхронно. Не выполняем это
-            // на MainActor: большие оригиналы иначе тормозят прокрутку галереи.
+            // Декодирование ImageIO выполняем не на MainActor: большие оригиналы
+            // иначе блокируют прокрутку и перелистывание галереи.
             let decoded = await Task.detached(priority: .userInitiated) {
-                ImageCache.decode(data)
+                ImageCache.decode(data, maxPixelSize: maxPixelSize)
             }.value
             guard !Task.isCancelled, let image = decoded else { return nil }
             ImageCache.store(image, for: url)
@@ -79,6 +92,7 @@ struct MediaViewer: View {
     @State private var dragOffset: CGFloat = 0
     @State private var dragIsVertical: Bool?
     @State private var zoomed = false
+    @State private var prefetchTask: Task<Void, Never>?
     @AppStorage("playerMuted") private var muted = false
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
     @AppStorage("paranoia") private var privacyMode = false
@@ -98,7 +112,7 @@ struct MediaViewer: View {
         state.files.indices.contains(index) ? state.files[index] : nil
     }
 
-    /// Не создаём сотни WKWebView/AVPlayer/UIScrollView одновременно.
+    /// Не создаём сотни WKWebView/UIScrollView одновременно.
     /// Для перелистывания достаточно текущего файла и двух соседних.
     private var pageIndices: Range<Int> {
         guard !state.files.isEmpty else { return 0..<0 }
@@ -109,23 +123,17 @@ struct MediaViewer: View {
         ZStack {
             Color.black.opacity(backgroundOpacity).ignoresSafeArea()
 
-            // Панель сверху отдельной полосой, чтобы не перекрывать значки системного плеера
+            // Панель сверху отделена от области вывода медиа.
             VStack(spacing: 0) {
                 topBar
                     .opacity(max(0, 1 - Double(dragOffset) / 150))
 
-                TabView(selection: Binding(
-                    get: { current?.id ?? "" },
-                    set: { selectedID in
-                        if let next = state.files.firstIndex(where: { $0.id == selectedID }) {
-                            index = next
-                        }
-                    }
-                )) {
+                // PageTabViewStyle работает стабильнее с неизменными числовыми тегами.
+                // Индексы страниц остаются идентичностью ячеек при сдвиге окна соседей.
+                TabView(selection: $index) {
                     ForEach(pageIndices, id: \.self) { i in
                         page(for: state.files[i], active: i == index)
-                            .id(state.files[i].id)
-                            .tag(state.files[i].id)
+                            .tag(i)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
@@ -136,7 +144,12 @@ struct MediaViewer: View {
             .opacity(closing ? 0 : 1)
         }
         .preferredColorScheme(.dark)
-        .onChange(of: index) { _ in zoomed = false }
+        .onAppear { prefetchAdjacentImages() }
+        .onChange(of: index) { _ in
+            zoomed = false
+            prefetchAdjacentImages()
+        }
+        .onDisappear { prefetchTask?.cancel() }
         .simultaneousGesture(
             DragGesture(minimumDistance: 20)
                 .onChanged { value in
@@ -185,6 +198,24 @@ struct MediaViewer: View {
         }
     }
 
+    private func prefetchAdjacentImages() {
+        prefetchTask?.cancel()
+        guard !PrivacyMode.isEnabled else { return }
+        let candidates = [index - 1, index + 1].compactMap { candidate -> URL? in
+            guard state.files.indices.contains(candidate),
+                  state.files[candidate].kind == .image,
+                  let remote = API.shared.url(state.files[candidate].path) else { return nil }
+            return DiskCache.localURL("archiveMedia", key: remote.absoluteString) ?? remote
+        }
+        guard !candidates.isEmpty else { return }
+        prefetchTask = Task {
+            for url in candidates {
+                guard !Task.isCancelled else { return }
+                _ = await ImageLoader.load(url, maxPixelSize: 2048)
+            }
+        }
+    }
+
     private var topBar: some View {
         HStack {
             Button { onClose(true) } label: {
@@ -207,7 +238,7 @@ struct MediaViewer: View {
                 }
                 .padding(.trailing, 6)
             }
-            if current?.kind == .video {
+            if let kind = current?.kind, kind == .video || kind == .vlc || kind == .audio {
                 Menu {
                     Picker("Скорость", selection: $playbackSpeed) {
                         ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
@@ -227,7 +258,7 @@ struct MediaViewer: View {
                     Button { Task { await share() } } label: {
                         Label("Поделиться / в Файлы", systemImage: "square.and.arrow.up")
                     }
-                    if let f = current, f.kind == .image || f.kind == .video || f.kind == .gif {
+                    if let f = current, f.kind == .image || f.kind == .video || f.kind == .vlc || f.kind == .gif {
                         Button { Task { await saveToPhotos() } } label: {
                             Label("Сохранить в Фото", systemImage: "photo")
                         }
@@ -261,19 +292,18 @@ struct MediaViewer: View {
                     .accessibilityLabel("Изображение")
                     .accessibilityHint("Дважды коснитесь для увеличения. Увеличенное изображение можно перемещать.")
             case .gif:
-                WebMediaView(url: url, isVideo: false, isActive: active)
+                WebMediaView(url: url, isActive: active)
                     .id(privacyMode)
-            case .video:
-                VideoPage(url: url, isActive: active, muted: muted, speed: playbackSpeed)
-            case .vlc:
-                VLCPage(url: url, isActive: active, muted: muted)
-            case .audio:
-                ZStack {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 80))
-                        .foregroundStyle(.white.opacity(0.4))
-                    VideoPage(url: url, isActive: active, muted: muted)
-                }
+            case .video, .vlc, .audio:
+                // Один декодер и один жизненный цикл для всех аудио/видеоформатов.
+                VLCPage(
+                    url: url,
+                    isActive: active,
+                    muted: muted,
+                    speed: playbackSpeed,
+                    isAudio: f.kind == .audio,
+                    memoryURL: remoteURL
+                )
             case .other:
                 Text("Этот тип файла нельзя показать в приложении.\nСкачайте его кнопкой сверху.")
                     .multilineTextAlignment(.center)
@@ -358,15 +388,16 @@ extension MediaViewer {
     }
 }
 
-// MARK: - Унифицированный видеоплеер (AVPlayer / VLC)
+// MARK: - Общие элементы управления воспроизведением
 
-/// Одинаковая панель управления для системного и VLC-декодера.
+/// Единая панель управления для всех аудио- и видеоформатов.
 struct PlaybackControlBar: View {
     @Binding var progress: Double
     let timeText: String
     let isPlaying: Bool
     let onToggle: () -> Void
     let onSeek: (Double) -> Void
+    let isSeekEnabled: Bool
     @State private var isEditing = false
     @State private var draftProgress = 0.0
 
@@ -395,7 +426,7 @@ struct PlaybackControlBar: View {
                     }
                 }
             )
-            .disabled(timeText == "0:00 / 0:00")
+            .disabled(!isSeekEnabled || timeText == "0:00 / 0:00")
 
             Text(timeText)
                 .font(.caption.monospacedDigit())
@@ -408,188 +439,6 @@ struct PlaybackControlBar: View {
         .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal)
         .padding(.bottom, 34)
-    }
-}
-
-/// AVPlayerLayer без системного VideoPlayer overlay: никаких плавающих seek-иконок.
-private final class AVPlayerSurfaceView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    private var videoLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-
-    var player: AVPlayer? {
-        get { videoLayer.player }
-        set {
-            videoLayer.player = newValue
-            videoLayer.videoGravity = .resizeAspect
-        }
-    }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .black
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
-private struct AVPlayerSurface: UIViewRepresentable {
-    let player: AVPlayer?
-
-    func makeUIView(context: Context) -> AVPlayerSurfaceView {
-        let view = AVPlayerSurfaceView()
-        view.player = player
-        return view
-    }
-
-    func updateUIView(_ view: AVPlayerSurfaceView, context: Context) {
-        if view.player !== player { view.player = player }
-    }
-}
-
-struct VideoPage: View {
-    let url: URL
-    let isActive: Bool
-    var muted: Bool = false
-    var speed: Double = 1.0
-
-    @State private var player: AVPlayer?
-    @State private var playerURL: URL?
-    @State private var progress = 0.0
-    @State private var duration = 0.0
-    @State private var isPlaying = false
-    @State private var timeObserver: Any?
-
-    private var timeText: String {
-        "\(Self.timeString(progress * duration)) / \(Self.timeString(duration))"
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            AVPlayerSurface(player: player)
-                .background(Color.black)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if player == nil && isActive {
-                ProgressView().tint(.white)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            PlaybackControlBar(
-                progress: $progress,
-                timeText: timeText,
-                isPlaying: isPlaying,
-                onToggle: togglePlayback,
-                onSeek: seek(to:)
-            )
-            .opacity(player == nil ? 0.65 : 1)
-        }
-        .background(Color.black)
-        .onAppear { if isActive { startPlayback() } }
-        .onChange(of: isActive) { active in
-            if active { startPlayback() } else { releasePlayback() }
-        }
-        .onChange(of: url) { _ in
-            releasePlayback()
-            if isActive { startPlayback() }
-        }
-        .onChange(of: muted) { value in player?.isMuted = value }
-        .onChange(of: speed) { value in
-            if let player, player.rate > 0 { player.rate = Float(value) }
-        }
-        .onDisappear { releasePlayback() }
-    }
-
-    private func startPlayback() {
-        if let player, playerURL == url {
-            player.playImmediately(atRate: Float(speed))
-            isPlaying = true
-            return
-        }
-        releasePlayback()
-
-        let item = AVPlayerItem(url: url)
-        let newPlayer = AVPlayer(playerItem: item)
-        if let position = PlaybackMemory.position(for: url) {
-            newPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
-        }
-        newPlayer.isMuted = muted
-        newPlayer.actionAtItemEnd = .pause
-        playerURL = url
-        player = newPlayer
-        progress = 0
-        duration = 0
-        isPlaying = true
-
-        timeObserver = newPlayer.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
-            queue: .main
-        ) { time in
-            let current = time.seconds
-            let total = item.duration.seconds
-            guard current.isFinite, current >= 0 else { return }
-            if total.isFinite, total > 0 {
-                duration = total
-                progress = min(1, max(0, current / total))
-            } else {
-                progress = 0
-            }
-            isPlaying = newPlayer.rate > 0
-        }
-
-        newPlayer.playImmediately(atRate: Float(speed))
-    }
-
-    private func togglePlayback() {
-        guard let player else { return }
-        if player.rate > 0 {
-            player.pause()
-            isPlaying = false
-        } else {
-            player.playImmediately(atRate: Float(speed))
-            isPlaying = true
-        }
-    }
-
-    private func seek(to value: Double) {
-        guard let player, duration.isFinite, duration > 0 else { return }
-        let target = min(1, max(0, value)) * duration
-        player.seek(
-            to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
-            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
-        )
-    }
-
-    private func releasePlayback() {
-        if let playerURL, let player, let item = player.currentItem {
-            let current = player.currentTime().seconds
-            let total = item.duration.seconds
-            if current.isFinite, total.isFinite, total > 0 {
-                PlaybackMemory.save(seconds: current, duration: total, for: playerURL)
-            }
-        }
-        if let observer = timeObserver, let player {
-            player.removeTimeObserver(observer)
-        }
-        timeObserver = nil
-        player?.pause()
-        player?.replaceCurrentItem(with: nil)
-        player = nil
-        playerURL = nil
-        progress = 0
-        duration = 0
-        isPlaying = false
-    }
-
-    private static func timeString(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-        let value = Int(seconds.rounded(.down))
-        let hours = value / 3600
-        let minutes = (value % 3600) / 60
-        let secs = value % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
-            : String(format: "%d:%02d", minutes, secs)
     }
 }
 
@@ -617,6 +466,7 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         maximumZoomScale = 6
         bouncesZoom = true
         decelerationRate = .fast
+        panGestureRecognizer.isEnabled = false
 
         imageView.contentMode = .scaleToFill
         addSubview(imageView)
@@ -657,12 +507,22 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         failLabel.isHidden = true
         imageView.image = image
         imageSize = image.size
+        lastZoomed = false
+        onZoomChange?(false)
         laidOutSize = .zero
         setNeedsLayout()
     }
 
     func resetZoom() {
         if zoomScale != 1 { setZoomScale(1, animated: false) }
+        updatePanGesture()
+    }
+
+    private func updatePanGesture() {
+        let shouldPan = zoomScale > 1.02
+        if panGestureRecognizer.isEnabled != shouldPan {
+            panGestureRecognizer.isEnabled = shouldPan
+        }
     }
 
     override func layoutSubviews() {
@@ -688,7 +548,10 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         )
         imageView.frame = CGRect(origin: .zero, size: fitted)
         contentSize = fitted
-        maximumZoomScale = max(4, imageSize.width / max(fitted.width, 1) * 2)
+        maximumZoomScale = max(
+            4,
+            max(imageSize.width / max(fitted.width, 1), imageSize.height / max(fitted.height, 1)) * 2
+        )
         centerContent()
         contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
     }
@@ -698,6 +561,14 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         let y = max((bounds.height - contentSize.height) / 2, 0)
         let inset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
         if contentInset != inset { contentInset = inset }
+        // При изменении размера области просмотра центрируем изображение заново.
+        // Иначе старый contentOffset оставляет его сдвинутым за край экрана.
+        if zoomScale <= 1.02 {
+            let centeredOffset = CGPoint(x: -inset.left, y: -inset.top)
+            if contentOffset != centeredOffset {
+                setContentOffset(centeredOffset, animated: false)
+            }
+        }
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
@@ -706,6 +577,7 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centerContent()
+        updatePanGesture()
         let zoomed = zoomScale > 1.02
         if zoomed != lastZoomed {
             lastZoomed = zoomed
@@ -799,11 +671,10 @@ struct ZoomableImage: UIViewRepresentable {
     }
 }
 
-// MARK: - GIF и WebM через WKWebView
+// MARK: - Анимированные GIF через WKWebView
 
 struct WebMediaView: UIViewRepresentable {
     let url: URL
-    let isVideo: Bool
     let isActive: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -814,8 +685,6 @@ struct WebMediaView: UIViewRepresentable {
             // GIF загружается самим WebKit, поэтому используем непостоянное хранилище.
             config.websiteDataStore = .nonPersistent()
         }
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
         return config
     }
 
@@ -824,14 +693,18 @@ struct WebMediaView: UIViewRepresentable {
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.backgroundColor = .black
+        web.scrollView.isScrollEnabled = false
+        web.scrollView.bounces = false
+        web.isUserInteractionEnabled = false
+        web.allowsBackForwardNavigationGestures = false
         if isActive {
-            context.coordinator.load(url, isVideo: isVideo, in: web)
+            context.coordinator.load(url, in: web)
         }
         return web
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
-        context.coordinator.update(url, isVideo: isVideo, isActive: isActive, in: web)
+        context.coordinator.update(url, isActive: isActive, in: web)
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
@@ -840,42 +713,42 @@ struct WebMediaView: UIViewRepresentable {
 
     final class Coordinator {
         private var loadedURL: URL?
-        private var loadedAsVideo: Bool?
         private var wasActive = false
 
-        func update(_ url: URL, isVideo: Bool, isActive: Bool, in web: WKWebView) {
-            let changed = loadedURL != url || loadedAsVideo != isVideo
+        func update(_ url: URL, isActive: Bool, in web: WKWebView) {
+            let changed = loadedURL != url
             let becameActive = isActive && !wasActive
             let becameInactive = !isActive && wasActive
             wasActive = isActive
 
             if isActive && (changed || becameActive) {
-                load(url, isVideo: isVideo, in: web)
+                load(url, in: web)
             } else if becameInactive {
                 stop(web)
             }
         }
 
-        func load(_ url: URL, isVideo: Bool, in web: WKWebView) {
+        func load(_ url: URL, in web: WKWebView) {
             loadedURL = url
-            loadedAsVideo = isVideo
             wasActive = true
             web.stopLoading()
 
             let style = "width:100%;height:100%;object-fit:contain"
-            let src = url.absoluteString
+            let sourceValue = url.isFileURL ? url.lastPathComponent : url.absoluteString
+            let src = sourceValue
                 .replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "\"", with: "&quot;")
                 .replacingOccurrences(of: "<", with: "&lt;")
                 .replacingOccurrences(of: ">", with: "&gt;")
-            let tag = isVideo
-                ? "<video src=\"\(src)\" controls autoplay loop playsinline style=\"\(style)\"></video>"
-                : "<img src=\"\(src)\" style=\"\(style)\">"
+            let tag = "<img src=\"\(src)\" style=\"\(style)\">"
             let html = """
             <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
             </head><body style="margin:0;background:#000;height:100vh">\(tag)</body></html>
             """
-            web.loadHTMLString(html, baseURL: API.shared.referer(for: url).flatMap { URL(string: $0) } ?? API.shared.baseURL)
+            let baseURL = url.isFileURL
+                ? url.deletingLastPathComponent()
+                : (API.shared.referer(for: url).flatMap { URL(string: $0) } ?? API.shared.baseURL)
+            web.loadHTMLString(html, baseURL: baseURL)
         }
 
         func stop(_ web: WKWebView) {
@@ -883,7 +756,6 @@ struct WebMediaView: UIViewRepresentable {
             web.loadHTMLString("<html><body style='margin:0;background:#000'></body></html>", baseURL: nil)
             wasActive = false
             loadedURL = nil
-            loadedAsVideo = nil
         }
     }
 }

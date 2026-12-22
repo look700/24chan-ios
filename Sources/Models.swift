@@ -132,11 +132,12 @@ struct MediaFile: Identifiable, Hashable, Decodable, Sendable {
 
     var kind: MediaKind {
         switch ext {
-        case "jpg", "jpeg", "png", "webp", "bmp", "heic": return .image
+        case "jpg", "jpeg", "png", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff": return .image
         case "gif": return .gif
         case "mp4", "mov", "m4v": return .video
-        case "webm", "mkv", "avi", "flv", "wmv", "ogv", "ogg", "opus", "flac": return .vlc
-        case "mp3", "m4a", "wav", "aac": return .audio
+        case "webm", "mkv", "avi", "flv", "wmv", "ogv",
+             "3gp", "3g2", "mpeg", "mpg", "m2v", "ts", "mts", "m2ts", "vob": return .vlc
+        case "mp3", "m4a", "wav", "aac", "aiff", "aif", "caf", "wma", "mka", "opus", "flac", "ogg", "oga", "amr", "ac3", "dts", "ape", "wv": return .audio
         default: return .other
         }
     }

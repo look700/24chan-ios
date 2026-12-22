@@ -209,7 +209,7 @@ enum Downloader {
 
         try await PHPhotoLibrary.shared().performChanges {
             switch kind {
-            case .video:
+            case .video, .vlc:
                 _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: local)
             case .gif:
                 _ = PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: local)

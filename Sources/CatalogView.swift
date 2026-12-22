@@ -186,15 +186,17 @@ struct CatalogView: View {
         ReadStore.shared.isVisited(board: board.id, num: t.num) || tick < 0
     }
 
-    var body: some View {
-        let displayedThreads = filtered
-        return Group {
-            if catalogGrid {
-                gridView(threads: displayedThreads)
-            } else {
-                listView(threads: displayedThreads)
-            }
+    @ViewBuilder
+    private var catalogContent: some View {
+        if catalogGrid {
+            gridView(threads: filtered)
+        } else {
+            listView(threads: filtered)
         }
+    }
+
+    var body: some View {
+        catalogContent
         // Список всегда в иерархии: иначе строка поиска вверху «всплывает» и сворачивается при появлении данных
         .overlay {
             if vm.threads.isEmpty && vm.loading {
@@ -204,7 +206,7 @@ struct CatalogView: View {
             }
         }
         .overlay {
-            if !vm.loading && vm.error == nil && !vm.threads.isEmpty && displayedThreads.isEmpty {
+            if !vm.loading && vm.error == nil && !vm.threads.isEmpty && filtered.isEmpty {
                 EmptyStateView(
                     icon: "magnifyingglass",
                     title: "Ничего не найдено",
