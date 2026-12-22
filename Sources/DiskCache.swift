@@ -134,6 +134,52 @@ enum DiskCache {
         if needsPrune { prune(bucket, maxBytes: maxBytes) }
     }
 
+    /// Переносит уже скачанный файл в кэш без загрузки всего содержимого в RAM.
+    /// Временная копия создаётся в той же папке, поэтому финальное переименование атомарно.
+    @discardableResult
+    static func writeFile(_ bucket: String, key: String, from sourceURL: URL) -> Bool {
+        guard !PrivacyMode.isEnabled,
+              FileManager.default.fileExists(atPath: sourceURL.path) else { return false }
+        let directory = folder(bucket)
+        let destination = directory.appendingPathComponent(fileName(key))
+        let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
+        do {
+            // Сначала пробуем быстрое перемещение на том же томе; если источник
+            // находится на другом томе, используем копирование как запасной путь.
+            do {
+                try FileManager.default.moveItem(at: sourceURL, to: temporary)
+            } catch {
+                try FileManager.default.copyItem(at: sourceURL, to: temporary)
+            }
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try? FileManager.default.removeItem(at: temporary)
+                return true
+            }
+            do {
+                try FileManager.default.moveItem(at: temporary, to: destination)
+            } catch {
+                // Параллельная загрузка могла первой сохранить тот же URL.
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try? FileManager.default.removeItem(at: temporary)
+                    return true
+                }
+                throw error
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            return false
+        }
+
+        guard let maxBytes = bucketLimits[bucket] else { return true }
+        maintenanceLock.lock()
+        let count = (writesSincePrune[bucket] ?? 0) + 1
+        let needsPrune = shouldPrune(writeCount: count)
+        writesSincePrune[bucket] = needsPrune ? 0 : count
+        maintenanceLock.unlock()
+        if needsPrune { prune(bucket, maxBytes: maxBytes) }
+        return true
+    }
+
     static func localURL(_ bucket: String, key: String) -> URL? {
         guard !PrivacyMode.isEnabled else { return nil }
         let url = folder(bucket).appendingPathComponent(fileName(key))

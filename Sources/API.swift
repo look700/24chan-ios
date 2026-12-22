@@ -231,7 +231,7 @@ final class API {
         return date.timeIntervalSinceNow
     }
 
-    private static func retryDelayNanoseconds(attempt: Int, retryAfter: TimeInterval?) -> UInt64 {
+    static func retryDelayNanoseconds(attempt: Int, retryAfter: TimeInterval?) -> UInt64 {
         if let retryAfter, retryAfter > 0 {
             return UInt64(min(retryAfter, 30) * 1_000_000_000)
         }
@@ -490,11 +490,12 @@ final class API {
                 }
             }
             do {
-                let mediaData = try await self.data(mediaURL)
+                let (temporaryURL, _) = try await self.download(mediaURL)
+                defer { try? FileManager.default.removeItem(at: temporaryURL) }
                 try Task.checkCancellation()
-                DiskCache.write("archiveMedia", key: mediaKey, data: mediaData)
-                if DiskCache.localURL("archiveMedia", key: mediaKey) != nil {
-                    totalBytes += mediaData.count
+                if DiskCache.writeFile("archiveMedia", key: mediaKey, from: temporaryURL),
+                   let savedURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
+                    totalBytes += (try? savedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 } else {
                     missingFiles += 1
                 }

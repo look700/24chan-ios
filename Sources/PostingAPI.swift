@@ -46,35 +46,66 @@ enum PostingAPI {
     }
 
     private static func fetchJSON(_ req: URLRequest) async throws -> [String: Any] {
-        do {
-            let (d, resp) = try await URLSession.shared.data(for: req)
-            guard let h = resp as? HTTPURLResponse else {
-                throw PostingError(text: "Сервер вернул некорректный сетевой ответ.")
-            }
-            if !(200..<300).contains(h.statusCode) {
-                AppLog.add("сеть", "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? ""): HTTP \(h.statusCode)")
-                if let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-                    throw PostingError(text: errorText(obj))
+        // GET-операции (получение капчи/сессии) безопасно повторять при
+        // временных сбоях. POST никогда не повторяем: сервер мог принять действие.
+        let retryableGET = (req.httpMethod ?? "GET").uppercased() == "GET"
+        let endpoint = "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? "")"
+
+        for attempt in 0..<3 {
+            var retryAfter: TimeInterval?
+            do {
+                let (d, resp) = try await URLSession.shared.data(for: req)
+                guard let h = resp as? HTTPURLResponse else {
+                    throw PostingError(text: "Сервер вернул некорректный сетевой ответ.")
                 }
-                throw PostingError(text: "Сервер вернул ошибку HTTP \(h.statusCode).")
+                if !(200..<300).contains(h.statusCode) {
+                    if retryableGET, attempt < 2, API.shouldRetry(APIError.http(h.statusCode)) {
+                        if h.statusCode == 429,
+                           let value = h.value(forHTTPHeaderField: "Retry-After") {
+                            retryAfter = API.retryAfterInterval(value)
+                        }
+                        AppLog.add("сеть", "\(endpoint): HTTP \(h.statusCode) — повтор \(attempt + 1)/2")
+                        try await Task.sleep(nanoseconds: API.retryDelayNanoseconds(attempt: attempt, retryAfter: retryAfter))
+                        continue
+                    }
+                    AppLog.add("сеть", "\(endpoint): HTTP \(h.statusCode)")
+                    if let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                        throw PostingError(text: errorText(obj))
+                    }
+                    throw PostingError(text: "Сервер вернул ошибку HTTP \(h.statusCode).")
+                }
+                guard !d.isEmpty else {
+                    if retryableGET, attempt < 2 {
+                        AppLog.add("сеть", "\(endpoint): пустой ответ — повтор \(attempt + 1)/2")
+                        try await Task.sleep(nanoseconds: API.retryDelayNanoseconds(attempt: attempt, retryAfter: nil))
+                        continue
+                    }
+                    throw PostingError(text: "Сервер вернул пустой ответ.")
+                }
+                guard let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+                    AppLog.add("post", "Непонятный JSON-ответ: \(req.url?.path ?? "")")
+                    throw PostingError(text: "Сервер прислал ответ в неизвестном формате.")
+                }
+                return obj
+            } catch let error as PostingError {
+                throw error
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError {
+                if error.code == .cancelled || Task.isCancelled { throw CancellationError() }
+                guard retryableGET, attempt < 2, API.shouldRetry(error) else {
+                    AppLog.add("сеть", "\(endpoint): \(error.localizedDescription)")
+                    throw PostingError(text: networkErrorMessage(for: error.code))
+                }
+                AppLog.add("сеть", "\(endpoint): \(error.localizedDescription) — повтор \(attempt + 1)/2")
+                try await Task.sleep(nanoseconds: API.retryDelayNanoseconds(attempt: attempt, retryAfter: nil))
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                AppLog.add("сеть", "\(endpoint): \(error.localizedDescription)")
+                throw error
             }
-            guard let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
-                AppLog.add("post", "Непонятный JSON-ответ: \(req.url?.path ?? "")")
-                throw PostingError(text: "Сервер прислал ответ в неизвестном формате.")
-            }
-            return obj
-        } catch let error as PostingError {
-            throw error
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as URLError {
-            if error.code == .cancelled { throw CancellationError() }
-            AppLog.add("сеть", "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? ""): \(error.localizedDescription)")
-            throw PostingError(text: networkErrorMessage(for: error.code))
-        } catch {
-            AppLog.add("сеть", "\(req.httpMethod ?? "GET") \(req.url?.host ?? "") \(req.url?.path ?? ""): \(error.localizedDescription)")
-            throw error
         }
+        throw PostingError(text: "Не удалось получить ответ сервера после нескольких попыток.")
     }
     /// Короткое текстовое описание ответа (длинные строки-картинки скрываются).
     static func describe(_ obj: [String: Any]) -> String {
