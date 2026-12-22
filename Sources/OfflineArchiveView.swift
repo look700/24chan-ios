@@ -252,7 +252,7 @@ struct OfflineArchiveView: View {
     }
 
     private func archiveRow(_ entry: OfflineArchiveEntry) -> some View {
-        HStack(alignment: .leading, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
