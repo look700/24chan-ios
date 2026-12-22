@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// Ограничивает частоту UI-обновлений прогресса при загрузке больших файлов.
+private final class ArchiveProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastEmission = 0.0
+    private let interval: TimeInterval = 0.12
+
+    func shouldEmit(force: Bool) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard force || now - lastEmission >= interval else { return false }
+        lastEmission = now
+        return true
+    }
+}
+
 struct OfflineDownloadConfirmation: Identifiable {
     let ref: ThreadRef
     let estimate: API.ArchiveEstimate
@@ -100,6 +116,7 @@ final class OfflineDownloadManager: ObservableObject {
         let control = ArchiveDownloadControl()
         controls[id] = control
         jobs[id] = OfflineDownloadJob(ref: ref, startedAt: Date())
+        let progressThrottle = ArchiveProgressThrottle()
         tasks[id] = Task { [weak self] in
             guard let self else { return }
             do {
@@ -108,6 +125,10 @@ final class OfflineDownloadManager: ObservableObject {
                     num: ref.num,
                     control: control,
                     progress: { value in
+                        // URLSession сообщает о каждом сетевом фрагменте. Не создаём
+                        // отдельную MainActor-задачу для каждого callback: обновляем
+                        // интерфейс не чаще ~8 раз в секунду, но всегда публикуем границы файлов.
+                        guard progressThrottle.shouldEmit(force: value.currentFileName == nil) else { return }
                         Task { @MainActor [weak self] in self?.update(id: id, progress: value) }
                     }
                 )
