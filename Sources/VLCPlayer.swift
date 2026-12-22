@@ -1,5 +1,6 @@
 import SwiftUI
 import MobileVLCKit
+import AVFoundation
 
 /// Единый VLC-движок для видео и аудио. Контроллер принадлежит странице галереи,
 /// а медиа загружается только пока эта страница активна.
@@ -17,12 +18,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     private var activeURL: URL?
-    private var memoryURL: URL?
-    private var pendingResumeSeconds: Double?
     private var playbackSpeed: Float = 1
     private weak var drawableView: UIView?
-    private let timeUpdateLock = NSLock()
-    private var lastTimeUpdate: UInt64 = 0
+    private var progressTimer: DispatchSourceTimer?
 
     private var durationSeconds: Double {
         guard let value = player.media?.length.value as NSNumber? else { return 0 }
@@ -55,12 +53,10 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     // MARK: Playback lifecycle
 
-    func activate(_ url: URL, memoryURL: URL, speed: Double = 1) {
+    func activate(_ url: URL, speed: Double = 1) {
         playbackSpeed = Float(min(2, max(0.5, speed)))
 
         if activeURL == url, player.media != nil {
-            // Повторный onAppear во время opening/buffering не должен запускать
-            // второй play() и сбрасывать сетевой input.
             if player.state == .paused {
                 player.play()
                 applyRate()
@@ -69,12 +65,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             return
         }
 
-        releaseMedia(savePosition: true)
+        releaseMedia()
         player.delegate = self
         if let drawableView { player.drawable = drawableView }
-        timeUpdateLock.lock()
-        lastTimeUpdate = 0
-        timeUpdateLock.unlock()
 
         let media = VLCMedia(url: url)
         // Небольшой сетевой буфер сглаживает колебания CDN, не добавляя
@@ -91,29 +84,26 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
 
         activeURL = url
-        self.memoryURL = memoryURL
-        pendingResumeSeconds = PlaybackMemory.position(for: memoryURL)
         failed = false
         isBuffering = true
         isPlaying = false
+        canSeek = false
         position = 0
         timeText = "0:00 / 0:00"
 
         player.media = media
         player.play()
+        startProgressTimer()
     }
 
-    func releaseMedia(savePosition: Bool = true) {
-        if savePosition, let key = memoryURL {
-            remember(key)
+    func releaseMedia() {
+        guard activeURL != nil || player.media != nil else {
+            stopProgressTimer()
+            return
         }
-        guard activeURL != nil || player.media != nil else { return }
-
-        // Сразу делаем сессию неактивной: отложенные события VLC больше
-        // не смогут обновлять интерфейс страницы, которая уже ушла.
+        // Инвалидируем сессию до stop(): поздние callback-и уже не затронут новую страницу.
         activeURL = nil
-        memoryURL = nil
-        pendingResumeSeconds = nil
+        stopProgressTimer()
         player.stop()
         player.media = nil
 
@@ -121,14 +111,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         isPlaying = false
         isBuffering = false
         canSeek = false
+        failed = false
         timeText = "0:00 / 0:00"
-    }
-
-    private func remember(_ url: URL) {
-        let length = durationSeconds
-        let seconds = Double(player.position) * length
-        guard length > 0, seconds.isFinite else { return }
-        PlaybackMemory.save(seconds: seconds, duration: length, for: url)
     }
 
     // MARK: Controls
@@ -144,9 +128,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
-    func retry(_ url: URL, memoryURL: URL, speed: Double) {
-        releaseMedia(savePosition: false)
-        activate(url, memoryURL: memoryURL, speed: speed)
+    func retry(_ url: URL, speed: Double) {
+        releaseMedia()
+        activate(url, speed: speed)
     }
 
     func setSpeed(_ speed: Double) {
@@ -167,16 +151,6 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func applyRate() {
         player.rate = playbackSpeed
-    }
-
-    private func applyPendingResume(to source: VLCMediaPlayer) {
-        guard source === player,
-              source.state == .playing,
-              let seconds = pendingResumeSeconds else { return }
-        let length = durationSeconds
-        guard length > 0 else { return }
-        pendingResumeSeconds = nil
-        source.position = Float(min(0.98, max(0, seconds / length)))
     }
 
     // MARK: VLCMediaPlayerDelegate
@@ -201,7 +175,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.canSeek = source.isSeekable
                 self.applyMute()
                 self.applyRate()
-                self.applyPendingResume(to: source)
+                self.refreshProgress()
             case .paused:
                 self.isBuffering = false
                 self.isPlaying = false
@@ -228,31 +202,49 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     func mediaPlayerTimeChanged(_ notification: Notification) {
         guard let source = notification.object as? VLCMediaPlayer else { return }
-
-        let now = DispatchTime.now().uptimeNanoseconds
-        timeUpdateLock.lock()
-        let shouldPublish = now &- lastTimeUpdate >= 200_000_000
-        if shouldPublish { lastTimeUpdate = now }
-        timeUpdateLock.unlock()
-        guard shouldPublish else { return }
-
         DispatchQueue.main.async { [weak self] in
             guard let self, source === self.player, self.activeURL != nil else { return }
-            self.applyPendingResume(to: source)
+            self.refreshProgress()
+        }
+    }
 
-            let fraction = Double(source.position)
-            let current = source.time.stringValue
-            let total = source.media?.length.stringValue ?? "0:00"
-            guard fraction.isFinite else { return }
-            let bounded = min(1, max(0, fraction))
-            self.canSeek = source.isSeekable
-            if abs(self.position - bounded) > 0.001 { self.position = bounded }
-            let text = "\(current) / \(total)"
-            if self.timeText != text { self.timeText = text }
-            if source.state == .playing {
-                self.isPlaying = true
-                self.isBuffering = false
-            }
+    private func startProgressTimer() {
+        stopProgressTimer()
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + .milliseconds(150), repeating: .milliseconds(250))
+        timer.setEventHandler { [weak self] in self?.refreshProgress() }
+        progressTimer = timer
+        timer.resume()
+    }
+
+    private func stopProgressTimer() {
+        progressTimer?.setEventHandler {}
+        progressTimer?.cancel()
+        progressTimer = nil
+    }
+
+    private func refreshProgress() {
+        guard activeURL != nil, player.media != nil else { return }
+        let fraction = Double(player.position)
+        let current = player.time.stringValue
+        let total = player.media?.length.stringValue ?? "0:00"
+        if fraction.isFinite { position = min(1, max(0, fraction)) }
+        canSeek = player.isSeekable && durationSeconds > 0
+        let text = "\(current) / \(total)"
+        if timeText != text { timeText = text }
+
+        switch player.state {
+        case .playing:
+            isPlaying = true
+            isBuffering = false
+        case .opening, .buffering:
+            isPlaying = false
+            isBuffering = true
+        case .paused, .ended, .stopped, .error:
+            isPlaying = false
+            isBuffering = false
+        default:
+            break
         }
     }
 }
@@ -291,8 +283,6 @@ struct VLCPage: View {
     var muted: Bool = false
     var speed: Double = 1
     var isAudio: Bool = false
-    let memoryURL: URL
-
     @StateObject private var vc = VLCController()
 
     private var playbackSurface: some View {
@@ -315,7 +305,7 @@ struct VLCPage: View {
                     Text("Не удалось воспроизвести файл. Проверьте соединение или скачайте его.")
                         .font(.footnote)
                         .multilineTextAlignment(.center)
-                    Button("Повторить") { vc.retry(url, memoryURL: memoryURL, speed: speed) }
+                    Button("Повторить") { vc.retry(url, speed: speed) }
                         .buttonStyle(.borderedProminent)
                 }
                 .foregroundStyle(.white)
@@ -355,14 +345,14 @@ struct VLCPage: View {
         .background(Color.black)
         .onAppear {
             vc.muted = muted
-            if isActive { vc.activate(url, memoryURL: memoryURL, speed: speed) }
+            if isActive { vc.activate(url, speed: speed) }
         }
         .onChange(of: isActive) { active in
-            if active { vc.activate(url, memoryURL: memoryURL, speed: speed) }
+            if active { vc.activate(url, speed: speed) }
             else { vc.releaseMedia() }
         }
         .onChange(of: url) { newURL in
-            if isActive { vc.activate(newURL, memoryURL: newURL, speed: speed) }
+            if isActive { vc.activate(newURL, speed: speed) }
             else { vc.releaseMedia() }
         }
         .onChange(of: muted) { value in vc.muted = value }
@@ -371,12 +361,269 @@ struct VLCPage: View {
     }
 }
 
+// MARK: - AVPlayer для стандартных контейнеров
+
+private final class AVPlayerSurfaceView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    private var videoLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    var player: AVPlayer? {
+        get { videoLayer.player }
+        set {
+            videoLayer.player = newValue
+            videoLayer.videoGravity = .resizeAspect
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+private struct AVPlayerSurface: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> AVPlayerSurfaceView {
+        let view = AVPlayerSurfaceView()
+        view.player = player
+        return view
+    }
+
+    func updateUIView(_ view: AVPlayerSurfaceView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+
+    static func dismantleUIView(_ view: AVPlayerSurfaceView, coordinator: ()) {
+        view.player = nil
+    }
+}
+
+private final class NativePlaybackController: ObservableObject {
+    let player = AVPlayer()
+    @Published private(set) var progress = 0.0
+    @Published private(set) var timeText = "0:00 / 0:00"
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isReady = false
+    @Published private(set) var failed = false
+
+    private var activeURL: URL?
+    private var speed: Double = 1
+    private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+
+    func activate(_ url: URL, muted: Bool, speed: Double) {
+        self.speed = min(2, max(0.5, speed))
+        player.isMuted = muted
+
+        if activeURL == url, player.currentItem != nil {
+            if player.currentItem?.status == .readyToPlay && player.rate == 0 {
+                player.playImmediately(atRate: Float(self.speed))
+            }
+            return
+        }
+
+        release()
+        activeURL = url
+        let item = AVPlayerItem(url: url)
+        player.replaceCurrentItem(with: item)
+        player.actionAtItemEnd = .pause
+
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            DispatchQueue.main.async {
+                guard let self, self.activeURL == url else { return }
+                switch item.status {
+                case .readyToPlay:
+                    self.isReady = true
+                    self.refreshTime()
+                    self.player.playImmediately(atRate: Float(self.speed))
+                case .failed:
+                    self.failed = true
+                    self.isPlaying = false
+                default:
+                    break
+                }
+            }
+        }
+
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshTime()
+        }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.activeURL == url else { return }
+            self.player.pause()
+            self.progress = 1
+            self.isPlaying = false
+            self.refreshTime()
+        }
+    }
+
+    func release() {
+        activeURL = nil
+        statusObservation?.invalidate()
+        statusObservation = nil
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
+        }
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        progress = 0
+        timeText = "0:00 / 0:00"
+        isPlaying = false
+        isReady = false
+        failed = false
+    }
+
+    func toggle() {
+        guard isReady else { return }
+        if player.rate > 0 {
+            player.pause()
+            isPlaying = false
+        } else {
+            if progress >= 0.999 { seek(to: 0) }
+            player.playImmediately(atRate: Float(speed))
+            isPlaying = true
+        }
+    }
+
+    func seek(to rawProgress: Double) {
+        guard isReady,
+              let duration = player.currentItem?.duration.seconds,
+              duration.isFinite, duration > 0 else { return }
+        let fraction = min(1, max(0, rawProgress))
+        player.seek(
+            to: CMTime(seconds: fraction * duration, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        ) { [weak self] _ in
+            DispatchQueue.main.async { self?.refreshTime() }
+        }
+        progress = fraction
+    }
+
+    func setMuted(_ muted: Bool) { player.isMuted = muted }
+
+    func setSpeed(_ value: Double) {
+        speed = min(2, max(0.5, value))
+        if player.rate > 0 { player.playImmediately(atRate: Float(speed)) }
+    }
+
+    private func refreshTime() {
+        guard let item = player.currentItem else { return }
+        let current = player.currentTime().seconds
+        let duration = item.duration.seconds
+        guard current.isFinite, current >= 0 else { return }
+
+        if duration.isFinite, duration > 0 {
+            progress = min(1, max(0, current / duration))
+            timeText = "\(Self.timeString(current)) / \(Self.timeString(duration))"
+        } else {
+            timeText = "\(Self.timeString(current)) / 0:00"
+        }
+        isPlaying = player.rate > 0
+    }
+
+    private static func timeString(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let value = Int(seconds.rounded(.down))
+        let hours = value / 3600
+        let minutes = (value % 3600) / 60
+        let secs = value % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%d:%02d", minutes, secs)
+    }
+}
+
+private struct NativeVideoPage: View {
+    let url: URL
+    let isActive: Bool
+    let muted: Bool
+    let speed: Double
+
+    @StateObject private var controller = NativePlaybackController()
+
+    private var controls: some View {
+        PlaybackControlBar(
+            progress: Binding(get: { controller.progress }, set: { controller.seek(to: $0) }),
+            timeText: controller.timeText,
+            isPlaying: controller.isPlaying,
+            onToggle: { controller.toggle() },
+            onSeek: { controller.seek(to: $0) },
+            isSeekEnabled: controller.isReady && controller.timeText != "0:00 / 0:00"
+        )
+        .opacity(controller.failed ? 0.45 : 1)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            AVPlayerSurface(player: controller.player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+
+            if !controller.isReady && !controller.failed && isActive {
+                ProgressView().tint(.white)
+            }
+            if controller.failed {
+                Text("Не удалось воспроизвести видео. Попробуйте открыть файл через VLC.")
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .padding(16)
+            }
+            controls
+        }
+        .background(Color.black)
+        .onAppear { if isActive { controller.activate(url, muted: muted, speed: speed) } }
+        .onChange(of: isActive) { active in
+            if active { controller.activate(url, muted: muted, speed: speed) }
+            else { controller.release() }
+        }
+        .onChange(of: url) { newURL in
+            if isActive { controller.activate(newURL, muted: muted, speed: speed) }
+            else { controller.release() }
+        }
+        .onChange(of: muted) { controller.setMuted($0) }
+        .onChange(of: speed) { controller.setSpeed($0) }
+        .onDisappear { controller.release() }
+    }
+}
+
+/// Сохраняет прежний API для встроенного плеера в треде.
+/// WebM и контейнеры, не поддерживаемые AVPlayer, направляются в VLC.
 struct VideoPage: View {
     let url: URL
     var isActive: Bool
     var muted: Bool = false
+    var speed: Double = 1
 
+    private var requiresVLC: Bool {
+        ["webm", "mkv", "avi", "flv", "wmv", "ogv", "ts", "mts", "m2ts", "vob"]
+            .contains(url.pathExtension.lowercased())
+    }
+
+    @ViewBuilder
     var body: some View {
-        VLCPage(url: url, isActive: isActive, muted: muted, memoryURL: url)
+        if requiresVLC {
+            VLCPage(url: url, isActive: isActive, muted: muted, speed: speed)
+        } else {
+            NativeVideoPage(url: url, isActive: isActive, muted: muted, speed: speed)
+        }
     }
 }

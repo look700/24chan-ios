@@ -1,5 +1,7 @@
 import SwiftUI
 import WebKit
+import AVFoundation
+import AVKit
 
 /// Показывает просмотрщик поверх всего приложения: фон прозрачный, поэтому при закрытии свайпом
 /// он плавно растворяется, а не «улетает» вместе с чёрным экраном.
@@ -90,7 +92,6 @@ struct MediaViewer: View {
     @State private var errorText: String?
     @State private var toast: String?
     @State private var dragOffset: CGFloat = 0
-    @State private var dragIsVertical: Bool?
     @State private var zoomed = false
     @State private var prefetchTask: Task<Void, Never>?
     @AppStorage("playerMuted") private var muted = false
@@ -112,13 +113,6 @@ struct MediaViewer: View {
         state.files.indices.contains(index) ? state.files[index] : nil
     }
 
-    /// Не создаём сотни WKWebView/UIScrollView одновременно.
-    /// Для перелистывания достаточно текущего файла и двух соседних.
-    private var pageIndices: Range<Int> {
-        guard !state.files.isEmpty else { return 0..<0 }
-        return max(0, index - 1)..<min(state.files.count, index + 2)
-    }
-
     var body: some View {
         ZStack {
             Color.black.opacity(backgroundOpacity).ignoresSafeArea()
@@ -128,15 +122,26 @@ struct MediaViewer: View {
                 topBar
                     .opacity(max(0, 1 - Double(dragOffset) / 150))
 
-                // PageTabViewStyle работает стабильнее с неизменными числовыми тегами.
-                // Индексы страниц остаются идентичностью ячеек при сдвиге окна соседей.
-                TabView(selection: $index) {
-                    ForEach(pageIndices, id: \.self) { i in
-                        page(for: state.files[i], active: i == index)
-                            .tag(i)
+                MediaPager(
+                    index: $index,
+                    count: state.files.count,
+                    isZoomed: zoomed,
+                    pageRevision: "\(muted)-\(playbackSpeed)-\(privacyMode)",
+                    page: { pageIndex, active in
+                        AnyView(page(for: state.files[pageIndex], active: active))
+                    },
+                    onVerticalDrag: { dragOffset = $0 },
+                    onVerticalDismiss: {
+                        withAnimation(.easeOut(duration: 0.2)) { closing = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { onClose(false) }
+                    },
+                    onVerticalCancel: {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            dragOffset = 0
+                        }
                     }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
                 .offset(y: dragOffset)
                 .scaleEffect(1 - min(dragOffset / 1500, 0.15))
@@ -150,33 +155,6 @@ struct MediaViewer: View {
             prefetchAdjacentImages()
         }
         .onDisappear { prefetchTask?.cancel() }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
-                .onChanged { value in
-                    guard !zoomed else { return }
-                    let t = value.translation
-                    if dragIsVertical == nil {
-                        dragIsVertical = abs(t.height) > abs(t.width)
-                    }
-                    guard dragIsVertical == true else { return }
-                    dragOffset = max(0, t.height)
-                }
-                .onEnded { value in
-                    defer { dragIsVertical = nil }
-                    guard dragIsVertical == true, !zoomed else {
-                        dragOffset = 0
-                        return
-                    }
-                    if dragOffset > 120 || (dragOffset > 40 && value.predictedEndTranslation.height > 300) {
-                        withAnimation(.easeOut(duration: 0.2)) { closing = true }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { onClose(false) }
-                    } else {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                            dragOffset = 0
-                        }
-                    }
-                }
-        )
         .sheet(item: $shareItem) { ActivityView(url: $0.url) }
         .overlay(alignment: .bottom) {
             if let t = toast {
@@ -294,15 +272,16 @@ struct MediaViewer: View {
             case .gif:
                 WebMediaView(url: url, isActive: active)
                     .id(privacyMode)
-            case .video, .vlc, .audio:
-                // Один декодер и один жизненный цикл для всех аудио/видеоформатов.
+            case .video:
+                // MP4/MOV используют системный AVPlayer; VLC оставляем для остальных кодеков.
+                VideoPage(url: url, isActive: active, muted: muted, speed: playbackSpeed)
+            case .vlc, .audio:
                 VLCPage(
                     url: url,
                     isActive: active,
                     muted: muted,
                     speed: playbackSpeed,
-                    isAudio: f.kind == .audio,
-                    memoryURL: remoteURL
+                    isAudio: f.kind == .audio
                 )
             case .other:
                 Text("Этот тип файла нельзя показать в приложении.\nСкачайте его кнопкой сверху.")
@@ -325,6 +304,188 @@ struct MediaViewer: View {
             shareItem = ShareItem(url: local)
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+}
+
+
+// MARK: - Стабильная постраничная галерея
+
+/// UIPageViewController сохраняет неизменную модель перехода и создаёт только
+/// текущую и соседние страницы. Список страниц не перестраивается во время свайпа.
+private struct MediaPager: UIViewControllerRepresentable {
+    @Binding var index: Int
+    let count: Int
+    let isZoomed: Bool
+    let pageRevision: String
+    let page: (Int, Bool) -> AnyView
+    let onVerticalDrag: (CGFloat) -> Void
+    let onVerticalDismiss: () -> Void
+    let onVerticalCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIPageViewController {
+        let controller = UIPageViewController(
+            transitionStyle: .scroll,
+            navigationOrientation: .horizontal,
+            options: [.interPageSpacing: 0]
+        )
+        controller.dataSource = context.coordinator
+        controller.delegate = context.coordinator
+        controller.view.backgroundColor = .black
+        context.coordinator.pageController = controller
+        context.coordinator.parent = self
+
+        if count > 0 {
+            controller.setViewControllers(
+                [context.coordinator.host(at: min(max(index, 0), count - 1))],
+                direction: .forward,
+                animated: false
+            )
+        }
+        context.coordinator.installDismissGesture(on: controller.view)
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIPageViewController, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        coordinator.pageController = controller
+        guard count > 0 else { return }
+
+        if !coordinator.isTransitioning, coordinator.displayedIndex != index {
+            let oldIndex = coordinator.displayedIndex
+            coordinator.displayedIndex = min(max(index, 0), count - 1)
+            let direction: UIPageViewController.NavigationDirection =
+                coordinator.displayedIndex >= oldIndex ? .forward : .reverse
+            controller.setViewControllers(
+                [coordinator.host(at: coordinator.displayedIndex)],
+                direction: direction,
+                animated: false
+            )
+            coordinator.refreshPages()
+            coordinator.trimPages()
+        } else if !coordinator.isTransitioning && coordinator.lastPageRevision != pageRevision {
+            coordinator.refreshPages()
+        }
+        coordinator.lastPageRevision = pageRevision
+    }
+
+    static func dismantleUIViewController(_ controller: UIPageViewController, coordinator: Coordinator) {
+        if let pan = coordinator.dismissPan { pan.view?.removeGestureRecognizer(pan) }
+        coordinator.dismissPan = nil
+        controller.dataSource = nil
+        controller.delegate = nil
+    }
+
+    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
+        var parent: MediaPager
+        weak var pageController: UIPageViewController?
+        var displayedIndex: Int
+        var isTransitioning = false
+        var lastPageRevision: String
+        var pages: [Int: UIHostingController<AnyView>] = [:]
+        var dismissPan: UIPanGestureRecognizer?
+
+        init(_ parent: MediaPager) {
+            self.parent = parent
+            displayedIndex = parent.index
+            lastPageRevision = parent.pageRevision
+        }
+
+        func host(at index: Int) -> UIViewController {
+            if let existing = pages[index] { return existing }
+            let host = UIHostingController(rootView: parent.page(index, index == displayedIndex))
+            host.view.backgroundColor = .black
+            host.view.isOpaque = true
+            pages[index] = host
+            return host
+        }
+
+        private func index(of controller: UIViewController) -> Int? {
+            pages.first(where: { $0.value === controller })?.key
+        }
+
+        func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
+            guard let current = index(of: viewController), current > 0 else { return nil }
+            return host(at: current - 1)
+        }
+
+        func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
+            guard let current = index(of: viewController), current + 1 < parent.count else { return nil }
+            return host(at: current + 1)
+        }
+
+        func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+            isTransitioning = true
+        }
+
+        func pageViewController(
+            _ pageViewController: UIPageViewController,
+            didFinishAnimating finished: Bool,
+            previousViewControllers: [UIViewController],
+            transitionCompleted completed: Bool
+        ) {
+            isTransitioning = false
+            if completed, let visible = pageViewController.viewControllers?.first,
+               let newIndex = index(of: visible) {
+                displayedIndex = newIndex
+                parent.index = newIndex
+            }
+            refreshPages()
+            trimPages()
+        }
+
+        func refreshPages() {
+            for (pageIndex, host) in pages {
+                host.rootView = parent.page(pageIndex, pageIndex == displayedIndex)
+            }
+        }
+
+        func trimPages() {
+            let lower = max(0, displayedIndex - 1)
+            let upper = min(parent.count - 1, displayedIndex + 1)
+            pages = pages.filter { $0.key >= lower && $0.key <= upper }
+        }
+
+        func installDismissGesture(on view: UIView) {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+            pan.delegate = self
+            pan.cancelsTouchesInView = false
+            pan.delaysTouchesBegan = false
+            view.addGestureRecognizer(pan)
+            dismissPan = pan
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === dismissPan,
+                  !parent.isZoomed,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.y > 0 && velocity.y > abs(velocity.x) * 1.15
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
+        }
+
+        @objc private func handleDismissPan(_ pan: UIPanGestureRecognizer) {
+            let translation = max(0, pan.translation(in: pan.view).y)
+            switch pan.state {
+            case .began, .changed:
+                parent.onVerticalDrag(translation)
+            case .ended:
+                if translation > 120 || pan.velocity(in: pan.view).y > 650 {
+                    parent.onVerticalDismiss()
+                } else {
+                    parent.onVerticalCancel()
+                }
+            case .cancelled, .failed:
+                parent.onVerticalCancel()
+            default:
+                break
+            }
         }
     }
 }
