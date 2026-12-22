@@ -347,7 +347,6 @@ private struct SettingsCategoryView: View {
                 }
                 }
                 }
-            .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(category.title)
