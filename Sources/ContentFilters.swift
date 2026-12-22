@@ -86,6 +86,83 @@ struct ContentFilterRule: Codable, Hashable, Identifiable {
     }
 }
 
+/// Подготовленный набор правил для массовой фильтрации каталога или длинного треда.
+/// Области действия и отключённые правила вычисляются один раз на проход.
+struct ContentFilterEvaluator {
+    private let hiddenWords: [String]
+    private let hiddenThreadIDs: Set<String>
+    private let exceptions: Set<String>
+    private let threadRules: [ContentFilterRule]
+    private let postTextRules: [ContentFilterRule]
+    private let authorRules: [ContentFilterRule]
+    private let mediaNameRules: [ContentFilterRule]
+    private let mediaTypeRules: [ContentFilterRule]
+    private let board: String
+
+    init(
+        board: String,
+        hiddenWords: [String],
+        hiddenThreads: Set<String>,
+        exceptions: Set<String>,
+        rules: [ContentFilterRule]
+    ) {
+        self.board = board
+        self.hiddenWords = hiddenWords.filter { !$0.isEmpty }
+        self.hiddenThreadIDs = hiddenThreads
+        self.exceptions = exceptions
+        let applicable = rules.filter { $0.isEnabled && $0.applies(to: board) && !$0.pattern.isEmpty }
+        threadRules = applicable.filter { $0.field == .threadText }
+        postTextRules = applicable.filter { $0.field == .postText }
+        authorRules = applicable.filter { $0.field == .author }
+        mediaNameRules = applicable.filter { $0.field == .mediaName }
+        mediaTypeRules = applicable.filter { $0.field == .mediaType }
+    }
+
+    func isHidden(_ thread: CatalogThread) -> Bool {
+        if hiddenThreadIDs.contains("\(board)/\(thread.num)") { return true }
+        for word in hiddenWords where
+            thread.subject.localizedCaseInsensitiveContains(word)
+                || thread.plain.localizedCaseInsensitiveContains(word) {
+            return true
+        }
+        guard !threadRules.isEmpty else { return false }
+        let text = thread.subject + "\n" + thread.plain
+        return threadRules.contains { $0.matches(text) }
+    }
+
+    func isHidden(_ post: Post) -> Bool {
+        guard !exceptions.contains("\(board)/\(post.num)") else { return false }
+
+        if !postTextRules.isEmpty {
+            let text = post.subject + "\n" + post.plain
+            if postTextRules.contains(where: { $0.matches(text) }) { return true }
+        }
+        if authorRules.contains(where: { $0.matches(post.name) }) { return true }
+
+        if !mediaNameRules.isEmpty, !post.files.isEmpty {
+            for file in post.files {
+                let value = file.name + "\n" + file.path
+                if mediaNameRules.contains(where: { $0.matches(value) }) { return true }
+            }
+        }
+        if !mediaTypeRules.isEmpty, !post.files.isEmpty {
+            for file in post.files {
+                let value: String
+                switch file.kind {
+                case .image: value = "изображение"
+                case .gif: value = "gif"
+                case .video: value = "видео"
+                case .audio: value = "аудио"
+                case .vlc: value = ["ogg", "opus", "flac"].contains(file.ext) ? "аудио" : "видео"
+                case .other: value = "прочее"
+                }
+                if mediaTypeRules.contains(where: { $0.matches(value) }) { return true }
+            }
+        }
+        return false
+    }
+}
+
 struct ContentFiltersView: View {
     @ObservedObject private var store = AppStore.shared
     @State private var pattern = ""

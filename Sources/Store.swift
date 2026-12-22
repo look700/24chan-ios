@@ -39,21 +39,40 @@ struct HistoryEntry: Codable, Hashable, Identifiable {
 final class AppStore: ObservableObject {
     static let shared = AppStore()
 
+    // Индексы часто запрашиваются из ячеек SwiftUI. Перестраиваем их только
+    // при изменении исходных списков, а не выполняем линейный поиск на каждый render.
+    private var favBoardIDs: Set<String> = []
+    private var pinnedBoardIDs: Set<String> = []
+    private var favThreadIDs: Set<String> = []
+    private var bookmarkedThreadIDs: Set<String> = []
+
     @Published var favBoards: [String] = [] {
-        didSet { AppStore.save(favBoards, "favBoards") }
+        didSet {
+            favBoardIDs = Set(favBoards)
+            AppStore.save(favBoards, "favBoards")
+        }
     }
     @Published var pinnedBoards: [String] = [] {
-        didSet { AppStore.save(pinnedBoards, "pinnedBoards") }
+        didSet {
+            pinnedBoardIDs = Set(pinnedBoards)
+            AppStore.save(pinnedBoards, "pinnedBoards")
+        }
     }
     @Published var recentBoards: [String] = [] {
         didSet { AppStore.save(recentBoards, "recentBoards") }
     }
     @Published var favThreads: [FavThread] = [] {
-        didSet { AppStore.save(favThreads, "favThreads") }
+        didSet {
+            favThreadIDs = Set(favThreads.map(\.id))
+            AppStore.save(favThreads, "favThreads")
+        }
     }
     /// Закладки — отдельный список: в него попадают только треды, выбранные пользователем.
     @Published var bookmarkedThreads: [FavThread] = [] {
-        didSet { AppStore.save(bookmarkedThreads, "bookmarkedThreads") }
+        didSet {
+            bookmarkedThreadIDs = Set(bookmarkedThreads.map(\.id))
+            AppStore.save(bookmarkedThreads, "bookmarkedThreads")
+        }
     }
     @Published var history: [HistoryEntry] = [] {
         didSet { AppStore.save(history, "history") }
@@ -150,7 +169,7 @@ final class AppStore: ObservableObject {
 
     // MARK: Избранное
 
-    func isFavBoard(_ id: String) -> Bool { favBoards.contains(id) }
+    func isFavBoard(_ id: String) -> Bool { favBoardIDs.contains(id) }
 
     func toggleFavBoard(_ id: String) {
         if let i = favBoards.firstIndex(of: id) {
@@ -162,7 +181,7 @@ final class AppStore: ObservableObject {
 
     // Закрепления разделены по источникам: одинаковые ID досок 2ch и 4chan не конфликтуют.
     func isPinnedBoard(_ id: String, source: Int) -> Bool {
-        pinnedBoards.contains(Self.pinnedBoardKey(id, source: source))
+        pinnedBoardIDs.contains(Self.pinnedBoardKey(id, source: source))
     }
 
     func togglePinnedBoard(_ id: String, source: Int) {
@@ -197,7 +216,7 @@ final class AppStore: ObservableObject {
     }
 
     func isFavThread(_ ref: ThreadRef) -> Bool {
-        favThreads.contains { $0.board == ref.board && $0.num == ref.num }
+        favThreadIDs.contains("\(ref.board)/\(ref.num)")
     }
 
     func toggleFavThread(_ ref: ThreadRef) {
@@ -209,7 +228,7 @@ final class AppStore: ObservableObject {
     }
 
     func isBookmarkedThread(_ ref: ThreadRef) -> Bool {
-        bookmarkedThreads.contains { $0.board == ref.board && $0.num == ref.num }
+        bookmarkedThreadIDs.contains("\(ref.board)/\(ref.num)")
     }
 
     func toggleBookmarkedThread(_ ref: ThreadRef) {
@@ -425,7 +444,7 @@ final class OpenThreadStore: ObservableObject {
         guard !UserDefaults.standard.bool(forKey: "disableHistory"),
               !UserDefaults.standard.bool(forKey: "paranoia"),
               let index = threads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }),
-              let latest = posts.max(by: { $0.num < $1.num }) else { return }
+              let latest = posts.last else { return }
 
         var entry = threads[index]
         if entry.lastPostNum != latest.num {

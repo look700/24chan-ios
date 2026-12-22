@@ -67,6 +67,13 @@ enum CatalogSort: Int, CaseIterable {
 @MainActor
 final class CatalogVM: ObservableObject {
     @Published var threads: [CatalogThread] = []
+    @Published private(set) var threadsRevision = 0
+
+    private func setThreads(_ value: [CatalogThread]) {
+        guard threads != value else { return }
+        threads = value
+        threadsRevision += 1
+    }
     @Published var loading = false
     @Published var error: String?
     @Published var offline = false
@@ -83,20 +90,20 @@ final class CatalogVM: ObservableObject {
         let catalogKey = API.shared.cacheStorageKey(board: board, resource: resource)
         if loadedCatalogKey != catalogKey {
             loadedCatalogKey = catalogKey
-            threads = []
+            setThreads([])
             error = nil
             offline = false
             let cached = await API.shared.cachedCatalogAsync(board: board, byNum: byNum)
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
             if let cached {
-                threads = cached
+                setThreads(cached)
                 offline = true
             }
         }
         do {
             let loaded = try await API.shared.catalog(board: board, byNum: byNum)
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
-            threads = loaded
+            setThreads(loaded)
             error = nil
             offline = false
         } catch {
@@ -104,7 +111,7 @@ final class CatalogVM: ObservableObject {
             if threads.isEmpty,
                let cached = await API.shared.cachedCatalogAsync(board: board, byNum: byNum),
                !Task.isCancelled, loadGeneration.isCurrent(request) {
-                threads = cached
+                setThreads(cached)
                 self.error = nil
                 offline = true
             } else if threads.isEmpty {
@@ -133,6 +140,8 @@ struct CatalogView: View {
     @AppStorage("catalogQuickFilter") private var quickFilter = CatalogQuickFilter.all.rawValue
 
     @State private var cachedFilteredThreads: [CatalogThread] = []
+    @State private var favoriteThreadIDs: Set<String> = []
+    @State private var bookmarkedThreadIDs: Set<String> = []
 
     private var filtered: [CatalogThread] { cachedFilteredThreads }
 
@@ -141,18 +150,30 @@ struct CatalogView: View {
     private func rebuildFilteredThreads() {
         let filter = CatalogQuickFilter(rawValue: quickFilter) ?? .all
         let ordering = CatalogSort(rawValue: sort) ?? .bump
+        let favorites = Set(store.favThreads.map { "\($0.board)/\($0.num)" })
+        favoriteThreadIDs = favorites
+        bookmarkedThreadIDs = Set(store.bookmarkedThreads.map { "\($0.board)/\($0.num)" })
+        let evaluator = ContentFilterEvaluator(
+            board: board.id,
+            hiddenWords: store.hiddenWords,
+            hiddenThreads: store.hiddenThreads,
+            exceptions: [],
+            rules: store.filterRules
+        )
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matching = vm.threads.filter { t in
-            let isVisited = ReadStore.shared.isVisited(board: board.id, num: t.num)
-            let isFavorite = store.isFavThread(ref(t))
-            return !store.isHidden(t, board: board.id)
-                && filter.matches(
-                    isVisited: isVisited,
-                    hasMedia: !t.files.isEmpty,
-                    isFavorite: isFavorite
-                )
-                && (search.isEmpty
-                    || t.subject.localizedCaseInsensitiveContains(search)
-                    || t.plain.localizedCaseInsensitiveContains(search))
+            if !query.isEmpty
+                && !t.subject.localizedCaseInsensitiveContains(query)
+                && !t.plain.localizedCaseInsensitiveContains(query) {
+                return false
+            }
+            let isFavorite = favorites.contains("\(board.id)/\(t.num)")
+            guard filter.matches(
+                isVisited: ReadStore.shared.isVisited(board: board.id, num: t.num),
+                hasMedia: !t.files.isEmpty,
+                isFavorite: isFavorite
+            ) else { return false }
+            return !evaluator.isHidden(t)
         }
         cachedFilteredThreads = ordering.ordered(matching, ascending: sortAscending)
     }
@@ -210,13 +231,14 @@ struct CatalogView: View {
             tick += 1
             rebuildFilteredThreads()
         }
-        .onChange(of: vm.threads.count) { _ in rebuildFilteredThreads() }
+        .onChange(of: vm.threadsRevision) { _ in rebuildFilteredThreads() }
         .onChange(of: vm.loading) { loading in if !loading { rebuildFilteredThreads() } }
         .onChange(of: search) { _ in rebuildFilteredThreads() }
         .onChange(of: sort) { _ in rebuildFilteredThreads() }
         .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }
         .onChange(of: quickFilter) { _ in rebuildFilteredThreads() }
         .onChange(of: store.favThreads) { _ in rebuildFilteredThreads() }
+        .onChange(of: store.bookmarkedThreads) { _ in rebuildFilteredThreads() }
         .onChange(of: store.hiddenThreads) { _ in rebuildFilteredThreads() }
         .onChange(of: store.hiddenWords) { _ in rebuildFilteredThreads() }
         .onChange(of: store.filterRules) { _ in rebuildFilteredThreads() }
@@ -291,7 +313,7 @@ struct CatalogView: View {
     private func listView(threads: [CatalogThread]) -> some View {
         List(threads) { t in
             let r = ref(t)
-            let fav = store.isFavThread(r)
+            let fav = favoriteThreadIDs.contains("\(r.board)/\(r.num)")
             HStack(spacing: 8) {
                 NavigationLink(value: r) {
                     ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
@@ -303,14 +325,14 @@ struct CatalogView: View {
                     Button {
                         store.toggleBookmarkedThread(r)
                     } label: {
-                        Image(systemName: store.isBookmarkedThread(r) ? "bookmark.fill" : "bookmark")
+                        Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(store.isBookmarkedThread(r) ? Color.accentColor : Color.secondary)
+                            .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? Color.accentColor : Color.secondary)
                             .frame(width: 23, height: 23)
                             .background(.regularMaterial, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки")
+                    .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
                     .padding(.top, 2)
                     .padding(.trailing, 2)
                 }
@@ -357,14 +379,14 @@ struct CatalogView: View {
                         Button {
                             store.toggleBookmarkedThread(r)
                         } label: {
-                            Image(systemName: store.isBookmarkedThread(r) ? "bookmark.fill" : "bookmark")
+                            Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(store.isBookmarkedThread(r) ? Color.accentColor : Color.primary)
+                                .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? Color.accentColor : Color.primary)
                                 .frame(width: 23, height: 23)
                                 .background(.regularMaterial, in: Circle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки")
+                        .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
                         .padding(4)
                     }
                     .contextMenu {
@@ -372,16 +394,16 @@ struct CatalogView: View {
                             store.toggleBookmarkedThread(r)
                         } label: {
                             Label(
-                                store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки",
-                                systemImage: store.isBookmarkedThread(r) ? "bookmark.slash" : "bookmark"
+                                bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
+                                systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
                             )
                         }
                         Button {
                             store.toggleFavThread(r)
                         } label: {
                             Label(
-                                store.isFavThread(r) ? "Убрать из избранного" : "В избранное",
-                                systemImage: store.isFavThread(r) ? "star.slash" : "star"
+                                favoriteThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из избранного" : "В избранное",
+                                systemImage: favoriteThreadIDs.contains("\(r.board)/\(r.num)") ? "star.slash" : "star"
                             )
                         }
                         Button(role: .destructive) {

@@ -329,6 +329,7 @@ struct ThreadView: View {
     // Derived once when source data or filter settings change, not on every SwiftUI body pass.
     @State private var cachedVisiblePosts: [Post] = []
     @State private var visiblePostPositions: [Int: Int] = [:]
+    @State private var filteredPostIDs: Set<Int> = []
 
     private var visiblePosts: [Post] { cachedVisiblePosts }
 
@@ -343,9 +344,29 @@ struct ThreadView: View {
     }
 
     private func rebuildVisiblePosts() {
-        let unfiltered = showFilteredPosts
-            ? vm.posts
-            : vm.posts.filter { !store.isHidden($0, board: ref.board) }
+        let evaluator = ContentFilterEvaluator(
+            board: ref.board,
+            hiddenWords: store.hiddenWords,
+            hiddenThreads: store.hiddenThreads,
+            exceptions: store.filterExceptions,
+            rules: store.filterRules
+        )
+        var hiddenIDs = Set<Int>()
+        hiddenIDs.reserveCapacity(vm.posts.count / 8)
+        let unfiltered: [Post]
+        if showFilteredPosts {
+            unfiltered = vm.posts
+            for post in vm.posts where evaluator.isHidden(post) {
+                hiddenIDs.insert(post.num)
+            }
+        } else {
+            unfiltered = vm.posts.filter { post in
+                let hidden = evaluator.isHidden(post)
+                if hidden { hiddenIDs.insert(post.num) }
+                return !hidden
+            }
+        }
+        filteredPostIDs = hiddenIDs
         let base = mediaOnly ? unfiltered.filter { !$0.files.isEmpty } : unfiltered
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
@@ -715,7 +736,7 @@ struct ThreadView: View {
                             translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
                             toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) },
-                            filtered: showFilteredPosts && store.isHidden(post, board: ref.board),
+                            filtered: showFilteredPosts && filteredPostIDs.contains(post.num),
                             onAllowPost: { store.addFilterException(post, board: ref.board) },
                             onHideAuthor: {
                                 let name = post.name.trimmingCharacters(in: .whitespacesAndNewlines)
