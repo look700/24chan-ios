@@ -28,11 +28,82 @@ enum ViewerPresenter {
 }
 
 /// Загрузка картинки через общий кэш (память → диск → сеть).
+actor ImageLoadCoordinator {
+    static let shared = ImageLoadCoordinator()
+
+    private struct PendingLoad {
+        let id: UUID
+        let task: Task<UIImage?, Never>
+        var waiters: Set<UUID>
+    }
+
+    private var pending: [String: PendingLoad] = [:]
+
+    /// Одинаковые URL и размер декодирования используют одну сетевую/дисковую загрузку.
+    /// Отмена одного экрана не прерывает запрос, пока он нужен другим видимым ячейкам.
+    func load(
+        key: String,
+        operation: @escaping @Sendable () async -> UIImage?
+    ) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+
+        let waiterID = UUID()
+        let entryID: UUID
+        let task: Task<UIImage?, Never>
+
+        if var existing = pending[key] {
+            existing.waiters.insert(waiterID)
+            pending[key] = existing
+            entryID = existing.id
+            task = existing.task
+        } else {
+            let id = UUID()
+            let created = Task.detached(priority: .userInitiated, operation: operation)
+            pending[key] = PendingLoad(id: id, task: created, waiters: [waiterID])
+            entryID = id
+            task = created
+        }
+
+        return await withTaskCancellationHandler {
+            let image = await task.value
+            finish(key: key, entryID: entryID, waiterID: waiterID, cancelIfLast: false)
+            return Task.isCancelled ? nil : image
+        } onCancel: {
+            Task {
+                await self.finish(key: key, entryID: entryID, waiterID: waiterID, cancelIfLast: true)
+            }
+        }
+    }
+
+    private func finish(key: String, entryID: UUID, waiterID: UUID, cancelIfLast: Bool) {
+        guard var entry = pending[key],
+              entry.id == entryID,
+              entry.waiters.remove(waiterID) != nil else { return }
+
+        if entry.waiters.isEmpty {
+            pending.removeValue(forKey: key)
+            if cancelIfLast { entry.task.cancel() }
+        } else {
+            pending[key] = entry
+        }
+    }
+}
+
+/// Загрузка картинки через общий кэш (память → диск → сеть).
 enum ImageLoader {
     static func load(_ url: URL, maxPixelSize: Int = 4096) async -> UIImage? {
         guard !Task.isCancelled else { return nil }
         let targetPixelSize = ImageCache.pixelBucket(for: maxPixelSize)
         if let cached = ImageCache.image(for: url, maxPixelSize: targetPixelSize) { return cached }
+
+        let requestKey = "\(url.absoluteString)|\(targetPixelSize)"
+        return await ImageLoadCoordinator.shared.load(key: requestKey) {
+            await loadUncached(url, targetPixelSize: targetPixelSize)
+        }
+    }
+
+    private static func loadUncached(_ url: URL, targetPixelSize: Int) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
 
         // Архивные медиа представлены локальными файлами с хешированными именами.
         // Не отправляем file:// в URLSession: декодируем файл напрямую на worker queue.

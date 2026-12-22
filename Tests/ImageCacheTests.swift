@@ -34,3 +34,33 @@ final class ImageCacheTests: XCTestCase {
         XCTAssertEqual(ImageCache.memoryCost(width: Int.max, height: 2), Int.max)
     }
 }
+
+
+private actor ImageLoadTestCounter {
+    private var count = 0
+
+    func increment() { count += 1 }
+    func value() -> Int { count }
+}
+
+extension ImageCacheTests {
+    func testConcurrentImageLoadsShareOneUnderlyingOperation() async {
+        let coordinator = ImageLoadCoordinator()
+        let counter = ImageLoadTestCounter()
+
+        async let first = coordinator.load(key: "same-url|1024") {
+            await counter.increment()
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            return nil
+        }
+        async let second = coordinator.load(key: "same-url|1024") {
+            await counter.increment()
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            return nil
+        }
+
+        _ = await (first, second)
+        let operations = await counter.value()
+        XCTAssertEqual(operations, 1)
+    }
+}
