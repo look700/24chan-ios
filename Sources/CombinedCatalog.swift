@@ -195,9 +195,8 @@ struct CombinedCatalogView: View {
         }
     }
 
-    var body: some View {
-        let displayedItems = visibleItems
-        return Group {
+    @ViewBuilder
+    private var catalogContent: some View {
             if vm.loadingBoards && vm.boards.isEmpty {
                 ProgressView("Загрузка списка досок…")
             } else if selectedBoardIDs.isEmpty {
@@ -208,7 +207,7 @@ struct CombinedCatalogView: View {
                 )
             } else if vm.loadingCatalogs && vm.items.isEmpty {
                 ProgressView("Загрузка каталогов…")
-            } else if displayedItems.isEmpty && !vm.loadingCatalogs {
+            } else if visibleItems.isEmpty && !vm.loadingCatalogs {
                 EmptyStateView(
                     icon: "text.magnifyingglass",
                     title: "Нет тредов",
@@ -226,7 +225,7 @@ struct CombinedCatalogView: View {
                             .foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(displayedItems) { item in
+                    ForEach(visibleItems) { item in
                         HStack(spacing: 8) {
                             NavigationLink(value: item.ref) {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -281,7 +280,10 @@ struct CombinedCatalogView: View {
                     }
                 }
             }
-        }
+    }
+
+    var body: some View {
+        catalogContent
         .onAppear { rebuildVisibleItems() }
         .onChange(of: vm.items.count) { _ in rebuildVisibleItems() }
         .onChange(of: vm.loadingCatalogs) { loading in if !loading { rebuildVisibleItems() } }
@@ -362,6 +364,9 @@ struct CombinedCatalogView: View {
             savedSelection = value.sorted().joined(separator: ",")
         }
     }
+
+    }
+
 
     private func reloadSelected() {
         guard boardsReady, !selectedBoardIDs.isEmpty else { return }
