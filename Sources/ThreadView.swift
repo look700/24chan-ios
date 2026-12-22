@@ -301,7 +301,6 @@ struct ThreadView: View {
     let ref: ThreadRef
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
-    @ObservedObject private var openTabs = OpenThreadStore.shared
     @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("slowConnection") private var slow = false
     @AppStorage("hideTopBar") private var hideTopBar = true
@@ -530,44 +529,6 @@ struct ThreadView: View {
                     ToolbarItem(placement: .navigationBarLeading) {
                         RefreshButton { await vm.load(ref) }
                     }
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Menu {
-                            let recent = openTabs.threads
-                                .filter { $0.id != "\(ref.board)/\(ref.num)" }
-                                .prefix(12)
-                            if recent.isEmpty {
-                                Text("Других открытых вкладок пока нет")
-                            } else {
-                                Section("Открытые треды") {
-                                    ForEach(Array(recent)) { item in
-                                        NavigationLink(value: item.ref) {
-                                            HStack(spacing: 8) {
-                                                VStack(alignment: .leading) {
-                                                    Text(item.title.isEmpty ? "Тред №\(item.num)" : item.title)
-                                                    Text("/\(item.board)/ · № \(item.num)")
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                }
-                                                Spacer()
-                                                if item.unreadCount > 0 {
-                                                    Text("+\(item.unreadCount)")
-                                                        .font(.caption2.bold().monospacedDigit())
-                                                        .foregroundStyle(.tint)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Divider()
-                            NavigationLink(destination: HistoryView()) {
-                                Label("Вся история", systemImage: "clock.arrow.circlepath")
-                            }
-                        } label: {
-                            Image(systemName: "clock.arrow.circlepath")
-                        }
-                        .accessibilityLabel("Недавно открытые треды")
-                    }
                     if !FourChan.isFour(ref.board) {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button {
@@ -578,7 +539,7 @@ struct ThreadView: View {
                             .disabled(vm.gone)
                         }
                     }
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                    ToolbarItem(placement: .principal) {
                         Menu {
                             Button {
                                 sheet = .gallery
@@ -678,13 +639,25 @@ struct ThreadView: View {
                             .disabled(vm.mediaCount == 0 && !vm.isDownloading)
 
                             if let url = API.shared.webURL(board: ref.board, num: ref.num) {
+                                Link(destination: url) {
+                                    Label("Открыть в браузере", systemImage: "safari")
+                                }
                                 ShareLink(item: url) {
                                     Label("Поделиться ссылкой", systemImage: "link")
                                 }
                             }
                         } label: {
-                            Image(systemName: "ellipsis.circle")
+                            HStack(spacing: 5) {
+                                Text(ref.title.isEmpty ? "Тред №\(ref.num)" : ref.title)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Меню треда")
                     }
                 }
                 .task(id: "\(ref.board)-\(ref.num)") {
@@ -692,7 +665,7 @@ struct ThreadView: View {
                     await start(proxy)
                 }
         }
-        .navigationTitle(ref.title)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         
         .onAppear { rebuildVisiblePosts() }

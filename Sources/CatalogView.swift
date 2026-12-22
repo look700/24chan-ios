@@ -317,7 +317,7 @@ struct CatalogView: View {
                     .padding(.top, 6)
             }
         }
-        .navigationTitle("\(displayBoard(board.id)) \(board.name)")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тредам")
         .refreshable { await reload(force: true) }
@@ -384,7 +384,7 @@ struct CatalogView: View {
                     }
                 }
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .principal) {
                 Menu {
                     Picker("Сортировка", selection: $sort) {
                         ForEach(CatalogSort.allCases, id: \.rawValue) { option in
@@ -428,8 +428,17 @@ struct CatalogView: View {
                         )
                     }
                 } label: {
-                    Image(systemName: quickFilter == CatalogQuickFilter.all.rawValue ? "ellipsis.circle" : "line.3.horizontal.decrease.circle")
+                    HStack(spacing: 5) {
+                        Text("\(displayBoard(board.id)) \(board.name)")
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Меню доски")
             }
         }
     }
