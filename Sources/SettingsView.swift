@@ -347,6 +347,7 @@ private struct SettingsCategoryView: View {
                 }
                 }
                 }
+            }
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(category.title)
@@ -392,7 +393,6 @@ private struct SettingsCategoryView: View {
             } message: {
                 Text(info ?? "")
             }
-        }
     }
 }
 
