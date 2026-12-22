@@ -277,20 +277,25 @@ struct CatalogView: View {
             HStack(spacing: 8) {
                 NavigationLink(value: r) {
                     ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+                        .padding(.trailing, 27)
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    store.toggleBookmarkedThread(r)
-                } label: {
-                    Image(systemName: store.isBookmarkedThread(r) ? "bookmark.fill" : "bookmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(store.isBookmarkedThread(r) ? Color.accentColor : Color.secondary)
-                        .frame(width: 34, height: 40)
-                        .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        store.toggleBookmarkedThread(r)
+                    } label: {
+                        Image(systemName: store.isBookmarkedThread(r) ? "bookmark.fill" : "bookmark")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(store.isBookmarkedThread(r) ? Color.accentColor : Color.secondary)
+                            .frame(width: 23, height: 23)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки")
+                    .padding(.top, 2)
+                    .padding(.trailing, 2)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки")
             }
             .swipeActions(edge: .leading) {
                 if !disableQuickFav {
@@ -335,14 +340,14 @@ struct CatalogView: View {
                             store.toggleBookmarkedThread(r)
                         } label: {
                             Image(systemName: store.isBookmarkedThread(r) ? "bookmark.fill" : "bookmark")
-                                .font(.caption.bold())
+                                .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(store.isBookmarkedThread(r) ? Color.accentColor : Color.primary)
-                                .padding(8)
+                                .frame(width: 23, height: 23)
                                 .background(.regularMaterial, in: Circle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(store.isBookmarkedThread(r) ? "Убрать из закладок" : "Добавить в закладки")
-                        .padding(6)
+                        .padding(4)
                     }
                     .contextMenu {
                         Button {

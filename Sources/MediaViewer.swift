@@ -97,6 +97,13 @@ struct MediaViewer: View {
         state.files.indices.contains(index) ? state.files[index] : nil
     }
 
+    /// Не создаём сотни WKWebView/AVPlayer/UIScrollView одновременно.
+    /// Для перелистывания достаточно текущего файла и двух соседних.
+    private var pageIndices: Range<Int> {
+        guard !state.files.isEmpty else { return 0..<0 }
+        return max(0, index - 1)..<min(state.files.count, index + 2)
+    }
+
     var body: some View {
         ZStack {
             Color.black.opacity(backgroundOpacity).ignoresSafeArea()
@@ -107,7 +114,7 @@ struct MediaViewer: View {
                     .opacity(max(0, 1 - Double(dragOffset) / 150))
 
                 TabView(selection: $index) {
-                    ForEach(state.files.indices, id: \.self) { i in
+                    ForEach(pageIndices, id: \.self) { i in
                         page(for: state.files[i], active: i == index).tag(i)
                     }
                 }
@@ -350,9 +357,12 @@ struct VideoPage: View {
     var speed: Double = 1.0
     @State private var player: AVPlayer?
     @State private var playerURL: URL?
+    @State private var showSeekButtons = true
+    @State private var controlsTask: Task<Void, Never>?
 
     var body: some View {
         VideoPlayer(player: player)
+            .simultaneousGesture(TapGesture().onEnded { revealSeekButtons() })
             .overlay {
                 ZStack {
                     HStack(spacing: 0) {
@@ -363,39 +373,50 @@ struct VideoPage: View {
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) { seek(by: 10) }
                     }
-                    HStack {
-                    Button {
-                        seek(by: -10)
-                    } label: {
-                        Image(systemName: "gobackward.10")
-                            .font(.system(size: 30, weight: .medium))
-                            .foregroundStyle(.white)
-                            .padding(12)
-                            .background(.black.opacity(0.35), in: Circle())
+                    if showSeekButtons {
+                        HStack {
+                            Button {
+                                seek(by: -10)
+                                revealSeekButtons()
+                            } label: {
+                                Image(systemName: "gobackward.10")
+                                    .font(.system(size: 30, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .padding(12)
+                                    .background(.black.opacity(0.35), in: Circle())
+                            }
+                            .accessibilityLabel("Назад на 10 секунд")
+                            Spacer()
+                            Button {
+                                seek(by: 10)
+                                revealSeekButtons()
+                            } label: {
+                                Image(systemName: "goforward.10")
+                                    .font(.system(size: 30, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .padding(12)
+                                    .background(.black.opacity(0.35), in: Circle())
+                            }
+                            .accessibilityLabel("Вперёд на 10 секунд")
+                        }
+                        .padding(.horizontal, 28)
+                        .transition(.opacity)
                     }
-                    .accessibilityLabel("Назад на 10 секунд")
-                    Spacer()
-                    Button {
-                        seek(by: 10)
-                    } label: {
-                        Image(systemName: "goforward.10")
-                            .font(.system(size: 30, weight: .medium))
-                            .foregroundStyle(.white)
-                            .padding(12)
-                            .background(.black.opacity(0.35), in: Circle())
-                    }
-                    .accessibilityLabel("Вперёд на 10 секунд")
-                }
-                .padding(.horizontal, 28)
                 }
             }
             .onAppear {
-                if isActive { startPlayback() }
+                if isActive {
+                    startPlayback()
+                    revealSeekButtons()
+                }
             }
             .onChange(of: isActive) { active in
                 if active {
                     startPlayback()
+                    revealSeekButtons()
                 } else {
+                    controlsTask?.cancel()
+                    controlsTask = nil
                     releasePlayback()
                 }
             }
@@ -411,8 +432,25 @@ struct VideoPage: View {
                 if let player, player.rate > 0 { player.rate = Float(value) }
             }
             .onDisappear {
+                controlsTask?.cancel()
+                controlsTask = nil
                 releasePlayback()
             }
+    }
+
+    private func revealSeekButtons() {
+        controlsTask?.cancel()
+        withAnimation(.easeOut(duration: 0.15)) { showSeekButtons = true }
+        controlsTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: 2_500_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { showSeekButtons = false }
+            controlsTask = nil
+        }
     }
 
     private func seek(by seconds: Double) {

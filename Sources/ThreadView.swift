@@ -28,6 +28,7 @@ final class ThreadVM: ObservableObject {
     @Published private(set) var isDownloading = false
     @Published private(set) var isArchiving = false
     private var downloadTask: Task<Void, Never>?
+    private var threadLoadTask: Task<[Post], Error>?
 
     var gone = false
     var restoreTarget: Int?
@@ -40,9 +41,14 @@ final class ThreadVM: ObservableObject {
     private var loadedThreadKey: String?
 
     func load(_ ref: ThreadRef) async {
+        // Не держим старый запрос, если пользователь уже запустил обновление ещё раз.
+        threadLoadTask?.cancel()
+        threadLoadTask = nil
         let request = loadGeneration.begin()
         let threadKey = API.shared.cacheStorageKey(board: ref.board, resource: String(ref.num))
         if loadedThreadKey != threadKey {
+            threadLoadTask?.cancel()
+            threadLoadTask = nil
             loadedThreadKey = threadKey
             statusTask?.cancel()
             statusTask = nil
@@ -78,15 +84,20 @@ final class ThreadVM: ObservableObject {
         }
 
         do {
-            let loaded = try await API.shared.thread(board: ref.board, num: ref.num)
+            let task = Task { try await API.shared.thread(board: ref.board, num: ref.num) }
+            threadLoadTask = task
+            let loaded = try await task.value
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+            threadLoadTask = nil
             showingCached = false
             gone = false
             notice = nil
             apply(loaded, ref: ref)
             error = nil
         } catch {
+            if loadGeneration.isCurrent(request) { threadLoadTask = nil }
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             if error.isNotFound { gone = true }
             if posts.isEmpty {
                 self.error = error.localizedDescription

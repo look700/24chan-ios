@@ -59,6 +59,7 @@ final class BoardsVM: ObservableObject {
 
 struct BoardsView: View {
     @StateObject private var vm = BoardsVM()
+    @State private var navigationPath = NavigationPath()
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
     @AppStorage("source") private var source = 0
@@ -137,7 +138,7 @@ struct BoardsView: View {
         }
         let boardGroups = categoryOrder.map { ($0, groupedBoards[$0] ?? []) }
 
-        return NavigationStack {
+        return NavigationStack(path: $navigationPath) {
             List {
                 Section {
                     HStack(alignment: .center, spacing: 14) {
@@ -279,7 +280,12 @@ struct BoardsView: View {
 
     private func boardRow(_ board: Board) -> some View {
         let fav = store.isFavBoard(board.id)
-        return NavigationLink(value: board) {
+        return Button {
+            // Сбрасываем поиск в той же транзакции, что и переход:
+            // старый search drawer не должен мигать поверх каталога.
+            search = ""
+            navigationPath.append(board)
+        } label: {
             HStack(spacing: 12) {
                 Text("/\(FourChan.raw(board.id))/")
                     .font(.system(.caption, design: .monospaced).bold())
@@ -305,6 +311,7 @@ struct BoardsView: View {
                 }
             }
         }
+        .buttonStyle(.plain)
         .swipeActions(edge: .leading) {
             Button {
                 store.toggleFavBoard(board.id)

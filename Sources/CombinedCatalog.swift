@@ -238,20 +238,26 @@ struct CombinedCatalogView: View {
                                         visited: ReadStore.shared.isVisited(board: item.board.id, num: item.thread.num),
                                         thumb: 76
                                     )
+                                    .padding(.trailing, 27)
                                 }
                             }
                             .buttonStyle(.plain)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            Button {
-                                store.toggleBookmarkedThread(item.ref)
-                            } label: {
-                                Image(systemName: store.isBookmarkedThread(item.ref) ? "bookmark.fill" : "bookmark")
-                                    .foregroundStyle(store.isBookmarkedThread(item.ref) ? Color.accentColor : Color.secondary)
-                                    .frame(width: 34, height: 40)
-                                    .contentShape(Rectangle())
+                            .overlay(alignment: .topTrailing) {
+                                Button {
+                                    store.toggleBookmarkedThread(item.ref)
+                                } label: {
+                                    Image(systemName: store.isBookmarkedThread(item.ref) ? "bookmark.fill" : "bookmark")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(store.isBookmarkedThread(item.ref) ? Color.accentColor : Color.secondary)
+                                        .frame(width: 23, height: 23)
+                                        .background(.regularMaterial, in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(store.isBookmarkedThread(item.ref) ? "Убрать из закладок" : "Добавить в закладки")
+                                .padding(.top, 2)
+                                .padding(.trailing, 2)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(store.isBookmarkedThread(item.ref) ? "Убрать из закладок" : "Добавить в закладки")
                         }
                     }
                 }
