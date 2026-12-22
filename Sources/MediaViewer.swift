@@ -31,35 +31,58 @@ enum ViewerPresenter {
 enum ImageLoader {
     static func load(_ url: URL, maxPixelSize: Int = 4096) async -> UIImage? {
         guard !Task.isCancelled else { return nil }
-        if let cached = ImageCache.image(for: url) { return cached }
+        let targetPixelSize = ImageCache.pixelBucket(for: maxPixelSize)
+        if let cached = ImageCache.image(for: url, maxPixelSize: targetPixelSize) { return cached }
 
         // Архивные медиа представлены локальными файлами с хешированными именами.
         // Не отправляем file:// в URLSession: декодируем файл напрямую на worker queue.
         if url.isFileURL {
-            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
-                try? Data(contentsOf: url, options: .mappedIfSafe)
-            }.value
+            let dataWorker = Task.detached(priority: .userInitiated) { () -> Data? in
+                guard !Task.isCancelled else { return nil }
+                return try? Data(contentsOf: url, options: .mappedIfSafe)
+            }
+            let data = await withTaskCancellationHandler {
+                await dataWorker.value
+            } onCancel: {
+                dataWorker.cancel()
+            }
             guard !Task.isCancelled, let data else { return nil }
-            let image = await Task.detached(priority: .userInitiated) {
-                ImageCache.decode(data, maxPixelSize: maxPixelSize)
-            }.value
+            let imageWorker = Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard !Task.isCancelled else { return nil }
+                return ImageCache.decode(data, maxPixelSize: targetPixelSize)
+            }
+            let image = await withTaskCancellationHandler {
+                await imageWorker.value
+            } onCancel: {
+                imageWorker.cancel()
+            }
             guard !Task.isCancelled, let image else { return nil }
-            ImageCache.store(image, for: url)
+            ImageCache.store(image, for: url, maxPixelSize: targetPixelSize)
             return image
         }
 
         let key = url.absoluteString
-        let disk = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            if let archived = DiskCache.read("archiveMedia", key: key),
-               let image = ImageCache.decode(archived, maxPixelSize: maxPixelSize) {
-                return image
+        let diskWorker = Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard !Task.isCancelled else { return nil }
+            if let archived = DiskCache.read("archiveMedia", key: key) {
+                guard !Task.isCancelled else { return nil }
+                if let image = ImageCache.decode(archived, maxPixelSize: targetPixelSize) {
+                    return image
+                }
             }
-            guard let data = DiskCache.read("img", key: key) else { return nil }
-            return ImageCache.decode(data, maxPixelSize: maxPixelSize)
-        }.value
+            guard !Task.isCancelled,
+                  let data = DiskCache.read("img", key: key),
+                  !Task.isCancelled else { return nil }
+            return ImageCache.decode(data, maxPixelSize: targetPixelSize)
+        }
+        let disk = await withTaskCancellationHandler {
+            await diskWorker.value
+        } onCancel: {
+            diskWorker.cancel()
+        }
         guard !Task.isCancelled else { return nil }
         if let disk {
-            ImageCache.store(disk, for: url)
+            ImageCache.store(disk, for: url, maxPixelSize: targetPixelSize)
             return disk
         }
 
@@ -68,11 +91,17 @@ enum ImageLoader {
             guard !Task.isCancelled else { return nil }
             // Декодирование ImageIO выполняем не на MainActor: большие оригиналы
             // иначе блокируют прокрутку и перелистывание галереи.
-            let decoded = await Task.detached(priority: .userInitiated) {
-                ImageCache.decode(data, maxPixelSize: maxPixelSize)
-            }.value
+            let decodeWorker = Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard !Task.isCancelled else { return nil }
+                return ImageCache.decode(data, maxPixelSize: targetPixelSize)
+            }
+            let decoded = await withTaskCancellationHandler {
+                await decodeWorker.value
+            } onCancel: {
+                decodeWorker.cancel()
+            }
             guard !Task.isCancelled, let image = decoded else { return nil }
-            ImageCache.store(image, for: url)
+            ImageCache.store(image, for: url, maxPixelSize: targetPixelSize)
             Task.detached(priority: .utility) { DiskCache.write("img", key: key, data: data) }
             return image
         } catch {

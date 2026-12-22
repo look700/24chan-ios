@@ -5,13 +5,26 @@ import ImageIO
 
 enum ImageCache {
     static let memoryLimit = 96 * 1024 * 1024
+    private static let pixelBuckets = [512, 1024, 2048, 4096]
 
-    static let shared: NSCache<NSURL, UIImage> = {
-        let c = NSCache<NSURL, UIImage>()
-        c.countLimit = 400
+    // Одна ссылка может использоваться миниатюрой и полноэкранным просмотрщиком.
+    // Ключ только по URL приводил к тому, что миниатюра 512 px навсегда подменяла
+    // оригинал при открытии и увеличении изображения.
+    static let shared: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 600
         c.totalCostLimit = memoryLimit
         return c
     }()
+
+    static func pixelBucket(for requestedSize: Int) -> Int {
+        let requested = max(1, requestedSize)
+        return pixelBuckets.first(where: { $0 >= requested }) ?? pixelBuckets[pixelBuckets.count - 1]
+    }
+
+    static func cacheKey(for url: URL, maxPixelSize: Int) -> NSString {
+        "\(url.absoluteString)|\(pixelBucket(for: maxPixelSize))" as NSString
+    }
 
     /// Оценка декодированного bitmap в памяти, а не сжатого JPEG/PNG на диске.
     static func memoryCost(width: Int, height: Int) -> Int {
@@ -37,16 +50,20 @@ enum ImageCache {
         return UIImage(cgImage: image)
     }
 
-    static func image(for url: URL) -> UIImage? {
+    static func image(for url: URL, maxPixelSize: Int) -> UIImage? {
         guard !PrivacyMode.isEnabled else { return nil }
-        return shared.object(forKey: url as NSURL)
+        return shared.object(forKey: cacheKey(for: url, maxPixelSize: maxPixelSize))
     }
 
-    static func store(_ image: UIImage, for url: URL) {
+    static func store(_ image: UIImage, for url: URL, maxPixelSize: Int) {
         guard !PrivacyMode.isEnabled else { return }
         let width = image.cgImage?.width ?? Int(image.size.width * image.scale)
         let height = image.cgImage?.height ?? Int(image.size.height * image.scale)
-        shared.setObject(image, forKey: url as NSURL, cost: memoryCost(width: width, height: height))
+        shared.setObject(
+            image,
+            forKey: cacheKey(for: url, maxPixelSize: maxPixelSize),
+            cost: memoryCost(width: width, height: height)
+        )
     }
 }
 
