@@ -24,17 +24,25 @@ struct OfflineArchiveView: View {
     @State private var selectedIDs = Set<String>()
     @State private var confirmDeleteSelected = false
     @State private var pendingDelete: OfflineArchiveEntry?
+    @State private var selectedBoard: String?
 
     var search: String = ""
 
+    private var availableBoards: [String] {
+        Array(Set(archive.entries.map(\\.board))).sorted {
+            displayBoard($0).localizedStandardCompare(displayBoard($1)) == .orderedAscending
+        }
+    }
+
     private var filteredEntries: [OfflineArchiveEntry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return archive.entries }
         return archive.entries.filter { entry in
-            entry.title.localizedCaseInsensitiveContains(query)
-                || entry.board.localizedCaseInsensitiveContains(query)
-                || displayBoard(entry.board).localizedCaseInsensitiveContains(query)
-                || String(entry.num).contains(query)
+            (selectedBoard == nil || entry.board == selectedBoard)
+                && (query.isEmpty
+                    || entry.title.localizedCaseInsensitiveContains(query)
+                    || entry.board.localizedCaseInsensitiveContains(query)
+                    || displayBoard(entry.board).localizedCaseInsensitiveContains(query)
+                    || String(entry.num).contains(query))
         }
     }
 
@@ -42,10 +50,11 @@ struct OfflineArchiveView: View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return downloads.jobs.values
             .filter { job in
-                query.isEmpty
-                    || job.ref.title.localizedCaseInsensitiveContains(query)
-                    || job.ref.board.localizedCaseInsensitiveContains(query)
-                    || String(job.ref.num).contains(query)
+                (selectedBoard == nil || job.ref.board == selectedBoard)
+                    && (query.isEmpty
+                        || job.ref.title.localizedCaseInsensitiveContains(query)
+                        || job.ref.board.localizedCaseInsensitiveContains(query)
+                        || String(job.ref.num).contains(query))
             }
             .sorted { $0.startedAt < $1.startedAt }
     }
@@ -59,6 +68,38 @@ struct OfflineArchiveView: View {
             .listStyle(.insetGrouped)
             .task(id: archive.entries) { await refreshIntegrity() }
             .toolbar {
+                if !availableBoards.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            Button {
+                                selectedBoard = nil
+                            } label: {
+                                if selectedBoard == nil {
+                                    Label("Все доски", systemImage: "checkmark")
+                                } else {
+                                    Text("Все доски")
+                                }
+                            }
+                            ForEach(availableBoards, id: \\.self) { board in
+                                Button {
+                                    selectedBoard = board
+                                } label: {
+                                    if selectedBoard == board {
+                                        Label("/\\(board)/", systemImage: "checkmark")
+                                    } else {
+                                        Text("/\\(board)/")
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(
+                                selectedBoard.map { "/\\($0)/" } ?? "Все доски",
+                                systemImage: "line.3.horizontal.decrease.circle"
+                            )
+                        }
+                        .accessibilityLabel("Фильтр по доске")
+                    }
+                }
                 if !archive.entries.isEmpty {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button(editMode == .active ? "Готово" : "Выбрать") {
