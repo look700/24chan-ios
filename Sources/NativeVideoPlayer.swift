@@ -1,0 +1,319 @@
+import SwiftUI
+import AVFoundation
+import UIKit
+
+private final class AVPlayerSurfaceView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    private var videoLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    var player: AVPlayer? {
+        get { videoLayer.player }
+        set {
+            videoLayer.player = newValue
+            videoLayer.videoGravity = .resizeAspect
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+private struct AVPlayerSurface: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> AVPlayerSurfaceView {
+        let view = AVPlayerSurfaceView()
+        view.player = player
+        return view
+    }
+
+    func updateUIView(_ view: AVPlayerSurfaceView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+
+    static func dismantleUIView(_ view: AVPlayerSurfaceView, coordinator: ()) {
+        view.player = nil
+    }
+}
+
+private final class NativePlaybackController: ObservableObject {
+    let player = AVPlayer()
+    @Published private(set) var progress = 0.0
+    @Published private(set) var timeText = "0:00 / 0:00"
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isReady = false
+    @Published private(set) var isBuffering = false
+    @Published private(set) var failed = false
+
+    private var activeURL: URL?
+    private var generation: UInt64 = 0
+    private var speed: Double = 1
+    private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
+    private var timeControlObservation: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+
+    func activate(_ url: URL, muted: Bool, speed: Double) {
+        self.speed = min(2, max(0.5, speed))
+        player.isMuted = muted
+
+        if activeURL == url, player.currentItem != nil {
+            if player.currentItem?.status == .readyToPlay && player.rate == 0 {
+                player.playImmediately(atRate: Float(self.speed))
+            }
+            return
+        }
+
+        release()
+        let session = generation
+        activeURL = url
+        let item = AVPlayerItem(url: url)
+        player.replaceCurrentItem(with: item)
+        player.actionAtItemEnd = .pause
+
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            DispatchQueue.main.async {
+                guard let self, self.generation == session, self.activeURL == url, self.player.currentItem === item else { return }
+                switch item.status {
+                case .readyToPlay:
+                    self.isReady = true
+                    self.refreshTime()
+                    self.player.playImmediately(atRate: Float(self.speed))
+                case .failed:
+                    self.failed = true
+                    self.isPlaying = false
+                    self.isBuffering = false
+                default:
+                    break
+                }
+            }
+        }
+
+        // AVPlayer может перейти в buffering уже после первого кадра (например,
+        // при просадке сети). Одного status == readyToPlay для индикатора недостаточно.
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
+            DispatchQueue.main.async {
+                guard let self, self.generation == session, self.activeURL == url else { return }
+                switch player.timeControlStatus {
+                case .playing:
+                    self.isPlaying = true
+                    self.isBuffering = false
+                case .waitingToPlayAtSpecifiedRate:
+                    self.isPlaying = false
+                    self.isBuffering = true
+                case .paused:
+                    self.isPlaying = false
+                    self.isBuffering = false
+                @unknown default:
+                    self.isBuffering = false
+                }
+            }
+        }
+
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.generation == session else { return }
+            self.refreshTime()
+        }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.generation == session, self.activeURL == url, self.player.currentItem === item else { return }
+            self.player.pause()
+            self.progress = 1
+            self.isPlaying = false
+            self.refreshTime()
+        }
+    }
+
+    func release() {
+        generation &+= 1
+        activeURL = nil
+        statusObservation?.invalidate()
+        statusObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
+        }
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        progress = 0
+        timeText = "0:00 / 0:00"
+        isPlaying = false
+        isReady = false
+        isBuffering = false
+        failed = false
+    }
+
+    func toggle() {
+        guard isReady else { return }
+        if player.rate > 0 {
+            player.pause()
+            isPlaying = false
+        } else if progress >= 0.999 {
+            let session = generation
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                DispatchQueue.main.async {
+                    guard let self, finished, self.generation == session else { return }
+                    self.player.playImmediately(atRate: Float(self.speed))
+                    self.isPlaying = true
+                }
+            }
+        } else {
+            player.playImmediately(atRate: Float(speed))
+            isPlaying = true
+        }
+    }
+
+    func seek(to rawProgress: Double) {
+        guard isReady,
+              let duration = player.currentItem?.duration.seconds,
+              duration.isFinite, duration > 0 else { return }
+        let fraction = min(1, max(0, rawProgress))
+        let session = generation
+        player.seek(
+            to: CMTime(seconds: fraction * duration, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.generation == session else { return }
+                self.refreshTime()
+            }
+        }
+        progress = fraction
+    }
+
+    func setMuted(_ muted: Bool) { player.isMuted = muted }
+
+    func setSpeed(_ value: Double) {
+        speed = min(2, max(0.5, value))
+        if player.rate > 0 { player.playImmediately(atRate: Float(speed)) }
+    }
+
+    private func refreshTime() {
+        guard let item = player.currentItem else { return }
+        let current = player.currentTime().seconds
+        let duration = item.duration.seconds
+        guard current.isFinite, current >= 0 else { return }
+
+        if duration.isFinite, duration > 0 {
+            progress = min(1, max(0, current / duration))
+            timeText = "\(Self.timeString(current)) / \(Self.timeString(duration))"
+        } else {
+            timeText = "\(Self.timeString(current)) / 0:00"
+        }
+        isPlaying = player.timeControlStatus == .playing
+        isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+    }
+
+    private static func timeString(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let value = Int(seconds.rounded(.down))
+        let hours = value / 3600
+        let minutes = (value % 3600) / 60
+        let secs = value % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%d:%02d", minutes, secs)
+    }
+}
+
+private struct NativeVideoPage: View {
+    let url: URL
+    let isActive: Bool
+    let muted: Bool
+    let speed: Double
+    let muteOnStart: Bool
+
+    @StateObject private var controller = NativePlaybackController()
+
+    private var controls: some View {
+        PlaybackControlBar(
+            progress: Binding(get: { controller.progress }, set: { controller.seek(to: $0) }),
+            timeText: controller.timeText,
+            isPlaying: controller.isPlaying,
+            onToggle: { controller.toggle() },
+            onSeek: { controller.seek(to: $0) },
+            isSeekEnabled: controller.isReady && controller.timeText != "0:00 / 0:00"
+        )
+        .opacity(controller.failed ? 0.45 : 1)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            AVPlayerSurface(player: controller.player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+
+            if (!controller.isReady || controller.isBuffering) && !controller.failed && isActive {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            }
+            if controller.failed {
+                Text("Не удалось воспроизвести видео. Попробуйте открыть файл через VLC.")
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .padding(16)
+            }
+            controls
+        }
+        .background(Color.black)
+        .onAppear { if isActive { controller.activate(url, muted: muted || muteOnStart, speed: speed) } }
+        .onChange(of: isActive) { active in
+            if active { controller.activate(url, muted: muted || muteOnStart, speed: speed) }
+            else { controller.release() }
+        }
+        .onChange(of: url) { newURL in
+            if isActive { controller.activate(newURL, muted: muted || muteOnStart, speed: speed) }
+            else { controller.release() }
+        }
+        .onChange(of: muted) { controller.setMuted($0) }
+        .onChange(of: muteOnStart) { enabled in
+            if isActive { controller.setMuted(enabled || muted) }
+        }
+        .onChange(of: speed) { controller.setSpeed($0) }
+        .onDisappear { controller.release() }
+    }
+}
+
+/// Сохраняет прежний API для встроенного плеера в треде.
+/// WebM и контейнеры, не поддерживаемые AVPlayer, направляются в VLC.
+struct VideoPage: View {
+    let url: URL
+    var isActive: Bool
+    var muted: Bool = false
+    var speed: Double = 1
+    var muteOnStart: Bool = false
+
+    private var requiresVLC: Bool {
+        ["webm", "mkv", "avi", "flv", "wmv", "ogv", "ts", "mts", "m2ts", "vob"]
+            .contains(url.pathExtension.lowercased())
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if requiresVLC {
+            VLCPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart)
+        } else {
+            NativeVideoPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart)
+        }
+    }
+}
