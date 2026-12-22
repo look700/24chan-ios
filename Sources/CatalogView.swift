@@ -251,7 +251,7 @@ struct CatalogView: View {
 
     private func collapsedRow(_ thread: CatalogThread) -> some View {
         let source = thread.plain.isEmpty ? thread.subject : thread.plain
-        let preview = source.split(whereSeparator: { $0.isWhitespace }).prefix(5).joined(separator: " ")
+        let preview = source.split(whereSeparator: { $0.isWhitespace }).prefix(3).joined(separator: " ")
         return HStack(spacing: 7) {
             Image(systemName: "eye.slash")
                 .font(.caption2)
@@ -531,7 +531,7 @@ struct CatalogView: View {
                                 }
                             } label: {
                                 collapsedRow(t)
-                                    .frame(minHeight: 76)
+                                    .frame(minHeight: 48)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Развернуть тред № \(t.num)")

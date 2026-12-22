@@ -60,7 +60,10 @@ struct RootView: View {
         .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
         .preferredColorScheme(scheme)
         .transaction { t in
-            if noAnimations { t.animation = nil }
+            if noAnimations {
+                t.animation = nil
+                t.disablesAnimations = true
+            }
         }
         .alert("Доски 18+", isPresented: Binding(
             get: { !ageChoiceMade },

@@ -276,10 +276,6 @@ final class AppStore: ObservableObject {
         hiddenThreads.insert("\(board)/\(num)")
     }
 
-    func isCollapsedThread(board: String, num: Int) -> Bool {
-        collapsedThreads.contains("\(board)/\(num)")
-    }
-
     func toggleCollapsedThread(board: String, num: Int) {
         let id = "\(board)/\(num)"
         if !collapsedThreads.insert(id).inserted {
