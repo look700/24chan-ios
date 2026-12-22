@@ -119,39 +119,6 @@ struct BoardsView: View {
         return NavigationStack(path: $navigationPath) {
             List {
                 Section {
-                    HStack(alignment: .center, spacing: 14) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(source == 1 ? "4chan boards" : "Каталог досок")
-                                .font(.title3.bold())
-                            Text(source == 1 ? "Выбери раздел и открой каталог тредов" : "Обсуждения, изображения и новые треды")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Text("\(visibleBoards.count) досок доступно")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tint)
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: source == 1 ? "globe.americas.fill" : "bubble.left.and.bubble.right.fill")
-                            .font(.system(size: 30, weight: .semibold))
-                            .foregroundStyle(.tint)
-                            .frame(width: 62, height: 62)
-                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.accentColor.opacity(0.13), Color.accentColor.opacity(0.035)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        in: RoundedRectangle(cornerRadius: 20)
-                    )
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                }
-                Section {
                     NavigationLink(destination: CombinedCatalogView()) {
                         HStack(spacing: 12) {
                             Image(systemName: "square.stack.3d.up")
@@ -168,6 +135,19 @@ struct BoardsView: View {
                         }
                         .padding(.vertical, 3)
                     }
+                }
+
+                Section {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.grid.2x2")
+                            .foregroundStyle(.secondary)
+                        Text(search.isEmpty ? "Всего досок: \(visibleBoards.count)" : "Найдено досок: \(visibleBoards.count)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
 
                 if vm.offline {
