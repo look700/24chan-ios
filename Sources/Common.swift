@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageIO
+import UIKit
 
 // MARK: - Загрузка картинок с кэшем
 
@@ -15,6 +16,19 @@ enum ImageCache {
         c.countLimit = 600
         c.totalCostLimit = memoryLimit
         return c
+    }()
+
+    /// Очищаем декодированные bitmap-ы при системном предупреждении о памяти.
+    /// NSCache умеет вытеснять объекты самостоятельно, но явная очистка быстрее
+    /// освобождает крупные изображения, если пользователь долго листал галерею.
+    private static let memoryWarningObserver: NSObjectProtocol = {
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            shared.removeAllObjects()
+        }
     }()
 
     static func pixelBucket(for requestedSize: Int) -> Int {
@@ -51,11 +65,13 @@ enum ImageCache {
     }
 
     static func image(for url: URL, maxPixelSize: Int) -> UIImage? {
+        _ = memoryWarningObserver
         guard !PrivacyMode.isEnabled else { return nil }
         return shared.object(forKey: cacheKey(for: url, maxPixelSize: maxPixelSize))
     }
 
     static func store(_ image: UIImage, for url: URL, maxPixelSize: Int) {
+        _ = memoryWarningObserver
         guard !PrivacyMode.isEnabled else { return }
         let width = image.cgImage?.width ?? Int(image.size.width * image.scale)
         let height = image.cgImage?.height ?? Int(image.size.height * image.scale)

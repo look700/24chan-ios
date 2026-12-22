@@ -105,14 +105,14 @@ enum DiskCache {
         guard allowPrivacyRead || !PrivacyMode.isEnabled else { return nil }
         let name = fileName(key)
         let url = folder(bucket).appendingPathComponent(name)
-        if let data = try? Data(contentsOf: url) { return data }
+        if let data = try? Data(contentsOf: url, options: .mappedIfSafe) { return data }
 
         // Однократно переносим старые снимки из Caches в постоянное хранилище,
         // чтобы обновление приложения не уничтожало уже накопленные офлайн-копии.
         guard persistentBuckets.contains(bucket) else { return nil }
         let legacyURL = cacheRoot.appendingPathComponent(bucket, isDirectory: true)
             .appendingPathComponent(name)
-        guard let legacyData = try? Data(contentsOf: legacyURL) else { return nil }
+        guard let legacyData = try? Data(contentsOf: legacyURL, options: .mappedIfSafe) else { return nil }
         write(bucket, key: key, data: legacyData)
         return legacyData
     }
