@@ -153,7 +153,13 @@ struct CombinedCatalogView: View {
         vm.boards.filter { selectedBoardIDs.contains($0.id) }
     }
 
-    private var visibleItems: [CombinedCatalogItem] {
+    @State private var cachedVisibleItems: [CombinedCatalogItem] = []
+
+    private var visibleItems: [CombinedCatalogItem] { cachedVisibleItems }
+
+    /// Не пересортировываем тысячи записей при каждом изменении несвязанного
+    /// состояния интерфейса (например, закладок или панели инструментов).
+    private func rebuildVisibleItems() {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = vm.items.filter { item in
             !store.isHidden(item.thread, board: item.board.id)
@@ -167,25 +173,25 @@ struct CombinedCatalogView: View {
 
         switch sort {
         case 1:
-            return filtered.sorted {
+            cachedVisibleItems = filtered.sorted {
                 $0.thread.postsCount == $1.thread.postsCount
                     ? $0.thread.timestamp > $1.thread.timestamp
                     : $0.thread.postsCount > $1.thread.postsCount
             }
         case 2:
-            return filtered.sorted {
+            cachedVisibleItems = filtered.sorted {
                 $0.thread.filesCount == $1.thread.filesCount
                     ? $0.thread.timestamp > $1.thread.timestamp
                     : $0.thread.filesCount > $1.thread.filesCount
             }
         case 3:
-            return filtered.sorted {
+            cachedVisibleItems = filtered.sorted {
                 $0.thread.views == $1.thread.views
                     ? $0.thread.timestamp > $1.thread.timestamp
                     : $0.thread.views > $1.thread.views
             }
         default:
-            return filtered
+            cachedVisibleItems = filtered
         }
     }
 
@@ -276,6 +282,14 @@ struct CombinedCatalogView: View {
                 }
             }
         }
+        .onAppear { rebuildVisibleItems() }
+        .onChange(of: vm.items.count) { _ in rebuildVisibleItems() }
+        .onChange(of: vm.loadingCatalogs) { loading in if !loading { rebuildVisibleItems() } }
+        .onChange(of: search) { _ in rebuildVisibleItems() }
+        .onChange(of: sort) { _ in rebuildVisibleItems() }
+        .onChange(of: store.hiddenThreads) { _ in rebuildVisibleItems() }
+        .onChange(of: store.hiddenWords) { _ in rebuildVisibleItems() }
+        .onChange(of: store.filterRules) { _ in rebuildVisibleItems() }
         .navigationTitle("Общий каталог")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Поиск по тредам и доскам")

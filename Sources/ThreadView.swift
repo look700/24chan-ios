@@ -1099,7 +1099,7 @@ struct ExpandedMedia: View {
     var body: some View {
         Group {
             if file.kind == .image, let url = API.shared.url(file.path) {
-                RemoteImage(url: url, contentMode: .fit)
+                RemoteImage(url: url, contentMode: .fit, maxPixelSize: 3072)
                     .aspectRatio(ratio, contentMode: .fit)
                     .frame(maxWidth: .infinity)
                     .blur(radius: blur ? 14 : 0)

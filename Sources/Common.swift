@@ -54,6 +54,8 @@ struct RemoteImage: View {
     let url: URL?
     var contentMode: ContentMode = .fill
     var showsBackground: Bool = true
+    /// Ограничиваем размер декодированного bitmap для превью и больших картинок.
+    var maxPixelSize: Int = 2048
 
     @State private var image: UIImage?
     @State private var failed = false
@@ -89,12 +91,12 @@ struct RemoteImage: View {
         }
 
         let key = url.absoluteString
-        let fromDisk: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+        let fromDisk: UIImage? = await Task.detached(priority: .utility) { () -> UIImage? in
             // Архивные вложения не обязаны дублироваться во временном img-кэше.
             // Проверяем постоянный архив первым, чтобы картинки треда работали офлайн.
             guard let d = DiskCache.read("archiveMedia", key: key)
                 ?? DiskCache.read("img", key: key) else { return nil }
-            return ImageCache.decode(d)
+            return ImageCache.decode(d, maxPixelSize: maxPixelSize)
         }.value
         guard !Task.isCancelled else { return }
         if let fromDisk {
@@ -107,7 +109,7 @@ struct RemoteImage: View {
             let data = try await API.shared.data(url)
             guard !Task.isCancelled else { return }
             let decoded = await Task.detached(priority: .userInitiated) {
-                ImageCache.decode(data)
+                ImageCache.decode(data, maxPixelSize: maxPixelSize)
             }.value
             guard !Task.isCancelled else { return }
             guard let img = decoded else { failed = true; return }
@@ -150,7 +152,7 @@ struct Thumb: View {
                 .foregroundStyle(.secondary)
             }
         } else {
-            RemoteImage(url: API.shared.url(file.thumbnail), contentMode: .fill)
+            RemoteImage(url: API.shared.url(file.thumbnail), contentMode: .fill, maxPixelSize: 512)
         }
     }
 

@@ -22,6 +22,9 @@ enum DiskCache {
     static let persistentBuckets: Set<String> = ["boards", "catalog", "threads", "archiveThreads", "archiveMedia"]
     static let pruneInterval = 16
     private static let maintenanceLock = NSLock()
+    private static let folderLock = NSLock()
+    private static let pruneLock = NSLock()
+    private static var createdFolders: Set<String> = []
     private static let offlineRootLock = NSLock()
     private static var offlineRootReady = false
     private static var writesSincePrune: [String: Int] = [:]
@@ -75,7 +78,16 @@ enum DiskCache {
     private static func folder(_ bucket: String) -> URL {
         if persistentBuckets.contains(bucket) { ensureOfflineRoot() }
         let d = root(for: bucket).appendingPathComponent(bucket, isDirectory: true)
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        folderLock.lock()
+        defer { folderLock.unlock() }
+        if !createdFolders.contains(bucket) {
+            do {
+                try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+                createdFolders.insert(bucket)
+            } catch {
+                // Не кэшируем ошибку: следующая операция попробует снова.
+            }
+        }
         return d
     }
 
@@ -134,20 +146,18 @@ enum DiskCache {
     }
 
     static func clear() {
-        try? FileManager.default.removeItem(at: cacheRoot)
         ensureOfflineRoot()
-        // Явно сохранённые пользователем треды — архив, а не временный кэш.
-        // Очищаем остальные снимки, но оставляем папку archiveThreads нетронутой.
-        if let items = try? FileManager.default.contentsOfDirectory(
-            at: offlineRoot,
-            includingPropertiesForKeys: nil
-        ) {
+        folderLock.lock()
+        defer { folderLock.unlock() }
+        try? FileManager.default.removeItem(at: cacheRoot)
+        // Явно сохранённые пользователем архивы не затрагиваем.
+        if let items = try? FileManager.default.contentsOfDirectory(at: offlineRoot, includingPropertiesForKeys: nil) {
             for item in items where !["archiveThreads", "archiveMedia"].contains(item.lastPathComponent) {
                 try? FileManager.default.removeItem(at: item)
             }
         }
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
-        ensureOfflineRoot()
+        createdFolders.removeAll()
         maintenanceLock.lock()
         writesSincePrune.removeAll()
         maintenanceLock.unlock()
@@ -187,6 +197,8 @@ enum DiskCache {
         // Явно сохранённые пользователем архивы нельзя удалять автоматически:
         // иначе в списке останется запись, но тред окажется неполным.
         guard bucket != "archiveThreads", bucket != "archiveMedia" else { return }
+        pruneLock.lock()
+        defer { pruneLock.unlock() }
         let fm = FileManager.default
         let dir = folder(bucket)
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]

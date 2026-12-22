@@ -132,7 +132,13 @@ struct CatalogView: View {
     @AppStorage("disableQuickFav") private var disableQuickFav = false
     @AppStorage("catalogQuickFilter") private var quickFilter = CatalogQuickFilter.all.rawValue
 
-    private var filtered: [CatalogThread] {
+    @State private var cachedFilteredThreads: [CatalogThread] = []
+
+    private var filtered: [CatalogThread] { cachedFilteredThreads }
+
+    /// Фильтрация и сортировка выполняются только при изменении исходных данных
+    /// или параметров, а не при каждом обновлении SwiftUI body.
+    private func rebuildFilteredThreads() {
         let filter = CatalogQuickFilter(rawValue: quickFilter) ?? .all
         let ordering = CatalogSort(rawValue: sort) ?? .bump
         let matching = vm.threads.filter { t in
@@ -148,8 +154,7 @@ struct CatalogView: View {
                     || t.subject.localizedCaseInsensitiveContains(search)
                     || t.plain.localizedCaseInsensitiveContains(search))
         }
-        // Сначала отбрасываем ненужные записи и только потом сортируем оставшиеся.
-        return ordering.ordered(matching, ascending: sortAscending)
+        cachedFilteredThreads = ordering.ordered(matching, ascending: sortAscending)
     }
 
     private func ref(_ t: CatalogThread) -> ThreadRef {
@@ -201,7 +206,20 @@ struct CatalogView: View {
         .searchable(text: $search, prompt: "Поиск по тредам")
         .refreshable { await reload() }
         .task(id: "\(board.id)-\(sort == CatalogSort.newest.rawValue)") { await reload() }
-        .onAppear { tick += 1 }
+        .onAppear {
+            tick += 1
+            rebuildFilteredThreads()
+        }
+        .onChange(of: vm.threads.count) { _ in rebuildFilteredThreads() }
+        .onChange(of: vm.loading) { loading in if !loading { rebuildFilteredThreads() } }
+        .onChange(of: search) { _ in rebuildFilteredThreads() }
+        .onChange(of: sort) { _ in rebuildFilteredThreads() }
+        .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }
+        .onChange(of: quickFilter) { _ in rebuildFilteredThreads() }
+        .onChange(of: store.favThreads) { _ in rebuildFilteredThreads() }
+        .onChange(of: store.hiddenThreads) { _ in rebuildFilteredThreads() }
+        .onChange(of: store.hiddenWords) { _ in rebuildFilteredThreads() }
+        .onChange(of: store.filterRules) { _ in rebuildFilteredThreads() }
         .sheet(isPresented: $composing) {
             ComposeView(board: board.id, thread: 0, initialText: "") { _ in
                 Task { await reload() }
