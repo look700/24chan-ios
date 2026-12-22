@@ -1,7 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct SettingsView: View {
+private struct SettingsCategoryView: View {
+    let category: SettingsCategory
     @AppStorage("theme") private var theme = 0
     @AppStorage("fontStep") private var fontStep = 2
     @AppStorage("thumbSize") private var thumbSize = 110.0
@@ -50,9 +51,9 @@ struct SettingsView: View {
     @State private var backupDoc = BackupDocument(data: Data())
 
     var body: some View {
-        NavigationStack {
             Form {
-                Group {
+                if category == .appearance {
+                    Group {
                 Section("Сайт") {
                     LabeledContent("Адрес", value: "2ch.su")
                     Label("Используется единственный рабочий адрес сайта.", systemImage: "lock.fill")
@@ -114,7 +115,9 @@ struct SettingsView: View {
                 }
 
                 }
-                Group {
+                }
+                if category == .privacy {
+                    Group {
                 Section("Фильтры") {
                     Toggle("Скрывать доски 18+", isOn: $hideNSFW)
                     NavigationLink("Скрытые слова (\(store.hiddenWords.count))") {
@@ -194,7 +197,9 @@ struct SettingsView: View {
                 }
 
                 }
-                Group {
+                }
+                if category == .data {
+                    Group {
                 Section("Данные") {
                     Button {
                         guard !clearingCache else { return }
@@ -332,11 +337,11 @@ struct SettingsView: View {
                     Text("С пасскодом капча не нужна. Сам пасскод в приложении не сохраняется, хранится только сессия сайта. Очистка EXIF работает для JPEG и PNG без потери качества, у видео и GIF метаданные не трогаются.")
                 }
                 }
-            }
+                }
             .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Настройки")
+            .navigationTitle(category.title)
             .fileExporter(
                 isPresented: $exporting,
                 document: backupDoc,
@@ -379,6 +384,51 @@ struct SettingsView: View {
             } message: {
                 Text(info ?? "")
             }
+    }
+}
+
+private enum SettingsCategory {
+    case appearance, privacy, data
+
+    var title: String {
+        switch self {
+        case .appearance: return "Интерфейс и медиа"
+        case .privacy: return "Чтение и приватность"
+        case .data: return "Данные и помощь"
+        }
+    }
+}
+
+struct SettingsView: View {
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Интерфейс") {
+                    NavigationLink {
+                        SettingsCategoryView(category: .appearance)
+                    } label: {
+                        Label("Внешний вид, каталог и медиа", systemImage: "paintbrush")
+                    }
+                }
+                Section("Чтение и приватность") {
+                    NavigationLink {
+                        SettingsCategoryView(category: .privacy)
+                    } label: {
+                        Label("Автообновление, фильтры и защита", systemImage: "hand.raised")
+                    }
+                }
+                Section("Данные и помощь") {
+                    NavigationLink {
+                        SettingsCategoryView(category: .data)
+                    } label: {
+                        Label("Кэш, резервная копия и постинг", systemImage: "externaldrive")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("Настройки")
         }
     }
 }
