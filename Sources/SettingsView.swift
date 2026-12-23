@@ -422,6 +422,17 @@ private struct SettingsCategoryView: View {
                 Text(info ?? "")
             }
     }
+
+    private func deleteAllDownloads() {
+        guard !isClearingDownloads else { return }
+        isClearingDownloads = true
+        Task {
+            await offlineDownloads.cancelAllAndWait()
+            offlineArchive.removeAll()
+            isClearingDownloads = false
+            info = "Скачанные треды удалены. Закладки не затронуты; файлы очищаются в фоне."
+        }
+    }
 }
 
 private enum SettingsCategory {
