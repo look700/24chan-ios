@@ -72,6 +72,7 @@ private final class NativePlaybackController: ObservableObject {
         release()
         let session = generation
         activeURL = url
+        lastPersistedSecond = -1
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
         player.actionAtItemEnd = .pause
@@ -84,8 +85,8 @@ private final class NativePlaybackController: ObservableObject {
                     self.isReady = true
                     self.refreshTime()
                     if let resume = PlaybackMemory.position(for: url),
-                       let duration = Optional(item.duration.seconds),
-                       duration.isFinite, duration > resume + 5 {
+                       item.duration.seconds.isFinite,
+                       item.duration.seconds > resume + 5 {
                         self.player.seek(
                             to: CMTime(seconds: resume, preferredTimescale: 600),
                             toleranceBefore: .zero,

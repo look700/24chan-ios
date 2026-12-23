@@ -215,7 +215,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.canSeek = source.isSeekable
                 self.applyMute()
                 self.applyRate()
-                if !self.didRestorePosition {
+                if !self.didRestorePosition, self.durationSeconds > 0 {
                     self.didRestorePosition = true
                     if let url = self.activeURL,
                        let resume = PlaybackMemory.position(for: url),
