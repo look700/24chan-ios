@@ -5,6 +5,10 @@ private struct MediaLibraryThreadRequest: Sendable {
     let number: Int
     let title: String
     let isDownloaded: Bool
+    let isBookmarked: Bool
+    let isInCollection: Bool
+    let isInHistory: Bool
+    let isOpen: Bool
 }
 
 struct MediaLibrarySource: Hashable, Identifiable {
@@ -14,8 +18,19 @@ struct MediaLibrarySource: Hashable, Identifiable {
     let postNumber: Int
     let timestamp: Int
     let isDownloaded: Bool
+    let isBookmarked: Bool
+    let isInCollection: Bool
+    let isInHistory: Bool
+    let isOpen: Bool
 
     var id: String { "\(board)/\(threadNumber)/\(postNumber)" }
+    var sourcePriority: Int {
+        if isDownloaded { return 0 }
+        if isBookmarked { return 1 }
+        if isInCollection { return 2 }
+        if isOpen { return 3 }
+        return 4
+    }
     var threadRef: ThreadRef { ThreadRef(board: board, num: threadNumber, title: threadTitle, isOffline: isDownloaded) }
 }
 
@@ -46,7 +61,11 @@ final class MediaLibraryIndex: ObservableObject {
                 board: $0.board,
                 number: $0.number,
                 title: $0.title,
-                isDownloaded: $0.isDownloaded
+                isDownloaded: $0.isDownloaded,
+                isBookmarked: $0.isBookmarked,
+                isInCollection: $0.isInCollection,
+                isInHistory: $0.isInHistory,
+                isOpen: $0.isOpen
             )
         }
 
@@ -88,7 +107,11 @@ final class MediaLibraryIndex: ObservableObject {
                             threadTitle: request.title,
                             postNumber: post.num,
                             timestamp: post.timestamp,
-                            isDownloaded: request.isDownloaded
+                            isDownloaded: request.isDownloaded,
+                            isBookmarked: request.isBookmarked,
+                            isInCollection: request.isInCollection,
+                            isInHistory: request.isInHistory,
+                            isOpen: request.isOpen
                         )
                         var item = collected[key] ?? MediaLibraryItem(
                             id: key,
@@ -151,7 +174,7 @@ private enum MediaLibraryFilter: String, CaseIterable, Identifiable {
 }
 
 private enum MediaLibrarySort: String, CaseIterable, Identifiable {
-    case newest, oldest, largest, name
+    case newest, oldest, largest, name, source
     var id: String { rawValue }
 
     var title: String {
@@ -160,6 +183,7 @@ private enum MediaLibrarySort: String, CaseIterable, Identifiable {
         case .oldest: return "Сначала старые"
         case .largest: return "Сначала большие"
         case .name: return "По имени"
+        case .source: return "По источнику"
         }
     }
 }
@@ -223,6 +247,13 @@ struct MediaLibraryView: View {
             result.sort { $0.file.size > $1.file.size }
         case .name:
             result.sort { $0.file.name.localizedCaseInsensitiveCompare($1.file.name) == .orderedAscending }
+        case .source:
+            result.sort {
+                let left = $0.sources.map(\.sourcePriority).min() ?? Int.max
+                let right = $1.sources.map(\.sourcePriority).min() ?? Int.max
+                if left != right { return left < right }
+                return $0.lastTimestamp > $1.lastTimestamp
+            }
         }
         return result
     }
@@ -507,6 +538,18 @@ private struct MediaLibraryDetailSheet: View {
                                 HStack(spacing: 8) {
                                     if source.isDownloaded {
                                         Label("Офлайн", systemImage: "arrow.down.circle.fill")
+                                    }
+                                    if source.isBookmarked {
+                                        Label("Закладки", systemImage: "bookmark.fill")
+                                    }
+                                    if source.isInCollection {
+                                        Label("Коллекция", systemImage: "folder.fill")
+                                    }
+                                    if source.isInHistory {
+                                        Label("История", systemImage: "clock")
+                                    }
+                                    if source.isOpen {
+                                        Label("Открыт", systemImage: "rectangle.stack")
                                     }
                                     if source.timestamp > 0 {
                                         Text(Date(timeIntervalSince1970: TimeInterval(source.timestamp)).formatted(date: .numeric, time: .shortened))
