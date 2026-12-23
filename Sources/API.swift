@@ -645,7 +645,7 @@ final class API {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
         let worker = Task.detached(priority: .utility) { () -> [Post]? in
             guard !Task.isCancelled,
-                  let data = DiskCache.read("archiveThreads", key: cacheKey),
+                  let data = DiskCache.read("archiveThreads", key: cacheKey, allowPrivacyRead: true),
                   !Task.isCancelled,
                   let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: data),
                   let posts = decoded.threads.first?.posts,
@@ -660,7 +660,7 @@ final class API {
     }
 
     /// Только постоянная копия треда из архива — без подмены обычным кэшем.
-    func cachedArchivedThread(board: String, num: Int, allowPrivacyRead: Bool = false) -> [Post]? {
+    func cachedArchivedThread(board: String, num: Int, allowPrivacyRead: Bool = true) -> [Post]? {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
         guard let d = DiskCache.read("archiveThreads", key: cacheKey, allowPrivacyRead: allowPrivacyRead),
               let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),

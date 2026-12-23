@@ -223,6 +223,7 @@ final class ThreadVM: ObservableObject {
             firstNew = nil
         }
         OpenThreadStore.shared.updateActivity(ref, posts: loaded)
+        MyPosts.recordReplies(board: ref.board, threadNum: ref.num, posts: loaded)
         firstLoad = false
     }
 

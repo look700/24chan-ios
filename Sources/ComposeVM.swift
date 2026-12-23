@@ -336,7 +336,7 @@ final class ComposeVM: ObservableObject {
         }
         do {
             let num = try await PostingAPI.post(draft: d, captchaToken: token, challenge: solved)
-            MyPosts.add(board: d.board, num: num)
+            MyPosts.add(board: d.board, num: num, threadNum: d.thread)
             cachedToken = nil
             postedNum = num
         } catch is CancellationError {

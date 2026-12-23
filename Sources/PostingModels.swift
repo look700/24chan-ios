@@ -121,25 +121,74 @@ enum AttachmentLimits {
 struct MyPostEntry: Identifiable, Hashable {
     let board: String
     let num: Int
+    let threadNum: Int
     var id: String { "\(board)/\(num)" }
+}
+
+struct MyPostReplyEntry: Identifiable, Codable, Hashable {
+    let board: String
+    let threadNum: Int
+    let replyNum: Int
+    let targetPostNum: Int
+    let timestamp: Int
+    var id: String { "\(board)/\(threadNum)/\(replyNum)/\(targetPostNum)" }
+    var date: Date {
+        timestamp > 0 ? Date(timeIntervalSince1970: TimeInterval(timestamp)) : .distantPast
+    }
+
+    static func detected(
+        board: String,
+        threadNum: Int,
+        replyNum: Int,
+        referencedPostNumbers: [Int],
+        ownedPostNumbers: Set<Int>,
+        timestamp: Int
+    ) -> [MyPostReplyEntry] {
+        Set(referencedPostNumbers)
+            .intersection(ownedPostNumbers)
+            .sorted()
+            .map {
+                MyPostReplyEntry(
+                    board: board,
+                    threadNum: threadNum,
+                    replyNum: replyNum,
+                    targetPostNum: $0,
+                    timestamp: timestamp
+                )
+            }
+    }
 }
 
 enum MyPosts {
     private static let key = "myPosts"
     private static let orderKey = "myPostsOrder"
+    private static let threadMapKey = "myPostThreads"
+    private static let repliesKey = "myPostReplies"
     private static var cache: Set<String> = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
     private static var ordered: [String] = {
         let saved = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
         return saved.isEmpty ? Array(cache) : saved
     }()
+    private static var threadByPost: [String: Int] =
+        UserDefaults.standard.dictionary(forKey: threadMapKey) as? [String: Int] ?? [:]
+    private static var replyCache: [MyPostReplyEntry] = {
+        guard let data = UserDefaults.standard.data(forKey: repliesKey),
+              let entries = try? JSONDecoder().decode([MyPostReplyEntry].self, from: data) else { return [] }
+        return entries
+    }()
 
-    static func add(board: String, num: Int) {
+    static func add(board: String, num: Int, threadNum: Int) {
         guard num > 0, !UserDefaults.standard.bool(forKey: "paranoia") else { return }
         let value = "\(board)/\(num)"
         cache.insert(value)
         ordered.removeAll { $0 == value }
         ordered.insert(value, at: 0)
-        if ordered.count > 3000 { ordered = Array(ordered.prefix(2000)); cache = Set(ordered) }
+        threadByPost[value] = threadNum > 0 ? threadNum : num
+        if ordered.count > 3000 {
+            ordered = Array(ordered.prefix(2000))
+            cache = Set(ordered)
+            threadByPost = threadByPost.filter { cache.contains($0.key) }
+        }
         persist()
     }
 
@@ -153,19 +202,73 @@ enum MyPosts {
         return ordered.compactMap { value in
             let parts = value.split(separator: "/", maxSplits: 1).map(String.init)
             guard parts.count == 2, let num = Int(parts[1]), num > 0 else { return nil }
-            return MyPostEntry(board: parts[0], num: num)
+            return MyPostEntry(board: parts[0], num: num, threadNum: max(1, threadByPost[value] ?? num))
         }
+    }
+
+    /// Обнаруживает ссылки на свои посты в уже загруженном треде, без дополнительных запросов.
+    /// Для старых записей одновременно восстанавливает номер исходного треда.
+    static func recordReplies(board: String, threadNum: Int, posts: [Post]) {
+        guard !UserDefaults.standard.bool(forKey: "paranoia"), threadNum > 0 else { return }
+        let loadedNumbers = Set(posts.map(\.num))
+        for entry in entries() where entry.board == board && loadedNumbers.contains(entry.num) {
+            threadByPost[entry.id] = threadNum
+        }
+        let ownedNumbers = Set(entries().filter {
+            $0.board == board && $0.threadNum == threadNum
+        }.map(\.num))
+        guard !ownedNumbers.isEmpty else {
+            persist()
+            return
+        }
+
+        var known = Set(replyCache.map(\.id))
+        for post in posts {
+            let found = MyPostReplyEntry.detected(
+                board: board,
+                threadNum: threadNum,
+                replyNum: post.num,
+                referencedPostNumbers: post.refs,
+                ownedPostNumbers: ownedNumbers,
+                timestamp: post.timestamp
+            )
+            for reply in found where known.insert(reply.id).inserted {
+                replyCache.append(reply)
+            }
+        }
+        replyCache.sort { $0.timestamp > $1.timestamp }
+        if replyCache.count > 5000 { replyCache = Array(replyCache.prefix(5000)) }
+        persist()
+    }
+
+    static func replies() -> [MyPostReplyEntry] {
+        guard !UserDefaults.standard.bool(forKey: "paranoia") else { return [] }
+        return replyCache.sorted { $0.timestamp > $1.timestamp }
     }
 
     static func remove(_ entry: MyPostEntry) {
         cache.remove(entry.id)
         ordered.removeAll { $0 == entry.id }
+        threadByPost.removeValue(forKey: entry.id)
+        replyCache.removeAll { $0.board == entry.board && $0.targetPostNum == entry.num }
+        persist()
+    }
+
+    static func removeReply(_ entry: MyPostReplyEntry) {
+        replyCache.removeAll { $0.id == entry.id }
+        persist()
+    }
+
+    static func clearReplies() {
+        replyCache = []
         persist()
     }
 
     static func clear() {
         cache.removeAll()
         ordered.removeAll()
+        threadByPost.removeAll()
+        replyCache = []
         persist()
     }
 
@@ -174,10 +277,22 @@ enum MyPosts {
         let saved = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
         ordered = saved.isEmpty ? Array(cache) : saved.filter { cache.contains($0) }
         for value in cache where !ordered.contains(value) { ordered.append(value) }
+        threadByPost = UserDefaults.standard.dictionary(forKey: threadMapKey) as? [String: Int] ?? [:]
+        if let data = UserDefaults.standard.data(forKey: repliesKey),
+           let entries = try? JSONDecoder().decode([MyPostReplyEntry].self, from: data) {
+            replyCache = entries
+        } else {
+            replyCache = []
+        }
     }
 
     private static func persist() {
-        UserDefaults.standard.set(Array(cache), forKey: key)
-        UserDefaults.standard.set(ordered, forKey: orderKey)
+        let defaults = UserDefaults.standard
+        defaults.set(Array(cache), forKey: key)
+        defaults.set(ordered, forKey: orderKey)
+        defaults.set(threadByPost, forKey: threadMapKey)
+        if let data = try? JSONEncoder().encode(replyCache) {
+            defaults.set(data, forKey: repliesKey)
+        }
     }
 }

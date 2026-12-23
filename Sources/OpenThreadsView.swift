@@ -79,12 +79,6 @@ struct OpenThreadsView: View {
             .toolbar {
                 if section == .bookmarks {
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        NavigationLink(destination: MyPostsView()) {
-                            Image(systemName: "person.crop.rectangle")
-                        }
-                        .accessibilityLabel("Мои посты")
-                    }
-                    ToolbarItem(placement: .navigationBarTrailing) {
                         Menu {
                             Picker("Сортировка", selection: $sortMode) {
                                 Text("Недавно добавленные").tag(0)

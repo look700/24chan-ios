@@ -48,16 +48,20 @@ struct RootView: View {
     private var orderedTabs: [AppTab] {
         let saved = tabOrder.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
         var result: [AppTab] = []
-        for tab in saved + AppTab.allCases where !result.contains(tab) {
-            result.append(tab)
+        for tab in saved where !result.contains(tab) { result.append(tab) }
+        if !result.contains(.favorites) {
+            let insertionIndex = result.firstIndex(of: .boards).map { $0 + 1 } ?? 0
+            result.insert(.favorites, at: insertionIndex)
         }
-        return disableHistory ? result.filter { $0 != .history } : result
+        for tab in AppTab.allCases where !result.contains(tab) { result.append(tab) }
+        return result
     }
 
     @ViewBuilder
     private func tabContent(for tab: AppTab) -> some View {
         switch tab {
         case .boards: BoardsView()
+        case .favorites: FavoritesView()
         case .bookmarks: OpenThreadsView()
         case .history: HistoryView()
         case .settings: SettingsView()
@@ -148,12 +152,13 @@ struct RootView: View {
 
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case boards, bookmarks, history, settings
-    static let defaultOrder = "boards,bookmarks,history,settings"
+    case boards, favorites, bookmarks, history, settings
+    static let defaultOrder = "boards,favorites,bookmarks,history,settings"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .boards: return "Доски"
+        case .favorites: return "Избранное"
         case .bookmarks: return "Треды"
         case .history: return "История"
         case .settings: return "Настройки"
@@ -162,6 +167,7 @@ enum AppTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .boards: return "square.grid.2x2.fill"
+        case .favorites: return "star.fill"
         case .bookmarks: return "text.book.closed.fill"
         case .history: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"

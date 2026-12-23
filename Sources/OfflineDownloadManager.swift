@@ -176,6 +176,17 @@ final class OfflineDownloadManager: ObservableObject {
         cancel(key(ref))
     }
 
+    /// Ждёт остановки записи в архив перед физическим удалением файлов.
+    func cancelAndWait(_ ref: ThreadRef) async {
+        let id = key(ref)
+        guard let task = tasks[id] else {
+            cancel(id)
+            return
+        }
+        cancel(id)
+        await task.value
+    }
+
     func cancelAll() {
         for id in Array(jobs.keys) { cancel(id) }
     }

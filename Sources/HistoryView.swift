@@ -1,7 +1,28 @@
 import SwiftUI
 
+private enum HistorySection: String, CaseIterable, Identifiable {
+    case history, myPosts, replies
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .history: return "История"
+        case .myPosts: return "Мои посты"
+        case .replies: return "Ответы"
+        }
+    }
+    var searchPrompt: String {
+        switch self {
+        case .history: return "Поиск по истории"
+        case .myPosts: return "Поиск по своим постам"
+        case .replies: return "Поиск по ответам"
+        }
+    }
+}
+
 struct HistoryView: View {
     @ObservedObject private var store = AppStore.shared
+    @AppStorage("disableHistory") private var disableHistory = false
+    @State private var section: HistorySection = .history
     @State private var search = ""
 
     private var filteredHistory: [HistoryEntry] {
@@ -20,50 +41,76 @@ struct HistoryView: View {
         store.history.removeAll { ids.contains($0.id) }
     }
 
-    var body: some View {
+    @ViewBuilder
+    private var historyContent: some View {
         let displayedHistory = filteredHistory
-        return NavigationStack {
-            Group {
-                if store.history.isEmpty {
-                    EmptyStateView(
-                        icon: "clock.arrow.circlepath",
-                        title: "История пока пуста",
-                        message: "Открытые треды будут появляться здесь. Историю можно отключить в настройках приватности."
-                    )
-                } else if displayedHistory.isEmpty {
-                    EmptyStateView(
-                        icon: "magnifyingglass",
-                        title: "Ничего не найдено",
-                        message: "Попробуйте изменить запрос или очистить строку поиска."
-                    )
-                } else {
-                    List {
-                        ForEach(displayedHistory) { h in
-                            NavigationLink(value: h.ref) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(h.title).lineLimit(2)
-                                    HStack(spacing: 6) {
-                                        Text("\(displayBoard(h.board)) № \(String(h.num))")
-                                        Text("·")
-                                        Text(h.date, style: .relative)
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                }
+        if disableHistory {
+            EmptyStateView(
+                icon: "clock",
+                title: "История отключена",
+                message: "Сохранение просмотренных тредов выключено в настройках приватности. Свои посты и ответы доступны в соседних разделах."
+            )
+        } else if store.history.isEmpty {
+            EmptyStateView(
+                icon: "clock.arrow.circlepath",
+                title: "История пока пуста",
+                message: "Открытые треды будут появляться здесь. Историю можно отключить в настройках приватности."
+            )
+        } else if displayedHistory.isEmpty {
+            EmptyStateView(
+                icon: "magnifyingglass",
+                title: "Ничего не найдено",
+                message: "Попробуйте изменить запрос или очистить строку поиска."
+            )
+        } else {
+            List {
+                ForEach(displayedHistory) { item in
+                    NavigationLink(value: item.ref) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).lineLimit(2)
+                            HStack(spacing: 6) {
+                                Text("\(displayBoard(item.board)) № \(String(item.num))")
+                                Text("·")
+                                Text(item.date, style: .relative)
                             }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
-                        .onDelete { deleteHistory(at: $0, from: displayedHistory) }
                     }
-                    .listStyle(.insetGrouped)
-                    .scrollContentBackground(.hidden)
-                    .background(Color(uiColor: .systemGroupedBackground))
+                }
+                .onDelete { deleteHistory(at: $0, from: displayedHistory) }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Раздел истории", selection: $section) {
+                    ForEach(HistorySection.allCases) { item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+
+                Group {
+                    switch section {
+                    case .history: historyContent
+                    case .myPosts: MyPostsView(search: $search)
+                    case .replies: MyPostRepliesView(search: $search)
+                    }
                 }
             }
-            .navigationTitle("История")
-            .searchable(text: $search, prompt: "Поиск по истории")
+            .navigationTitle(section.title)
+            .searchable(text: $search, prompt: section.searchPrompt)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if !store.history.isEmpty {
+                if section == .history && !store.history.isEmpty && !disableHistory {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button("Очистить", role: .destructive) { store.history = [] }
                     }
                 }

@@ -134,10 +134,15 @@ struct OfflineArchiveView: View {
                 titleVisibility: .visible
             ) {
                 Button("Удалить (\(selectedEntries.count))", role: .destructive) {
-                    selectedEntries.forEach { downloads.cancel($0.ref) }
-                    archive.remove(selectedEntries)
+                    let entriesToDelete = selectedEntries
                     selectedIDs.removeAll()
                     editMode = .inactive
+                    Task {
+                        for entry in entriesToDelete {
+                            await downloads.cancelAndWait(entry.ref)
+                        }
+                        archive.remove(entriesToDelete)
+                    }
                 }
                 Button("Отмена", role: .cancel) {}
             } message: {
@@ -153,10 +158,15 @@ struct OfflineArchiveView: View {
             ) {
                 Button("Удалить", role: .destructive) {
                     if let pendingDelete {
-                        downloads.cancel(pendingDelete.ref)
-                        archive.remove(pendingDelete)
+                        let entry = pendingDelete
+                        self.pendingDelete = nil
+                        Task {
+                            await downloads.cancelAndWait(entry.ref)
+                            archive.remove(entry)
+                        }
+                    } else {
+                        pendingDelete = nil
                     }
-                    pendingDelete = nil
                 }
                 Button("Отмена", role: .cancel) { pendingDelete = nil }
             } message: {

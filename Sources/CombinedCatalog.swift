@@ -160,10 +160,23 @@ private final class CombinedCatalogVM: ObservableObject {
 }
 
 struct CombinedCatalogView: View {
+    init(
+        selectionKey: String = "combinedCatalogBoards",
+        catalogTitle: String = "Общий каталог",
+        preselectFavorites: Bool = true
+    ) {
+        self.selectionKey = selectionKey
+        self.catalogTitle = catalogTitle
+        self.preselectFavorites = preselectFavorites
+    }
+
     @StateObject private var vm = CombinedCatalogVM()
     @ObservedObject private var store = AppStore.shared
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
-    @AppStorage("combinedCatalogBoards") private var savedSelection = ""
+    @State private var savedSelection = ""
+    let selectionKey: String
+    let catalogTitle: String
+    let preselectFavorites: Bool
     @State private var selectedBoardIDs: Set<String> = []
     @State private var showingBoardPicker = false
     @State private var boardsReady = false
@@ -405,7 +418,7 @@ struct CombinedCatalogView: View {
         .onChange(of: store.hiddenThreads) { _ in scheduleVisibleItemsRebuild() }
         .onChange(of: store.hiddenWords) { _ in scheduleVisibleItemsRebuild() }
         .onChange(of: store.filterRules) { _ in scheduleVisibleItemsRebuild() }
-        .navigationTitle("Общий каталог")
+        .navigationTitle(catalogTitle)
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
             offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить скачанный тред?" : "Скачать тред?",
@@ -469,14 +482,17 @@ struct CombinedCatalogView: View {
                             }
                         }
                     }
-                    Button {
-                        showingBoardPicker = true
-                    } label: {
-                        Label("Выбрать доски", systemImage: "checklist")
-                    }
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                 }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    showingBoardPicker = true
+                } label: {
+                    Image(systemName: "square.stack.3d.up")
+                }
+                .accessibilityLabel("Выбрать доски каталога")
             }
         }
         .sheet(isPresented: $showingBoardPicker, onDismiss: reloadSelected) {
@@ -484,12 +500,13 @@ struct CombinedCatalogView: View {
         }
         .refreshable { await vm.loadCatalogs(for: selectedBoards) }
         .task {
+            savedSelection = UserDefaults.standard.string(forKey: selectionKey) ?? ""
             if selectedBoardIDs.isEmpty, !savedSelection.isEmpty {
                 selectedBoardIDs = Set(savedSelection.split(separator: ",").map(String.init))
             }
             await vm.loadBoards()
             boardsReady = true
-            if selectedBoardIDs.isEmpty {
+            if selectedBoardIDs.isEmpty && preselectFavorites {
                 let favorites = store.favBoards.filter { id in vm.boards.contains { $0.id == id } }
                 selectedBoardIDs = Set(favorites.prefix(5))
             }
@@ -501,6 +518,7 @@ struct CombinedCatalogView: View {
         }
         .onChange(of: selectedBoardIDs) { value in
             savedSelection = value.sorted().joined(separator: ",")
+            UserDefaults.standard.set(savedSelection, forKey: selectionKey)
         }
     }
 
