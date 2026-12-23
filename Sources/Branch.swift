@@ -119,3 +119,39 @@ struct BranchPage: View {
         )
     }
 }
+
+
+/// Единая проверка поискового запроса по содержимому поста и его связям.
+/// Поддерживает обычный текст, точный номер поста и ссылки вида >>123.
+enum ThreadPostSearch {
+    static func matches(_ post: Post, query: String) -> Bool {
+        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return true }
+
+        let referenceQuery: String
+        if value.hasPrefix(">>") {
+            referenceQuery = String(value.dropFirst(2))
+        } else if value.hasPrefix("#") {
+            referenceQuery = String(value.dropFirst())
+        } else {
+            referenceQuery = ""
+        }
+
+        if let number = Int(referenceQuery), number > 0 {
+            return post.refs.contains(number)
+        }
+
+        if let number = Int(value), number > 0, String(number) == value {
+            return post.num == number
+        }
+
+        return post.plain.localizedCaseInsensitiveContains(value)
+            || post.subject.localizedCaseInsensitiveContains(value)
+            || post.name.localizedCaseInsensitiveContains(value)
+            || post.files.contains {
+                $0.name.localizedCaseInsensitiveContains(value)
+                    || $0.path.localizedCaseInsensitiveContains(value)
+                    || $0.id.localizedCaseInsensitiveContains(value)
+            }
+    }
+}

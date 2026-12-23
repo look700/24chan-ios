@@ -97,7 +97,16 @@ struct ThreadView: View {
     private var visiblePosts: [Post] { cachedVisiblePosts }
 
     private func setVisiblePosts(_ posts: [Post]) {
+        // При пересборке фильтра сохраняем текущий результат поиска, если он
+        // остался видимым; иначе безопасно ограничиваем индекс новым диапазоном.
+        let selectedPost = cachedVisiblePosts.indices.contains(searchIndex)
+            ? cachedVisiblePosts[searchIndex].num : nil
         cachedVisiblePosts = posts
+        if let selectedPost, let newIndex = posts.firstIndex(where: { $0.num == selectedPost }) {
+            searchIndex = newIndex
+        } else {
+            searchIndex = min(searchIndex, max(posts.count - 1, 0))
+        }
         var positions: [Int: Int] = [:]
         positions.reserveCapacity(posts.count)
         for (index, post) in posts.enumerated() {
@@ -164,14 +173,9 @@ struct ThreadView: View {
             visible.reserveCapacity(base.count)
             for post in base {
                 guard !Task.isCancelled else { return ([], []) }
-                let matches = post.plain.localizedCaseInsensitiveContains(query)
-                    || post.subject.localizedCaseInsensitiveContains(query)
-                    || post.name.localizedCaseInsensitiveContains(query)
-                    || post.files.contains {
-                        $0.path.localizedCaseInsensitiveContains(query)
-                            || $0.id.localizedCaseInsensitiveContains(query)
-                    }
-                if matches { visible.append(post) }
+                if ThreadPostSearch.matches(post, query: query) {
+                    visible.append(post)
+                }
             }
             return (visible, hiddenIDs)
         }
@@ -697,8 +701,12 @@ struct ThreadView: View {
 
     private func moveSearch(_ delta: Int, proxy: ScrollViewProxy) {
         let count = visiblePosts.count
-        guard count > 0 else { return }
-        searchIndex = (searchIndex + delta + count) % count
+        guard count > 0 else {
+            searchIndex = 0
+            return
+        }
+        let current = min(max(searchIndex, 0), count - 1)
+        searchIndex = (current + delta + count) % count
         let target = visiblePosts[searchIndex].num
         withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .top) }
     }
