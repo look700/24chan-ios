@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct CombinedCatalogItem: Identifiable {
+private struct CombinedCatalogItem: Identifiable, Sendable {
     let board: Board
     let thread: CatalogThread
     var id: String { "\(board.id)/\(thread.num)" }
@@ -10,7 +10,7 @@ private struct CombinedCatalogItem: Identifiable {
     }
 }
 
-private struct CombinedCatalogResult {
+private struct CombinedCatalogResult: Sendable {
     let board: Board
     let threads: [CatalogThread]
     let error: String?
@@ -85,7 +85,7 @@ private final class CombinedCatalogVM: ObservableObject {
         }
         failedBoards = []
         usedOfflineCache = false
-        var collectedItems: [CombinedCatalogItem] = []
+        var collectedResults: [CombinedCatalogResult] = []
         var collectedFailedBoards: [String] = []
         var loadedOfflineCache = false
 
@@ -129,13 +129,11 @@ private final class CombinedCatalogVM: ObservableObject {
                     break
                 }
 
+                collectedResults.append(result)
                 if result.error != nil {
                     collectedFailedBoards.append(result.board.id)
                 }
                 if result.usedCache { loadedOfflineCache = true }
-                collectedItems.append(contentsOf: result.threads.map {
-                    CombinedCatalogItem(board: result.board, thread: $0)
-                })
 
                 if let next = iterator.next() {
                     enqueue(next, into: &group)
@@ -144,15 +142,33 @@ private final class CombinedCatalogVM: ObservableObject {
         }
 
         guard request == generation, !Task.isCancelled else { return }
-        collectedItems.sort {
-            if $0.thread.timestamp != $1.thread.timestamp {
-                return $0.thread.timestamp > $1.thread.timestamp
+        let processingTask = Task.detached(priority: .userInitiated) { () -> [CombinedCatalogItem] in
+            var result: [CombinedCatalogItem] = []
+            let total = collectedResults.reduce(0) { $0 + $1.threads.count }
+            result.reserveCapacity(total)
+            for boardResult in collectedResults {
+                guard !Task.isCancelled else { return [] }
+                result.append(contentsOf: boardResult.threads.map {
+                    CombinedCatalogItem(board: boardResult.board, thread: $0)
+                })
             }
-            return $0.thread.num > $1.thread.num
+            result.sort {
+                if $0.thread.timestamp != $1.thread.timestamp {
+                    return $0.thread.timestamp > $1.thread.timestamp
+                }
+                return $0.thread.num > $1.thread.num
+            }
+            return result
         }
-        // Публикуем результат одной пачкой: не заставляем SwiftUI перестраивать
-        // и повторно фильтровать общий каталог после каждого ответа доски.
-        items = collectedItems
+        let processedItems = await withTaskCancellationHandler {
+            await processingTask.value
+        } onCancel: {
+            processingTask.cancel()
+        }
+        guard request == generation, !Task.isCancelled else { return }
+        // Тяжёлое преобразование и сортировка не блокируют главный поток.
+        // В SwiftUI публикуем итог одним обновлением после проверки поколения.
+        items = processedItems
         itemsRevision += 1
         failedBoards = collectedFailedBoards
         usedOfflineCache = loadedOfflineCache
