@@ -41,4 +41,37 @@ final class BookmarkFolderTests: XCTestCase {
             ["b/1": "folder-a", "b/3": "folder-a"]
         )
     }
+    func testReloadPersistsCleanupOfStaleFolderAssignments() throws {
+        let defaults = UserDefaults.standard
+        let keys = ["bookmarkedThreads", "bookmarkFolders", "bookmarkFolderAssignments", "favThreads"]
+        let previous = Dictionary(uniqueKeysWithValues: keys.map { ($0, defaults.object(forKey: $0) as Any?) })
+        defer {
+            for key in keys {
+                if let value = previous[key] ?? nil { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+            AppStore.shared.reload()
+            AppStore.flushPersistence()
+        }
+
+        let bookmarks = [FavThread(board: "b", num: 1, title: "Сохранённый")]
+        let folders = [BookmarkFolder(id: "folder-a", name: "Работа")]
+        let assignments = [
+            "b/1": "folder-a",
+            "b/2": "folder-a",
+            "b/3": "missing-folder"
+        ]
+        defaults.set(try JSONEncoder().encode(bookmarks), forKey: "bookmarkedThreads")
+        defaults.set(try JSONEncoder().encode(folders), forKey: "bookmarkFolders")
+        defaults.set(try JSONEncoder().encode(assignments), forKey: "bookmarkFolderAssignments")
+        defaults.set(try JSONEncoder().encode([FavThread]()), forKey: "favThreads")
+
+        AppStore.shared.reload()
+        AppStore.flushPersistence()
+
+        XCTAssertEqual(AppStore.shared.bookmarkFolderAssignments, ["b/1": "folder-a"])
+        let persisted = try XCTUnwrap(defaults.data(forKey: "bookmarkFolderAssignments"))
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: persisted), ["b/1": "folder-a"])
+    }
+
 }

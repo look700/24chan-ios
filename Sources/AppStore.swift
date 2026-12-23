@@ -149,6 +149,7 @@ final class AppStore: ObservableObject {
         bookmarkedThreads = AppStore.load("bookmarkedThreads", [FavThread]())
         bookmarkFolders = AppStore.load("bookmarkFolders", [BookmarkFolder]())
         bookmarkFolderAssignments = AppStore.load("bookmarkFolderAssignments", [String: String]())
+        let loadedFolderAssignments = bookmarkFolderAssignments
         threadCollections = AppStore.load("threadCollections", [ThreadCollection]())
 
         // Переносим прежнее избранное тредов в закладки, сохраняя уже
@@ -178,6 +179,10 @@ final class AppStore: ObservableObject {
         favoriteBoardGroups = AppStore.load("favoriteBoardGroups", [String: String]())
         favoriteGroupNames = AppStore.load("favoriteGroupNames", [String]())
         isReloading = false
+
+        if bookmarkFolderAssignments != loadedFolderAssignments {
+            AppStore.save(bookmarkFolderAssignments, "bookmarkFolderAssignments")
+        }
 
         // Очередь последовательная: новая закладочная версия записывается
         // до удаления устаревшего ключа, поэтому данные не теряются.
