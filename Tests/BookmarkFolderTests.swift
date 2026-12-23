@@ -15,4 +15,10 @@ final class BookmarkFolderTests: XCTestCase {
         XCTAssertEqual(folder.id, renamed.id)
         XCTAssertNotEqual(folder.name, renamed.name)
     }
+    
+    func testFolderNameComparisonIsCaseInsensitive() {
+        let names = ["Работа", "дом"]
+        XCTAssertTrue(names.contains { $0.caseInsensitiveCompare("РАБОТА") == .orderedSame })
+        XCTAssertFalse(names.contains { $0.caseInsensitiveCompare("игры") == .orderedSame })
+    }
 }

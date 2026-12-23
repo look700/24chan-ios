@@ -112,6 +112,12 @@ struct OpenThreadsView: View {
                     ToolbarItemGroup(placement: .navigationBarTrailing) {
                         if isSelecting {
                             Menu {
+                                Button("Выбрать все на экране") {
+                                    selectedBookmarkIDs = Set(displayedThreads.map(\.id))
+                                }
+                                Button("Снять выделение") { selectedBookmarkIDs.removeAll() }
+                                    .disabled(selectedBookmarkIDs.isEmpty)
+                                Divider()
                                 Button("Без папки") { moveSelected(to: nil) }
                                 if !store.bookmarkFolders.isEmpty {
                                     Divider()
@@ -300,13 +306,23 @@ struct OpenThreadsView: View {
                                 Image(systemName: selectedBookmarkIDs.contains(thread.id) ? "checkmark.circle.fill" : "circle")
                                     .font(.title3)
                                     .foregroundStyle(selectedBookmarkIDs.contains(thread.id) ? Color.accentColor : Color.secondary)
-                                BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
+                                BookmarkedThreadRow(
+                                    thread: thread,
+                                    activity: activityByID[thread.id],
+                                    folderName: store.bookmarkFolders.first(where: { $0.id == store.bookmarkFolderAssignments[thread.id] })?.name,
+                                    isSelecting: true
+                                )
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     } else {
-                        BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
+                        BookmarkedThreadRow(
+                            thread: thread,
+                            activity: activityByID[thread.id],
+                            folderName: store.bookmarkFolders.first(where: { $0.id == store.bookmarkFolderAssignments[thread.id] })?.name,
+                            isSelecting: false
+                        )
                     }
                 }
                 .onDelete { if !isSelecting { delete(at: $0, from: displayedThreads) } }
@@ -321,42 +337,59 @@ struct OpenThreadsView: View {
 private struct BookmarkedThreadRow: View {
     let thread: FavThread
     let activity: SavedThreadRecord?
+    let folderName: String?
+    let isSelecting: Bool
 
-    var body: some View {
-        NavigationLink(value: thread.ref) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(thread.title.isEmpty ? "Тред №\(thread.num)" : thread.title)
-                        .lineLimit(2)
-                    Text("/\(thread.board)/ · № \(thread.num)")
-                        .font(.caption.monospacedDigit())
+    private var rowContent: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(thread.title.isEmpty ? "Тред №\(thread.num)" : thread.title)
+                    .lineLimit(2)
+                Text("/\(thread.board)/ · № \(thread.num)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Image(systemName: activity?.activityStatus.symbol ?? "questionmark.circle")
+                    Text(activity?.activityStatus.title ?? "Нет данных")
+                    if let lastActivity = activity?.lastActivity {
+                        Text("·")
+                        Text(lastActivity, style: .relative)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(activity?.activityStatus == .active ? Color.green : Color.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                if let folderName {
+                    Label(folderName, systemImage: "folder")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    HStack(spacing: 5) {
-                        Image(systemName: activity?.activityStatus.symbol ?? "questionmark.circle")
-                        Text(activity?.activityStatus.title ?? "Нет данных")
-                        if let lastActivity = activity?.lastActivity {
-                            Text("·")
-                            Text(lastActivity, style: .relative)
-                        }
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(activity?.activityStatus == .active ? Color.green : Color.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                }
-                Spacer(minLength: 4)
-                if let count = activity?.unreadCount, count > 0 {
-                    Text("+\(count)")
-                        .font(.caption2.bold().monospacedDigit())
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(Color.accentColor.opacity(0.14), in: Capsule())
-                        .fixedSize()
-                        .accessibilityLabel("\(count) новых ответов")
                 }
             }
-            .contentShape(Rectangle())
+            Spacer(minLength: 4)
+            if let count = activity?.unreadCount, count > 0 {
+                Text("+\(count)")
+                    .font(.caption2.bold().monospacedDigit())
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    .fixedSize()
+                    .accessibilityLabel("\(count) новых ответов")
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if isSelecting {
+            rowContent
+        } else {
+            NavigationLink(value: thread.ref) {
+                rowContent
+            }
         }
     }
 }

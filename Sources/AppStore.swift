@@ -85,7 +85,14 @@ final class AppStore: ObservableObject {
             if !isReloading { AppStore.save(bookmarkedThreads, "bookmarkedThreads") }
         }
     }
-    @Published var bookmarkFolders: [BookmarkFolder] = [] {\n        didSet { if !isReloading { AppStore.save(bookmarkFolders, "bookmarkFolders") } }\n    }\n    /// Назначения хранятся отдельно от закладок, чтобы не менять формат старых записей.\n    @Published var bookmarkFolderAssignments: [String: String] = [:] {\n        didSet { if !isReloading { AppStore.save(bookmarkFolderAssignments, "bookmarkFolderAssignments") } }\n    }\n    @Published var history: [HistoryEntry] = [] {
+    @Published var bookmarkFolders: [BookmarkFolder] = [] {
+        didSet { if !isReloading { AppStore.save(bookmarkFolders, "bookmarkFolders") } }
+    }
+    /// Назначения хранятся отдельно от закладок, чтобы не менять формат старых записей.
+    @Published var bookmarkFolderAssignments: [String: String] = [:] {
+        didSet { if !isReloading { AppStore.save(bookmarkFolderAssignments, "bookmarkFolderAssignments") } }
+    }
+    @Published var history: [HistoryEntry] = [] {
         didSet { if !isReloading { AppStore.save(history, "history") } }
     }
     @Published var hiddenWords: [String] = [] {
@@ -123,6 +130,8 @@ final class AppStore: ObservableObject {
         pinnedBoards = AppStore.load("pinnedBoards", [String]())
         recentBoards = AppStore.load("recentBoards", [String]())
         bookmarkedThreads = AppStore.load("bookmarkedThreads", [FavThread]())
+        bookmarkFolders = AppStore.load("bookmarkFolders", [BookmarkFolder]())
+        bookmarkFolderAssignments = AppStore.load("bookmarkFolderAssignments", [String: String]())
 
         // Переносим прежнее избранное тредов в закладки, сохраняя уже
         // существующие закладки и не создавая дублей.
@@ -268,7 +277,9 @@ final class AppStore: ObservableObject {
 
     func toggleBookmarkedThread(_ ref: ThreadRef) {
         if let index = bookmarkedThreads.firstIndex(where: { $0.board == ref.board && $0.num == ref.num }) {
+            let id = bookmarkedThreads[index].id
             bookmarkedThreads.remove(at: index)
+            bookmarkFolderAssignments.removeValue(forKey: id)
         } else {
             bookmarkedThreads.insert(FavThread(board: ref.board, num: ref.num, title: ref.title), at: 0)
         }
@@ -276,6 +287,50 @@ final class AppStore: ObservableObject {
 
     func clearBookmarkedThreads() {
         bookmarkedThreads = []
+        bookmarkFolderAssignments = [:]
+    }
+
+    @discardableResult
+    func createBookmarkFolder(_ rawName: String) -> BookmarkFolder? {
+        guard let name = BookmarkFolder.normalizedName(rawName),
+              !bookmarkFolders.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            return nil
+        }
+        let folder = BookmarkFolder(name: name)
+        bookmarkFolders.append(folder)
+        return folder
+    }
+
+    @discardableResult
+    func renameBookmarkFolder(_ id: String, to rawName: String) -> Bool {
+        guard let name = BookmarkFolder.normalizedName(rawName),
+              !bookmarkFolders.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }),
+              let index = bookmarkFolders.firstIndex(where: { $0.id == id }) else { return false }
+        bookmarkFolders[index].name = name
+        return true
+    }
+
+    /// Закладки при удалении папки сохраняются и становятся нераспределёнными.
+    func deleteBookmarkFolder(_ id: String) {
+        bookmarkFolders.removeAll { $0.id == id }
+        bookmarkFolderAssignments = bookmarkFolderAssignments.filter { $0.value != id }
+    }
+
+    func assignBookmarks(_ threadIDs: Set<String>, to folderID: String?) {
+        guard !threadIDs.isEmpty else { return }
+        let validFolderID = folderID.flatMap { id in
+            bookmarkFolders.contains(where: { $0.id == id }) ? id : nil
+        }
+        var assignments = bookmarkFolderAssignments
+        let validBookmarkIDs = Set(bookmarkedThreads.map(\.id))
+        for id in threadIDs where validBookmarkIDs.contains(id) {
+            if let validFolderID {
+                assignments[id] = validFolderID
+            } else {
+                assignments.removeValue(forKey: id)
+            }
+        }
+        bookmarkFolderAssignments = assignments
     }
 
     // MARK: История
