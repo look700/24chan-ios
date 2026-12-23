@@ -57,6 +57,8 @@ final class OfflineDownloadManager: ObservableObject {
     @Published var preparationError: String?
     private var controls: [String: ArchiveDownloadControl] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
+    // Не позволяет запоздавшим callback старой загрузки менять прогресс повторной загрузки того же треда.
+    private var jobGenerations: [String: UUID] = [:]
 
     private init() {}
 
@@ -114,7 +116,9 @@ final class OfflineDownloadManager: ObservableObject {
             jobs.removeValue(forKey: id)
         }
         let control = ArchiveDownloadControl()
+        let generation = UUID()
         controls[id] = control
+        jobGenerations[id] = generation
         jobs[id] = OfflineDownloadJob(ref: ref, startedAt: Date())
         let progressThrottle = ArchiveProgressThrottle()
         tasks[id] = Task { [weak self] in
@@ -132,22 +136,30 @@ final class OfflineDownloadManager: ObservableObject {
                         // отдельную MainActor-задачу для каждого callback: обновляем
                         // интерфейс не чаще ~8 раз в секунду, но всегда публикуем границы файлов.
                         guard progressThrottle.shouldEmit(force: value.currentFileName == nil) else { return }
-                        Task { @MainActor [weak self] in self?.update(id: id, progress: value) }
+                        Task { @MainActor [weak self] in
+                            self?.update(id: id, generation: generation, progress: value)
+                        }
                     }
                 )
+                guard self.jobGenerations[id] == generation else { return }
                 OfflineArchiveStore.shared.add(ref)
                 self.jobs.removeValue(forKey: id)
                 self.controls.removeValue(forKey: id)
                 self.tasks.removeValue(forKey: id)
+                self.jobGenerations.removeValue(forKey: id)
             } catch is CancellationError {
+                guard self.jobGenerations[id] == generation else { return }
                 self.jobs.removeValue(forKey: id)
                 self.controls.removeValue(forKey: id)
                 self.tasks.removeValue(forKey: id)
+                self.jobGenerations.removeValue(forKey: id)
             } catch {
+                guard self.jobGenerations[id] == generation else { return }
                 self.jobs[id]?.error = error.localizedDescription
                 self.jobs[id]?.isPaused = false
                 self.controls.removeValue(forKey: id)
                 self.tasks.removeValue(forKey: id)
+                self.jobGenerations.removeValue(forKey: id)
             }
         }
     }
@@ -201,8 +213,8 @@ final class OfflineDownloadManager: ObservableObject {
         start(ref)
     }
 
-    private func update(id: String, progress: ArchiveDownloadProgress) {
-        guard jobs[id] != nil else { return }
+    private func update(id: String, generation: UUID, progress: ArchiveDownloadProgress) {
+        guard jobGenerations[id] == generation, jobs[id] != nil else { return }
         jobs[id]?.completedResources = progress.completedResources
         jobs[id]?.totalResources = progress.totalResources
         jobs[id]?.bytesWritten = progress.bytesWritten
