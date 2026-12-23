@@ -37,13 +37,20 @@ final class ReadStore {
 
     private func key(_ board: String, _ num: Int) -> String { "\(board)/\(num)" }
 
-    func lastRead(board: String, num: Int) -> Int? { data[key(board, num)] }
+    func lastRead(board: String, num: Int) -> Int? {
+        guard !PrivacyMode.isEnabled else { return nil }
+        return data[key(board, num)]
+    }
 
-    func isVisited(board: String, num: Int) -> Bool { data[key(board, num)] != nil }
+    func isVisited(board: String, num: Int) -> Bool {
+        guard !PrivacyMode.isEnabled else { return false }
+        return data[key(board, num)] != nil
+    }
 
     /// Номер поста, на котором пользователь остановился, включая прокрутку назад.
     func scrollPosition(board: String, num: Int) -> Int? {
-        positions[key(board, num)]
+        guard !PrivacyMode.isEnabled else { return nil }
+        return positions[key(board, num)]
     }
 
     func setScrollPosition(board: String, num: Int, post: Int) {

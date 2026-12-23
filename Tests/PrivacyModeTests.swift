@@ -69,6 +69,39 @@ final class PrivacyModeTests: XCTestCase {
         XCTAssertTrue(MyPosts.contains(board: board, num: postNumber))
     }
 
+    func testReadMarkersAreNotExposedInPrivacyMode() throws {
+        let defaults = UserDefaults.standard
+        let previousPrivacy = defaults.object(forKey: "paranoia")
+        let previousProgress = defaults.data(forKey: "readProgress")
+        let previousPositions = defaults.data(forKey: "threadScrollPositions")
+        let board = "privacy-read-\(UUID().uuidString)"
+        let key = "\(board)/123"
+
+        defer {
+            if let previousPrivacy { defaults.set(previousPrivacy, forKey: "paranoia") }
+            else { defaults.removeObject(forKey: "paranoia") }
+            if let previousProgress { defaults.set(previousProgress, forKey: "readProgress") }
+            else { defaults.removeObject(forKey: "readProgress") }
+            if let previousPositions { defaults.set(previousPositions, forKey: "threadScrollPositions") }
+            else { defaults.removeObject(forKey: "threadScrollPositions") }
+            ReadStore.shared.reload()
+        }
+
+        defaults.set(try JSONEncoder().encode([key: 456]), forKey: "readProgress")
+        defaults.set(try JSONEncoder().encode([key: 321]), forKey: "threadScrollPositions")
+        defaults.set(false, forKey: "paranoia")
+        ReadStore.shared.reload()
+
+        XCTAssertEqual(ReadStore.shared.lastRead(board: board, num: 123), 456)
+        XCTAssertTrue(ReadStore.shared.isVisited(board: board, num: 123))
+        XCTAssertEqual(ReadStore.shared.scrollPosition(board: board, num: 123), 321)
+
+        defaults.set(true, forKey: "paranoia")
+        XCTAssertNil(ReadStore.shared.lastRead(board: board, num: 123))
+        XCTAssertFalse(ReadStore.shared.isVisited(board: board, num: 123))
+        XCTAssertNil(ReadStore.shared.scrollPosition(board: board, num: 123))
+    }
+
     func testReadProgressFlushDoesNotWriteInPrivacyMode() {
         let defaults = UserDefaults.standard
         let previousPrivacy = defaults.object(forKey: "paranoia")
