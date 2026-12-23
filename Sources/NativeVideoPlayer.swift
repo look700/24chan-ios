@@ -93,11 +93,11 @@ private final class NativePlaybackController: ObservableObject {
                             toleranceAfter: .zero
                         ) { [weak self] finished in
                             DispatchQueue.main.async {
-                                guard let self, finished,
+                                guard let self,
                                       self.generation == session,
                                       self.activeURL == url,
                                       self.player.currentItem === item else { return }
-                                self.lastPersistedSecond = Int(resume)
+                                if finished { self.lastPersistedSecond = Int(resume) }
                                 self.player.playImmediately(atRate: Float(self.speed))
                                 self.refreshTime()
                             }

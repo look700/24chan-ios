@@ -215,15 +215,6 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.canSeek = source.isSeekable
                 self.applyMute()
                 self.applyRate()
-                if !self.didRestorePosition, self.durationSeconds > 0 {
-                    self.didRestorePosition = true
-                    if let url = self.activeURL,
-                       let resume = PlaybackMemory.position(for: url),
-                       self.durationSeconds > resume + 5 {
-                        self.player.position = Float(resume / self.durationSeconds)
-                        self.lastPersistedSecond = Int(resume)
-                    }
-                }
                 self.refreshProgress()
             case .paused:
                 self.isBuffering = false
@@ -276,6 +267,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func refreshProgress() {
         guard activeURL != nil, player.media != nil else { return }
+        restorePlaybackPositionIfNeeded()
         let fraction = Double(player.position)
         let current = player.time.stringValue
         let total = player.media?.length.stringValue ?? "0:00"
@@ -298,6 +290,24 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             break
         }
         persistPlaybackPosition()
+    }
+
+    private func restorePlaybackPositionIfNeeded() {
+        guard !didRestorePosition,
+              let url = activeURL,
+              durationSeconds > 0 else { return }
+        guard let resume = PlaybackMemory.position(for: url) else {
+            didRestorePosition = true
+            return
+        }
+        guard durationSeconds > resume + 5 else {
+            didRestorePosition = true
+            return
+        }
+        guard player.isSeekable else { return }
+        didRestorePosition = true
+        player.position = Float(resume / durationSeconds)
+        lastPersistedSecond = Int(resume)
     }
 
     private func persistPlaybackPosition(force: Bool = false) {
