@@ -192,7 +192,7 @@ struct ThreadView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            content
+            content(proxy: proxy)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
                         if searchPresented { threadSearchField }
@@ -540,7 +540,7 @@ struct ThreadView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(proxy: ScrollViewProxy) -> some View {
         if vm.posts.isEmpty && vm.loading {
             ProgressView("Загрузка…")
         } else if vm.posts.isEmpty, let e = vm.error {
