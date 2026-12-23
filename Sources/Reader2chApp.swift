@@ -27,6 +27,7 @@ struct RootView: View {
     @AppStorage("disableAnimations") private var noAnimations = false
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("tabOrder") private var tabOrder = AppTab.defaultOrder
+    @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @State private var selectedTab: AppTab = .boards
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @Environment(\.scenePhase) private var phase
@@ -54,7 +55,9 @@ struct RootView: View {
             result.insert(.favorites, at: insertionIndex)
         }
         for tab in AppTab.allCases where !result.contains(tab) { result.append(tab) }
-        return result
+        let hidden = Set(hiddenTabs.split(separator: ",").map(String.init))
+        let visible = result.filter { $0 == .settings || !hidden.contains($0.rawValue) }
+        return visible.isEmpty ? [.settings] : visible
     }
 
     @ViewBuilder
@@ -132,7 +135,12 @@ struct RootView: View {
             if disabled {
                 AppStore.shared.history = []
                 OpenThreadStore.shared.closeAll()
-                if selectedTab == .history { selectedTab = .boards }
+                if selectedTab == .history { selectedTab = orderedTabs.first ?? .settings }
+            }
+        }
+        .onChange(of: hiddenTabs) { _ in
+            if !orderedTabs.contains(selectedTab) {
+                selectedTab = orderedTabs.first ?? .settings
             }
         }
         .task {

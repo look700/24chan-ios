@@ -254,7 +254,7 @@ struct ThreadView: View {
                     }
                 }
                 .background {
-                    if FourChan.isFour(ref.board) && !ref.isOffline {
+                    if FourChan.isFour(ref.board) {
                         if #available(iOS 18.0, *) {
                             TranslateHost(
                                 requests: pendingRequests,
@@ -339,7 +339,7 @@ struct ThreadView: View {
                                 Label("Показывать скрытые фильтрами", systemImage: "eye")
                             }
 
-                            if FourChan.isFour(ref.board) && !ref.isOffline {
+                            if FourChan.isFour(ref.board) {
                                 Button {
                                     toggleTranslation()
                                 } label: {

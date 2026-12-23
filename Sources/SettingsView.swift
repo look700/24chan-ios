@@ -506,8 +506,13 @@ struct HiddenWordsView: View {
 
 struct TabOrderSettingsView: View {
     @AppStorage("tabOrder") private var storedOrder = AppTab.defaultOrder
+    @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @AppStorage("disableHistory") private var disableHistory = false
     @State private var order = AppTab.allCases
+
+    private var hidden: Set<String> {
+        Set(hiddenTabs.split(separator: ",").map(String.init))
+    }
 
     var body: some View {
         List {
@@ -519,10 +524,22 @@ struct TabOrderSettingsView: View {
                             .foregroundStyle(.secondary)
                         Text(tab.title)
                         Spacer()
-                        if tab == .history && disableHistory {
-                            Text("Отключена")
+                        if tab == .settings {
+                            Text("Всегда доступна")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        } else {
+                            Toggle("Показывать вкладку \(tab.title)", isOn: Binding(
+                                get: { !hidden.contains(tab.rawValue) && !(tab == .history && disableHistory) },
+                                set: { isVisible in
+                                    var updated = hidden
+                                    if isVisible { updated.remove(tab.rawValue) }
+                                    else { updated.insert(tab.rawValue) }
+                                    hiddenTabs = updated.sorted().joined(separator: ",")
+                                }
+                            ))
+                            .labelsHidden()
+                            .disabled(tab == .history && disableHistory)
                         }
                     }
                     .opacity(tab == .history && disableHistory ? 0.45 : 1)
