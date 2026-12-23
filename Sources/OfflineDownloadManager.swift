@@ -48,6 +48,31 @@ struct OfflineDownloadJob: Identifiable {
     }
 }
 
+struct OfflineDownloadRecoveryRecord: Codable, Equatable, Sendable {
+    let board: String
+    let num: Int
+    let title: String
+    let startedAt: Date
+
+    var id: String { "\(board)/\(num)" }
+    var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
+
+    init(ref: ThreadRef, startedAt: Date) {
+        self.board = ref.board
+        self.num = ref.num
+        self.title = ref.title
+        self.startedAt = startedAt
+    }
+
+    var interruptedJob: OfflineDownloadJob {
+        OfflineDownloadJob(
+            ref: ref,
+            startedAt: startedAt,
+            error: "Загрузка была прервана закрытием приложения. Нажмите «Повторить»."
+        )
+    }
+}
+
 @MainActor
 final class OfflineDownloadManager: ObservableObject {
     static let shared = OfflineDownloadManager()
@@ -59,8 +84,25 @@ final class OfflineDownloadManager: ObservableObject {
     private var tasks: [String: Task<Void, Never>] = [:]
     // Не позволяет запоздавшим callback старой загрузки менять прогресс повторной загрузки того же треда.
     private var jobGenerations: [String: UUID] = [:]
+    private static let recoveryStorageKey = "offlineDownloadRecovery"
 
-    private init() {}
+    private init() {
+        guard let data = UserDefaults.standard.data(forKey: Self.recoveryStorageKey),
+              let saved = try? JSONDecoder().decode([OfflineDownloadRecoveryRecord].self, from: data) else { return }
+        // После перезапуска сетевые задачи уже не существуют. Показываем их как
+        // прерванные, чтобы пользователь мог безопасно запустить загрузку повторно.
+        for record in saved where jobs[record.id] == nil {
+            jobs[record.id] = record.interruptedJob
+        }
+    }
+
+    private func persistRecoverableJobs() {
+        let records = jobs.values
+            .map { OfflineDownloadRecoveryRecord(ref: $0.ref, startedAt: $0.startedAt) }
+            .sorted { $0.startedAt < $1.startedAt }
+        guard let data = try? JSONEncoder().encode(records) else { return }
+        UserDefaults.standard.set(data, forKey: Self.recoveryStorageKey)
+    }
 
     var activeCount: Int { jobs.values.filter { $0.error == nil }.count }
 
@@ -120,6 +162,7 @@ final class OfflineDownloadManager: ObservableObject {
         controls[id] = control
         jobGenerations[id] = generation
         jobs[id] = OfflineDownloadJob(ref: ref, startedAt: Date())
+        persistRecoverableJobs()
         let progressThrottle = ArchiveProgressThrottle()
         tasks[id] = Task { [weak self] in
             guard let self else { return }
@@ -147,12 +190,14 @@ final class OfflineDownloadManager: ObservableObject {
                 self.controls.removeValue(forKey: id)
                 self.tasks.removeValue(forKey: id)
                 self.jobGenerations.removeValue(forKey: id)
+                self.persistRecoverableJobs()
             } catch is CancellationError {
                 guard self.jobGenerations[id] == generation else { return }
                 self.jobs.removeValue(forKey: id)
                 self.controls.removeValue(forKey: id)
                 self.tasks.removeValue(forKey: id)
                 self.jobGenerations.removeValue(forKey: id)
+                self.persistRecoverableJobs()
             } catch {
                 guard self.jobGenerations[id] == generation else { return }
                 self.jobs[id]?.error = error.localizedDescription
@@ -160,6 +205,7 @@ final class OfflineDownloadManager: ObservableObject {
                 self.controls.removeValue(forKey: id)
                 self.tasks.removeValue(forKey: id)
                 self.jobGenerations.removeValue(forKey: id)
+                self.persistRecoverableJobs()
             }
         }
     }
@@ -180,6 +226,7 @@ final class OfflineDownloadManager: ObservableObject {
         guard jobs[id] != nil else { return }
         guard jobs[id]?.error == nil else {
             jobs.removeValue(forKey: id)
+            persistRecoverableJobs()
             return
         }
         jobs[id]?.isCancelling = true
