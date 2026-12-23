@@ -37,6 +37,11 @@ final class ReadStore {
 
     private func key(_ board: String, _ num: Int) -> String { "\(board)/\(num)" }
 
+    /// Value snapshot used by the saved-thread library; callers cannot mutate persisted progress.
+    func libraryProgressSnapshot() -> (lastRead: [String: Int], scrollPositions: [String: Int]) {
+        (data, positions)
+    }
+
     func lastRead(board: String, num: Int) -> Int? {
         guard !PrivacyMode.isEnabled else { return nil }
         return data[key(board, num)]

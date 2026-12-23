@@ -13,8 +13,8 @@ struct OpenThreadsView: View {
     @State private var confirmClearBookmarks = false
     @AppStorage("openThreadSort") private var sortMode = 0
 
-    private var activityByID: [String: OpenThreadEntry] {
-        Dictionary(tabs.threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private var activityByID: [String: SavedThreadRecord] {
+        SavedThreadLibrary.snapshot().byID
     }
 
     private var filtered: [FavThread] {
@@ -144,7 +144,7 @@ struct OpenThreadsView: View {
 
 private struct BookmarkedThreadRow: View {
     let thread: FavThread
-    let activity: OpenThreadEntry?
+    let activity: SavedThreadRecord?
 
     var body: some View {
         NavigationLink(value: thread.ref) {
