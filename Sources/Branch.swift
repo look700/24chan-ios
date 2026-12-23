@@ -63,6 +63,10 @@ struct BranchPage: View {
     @AppStorage("expandPosts") private var expandPosts = false
 
     private var replyNums: [Int] { lookup.replies[node.num] ?? [] }
+    private var quoteTargets: [Int] {
+        guard let post = lookup.byNum[node.num] else { return [] }
+        return Array(post.refs.suffix(8).reversed())
+    }
 
     var body: some View {
         ScrollView {
@@ -74,6 +78,35 @@ struct BranchPage: View {
                             .foregroundStyle(.secondary)
                     }
                     row(root, showReplies: node.mode == .post)
+
+                    if !quoteTargets.isEmpty {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Цитирует посты")
+                                .font(.caption.bold())
+                                .foregroundStyle(.secondary)
+                            ForEach(quoteTargets, id: \\.self) { number in
+                                Button {
+                                    push(BranchNode(num: number, mode: .post))
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "arrow.turn.up.left")
+                                        Text("Перейти к № \\(number)")
+                                        Spacer()
+                                        if lookup.byNum[number] == nil {
+                                            Text("вне треда")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                    }
 
                     if node.mode == .replies {
                         Text("Ответы: \(replyNums.count)")

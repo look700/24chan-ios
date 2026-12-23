@@ -42,7 +42,7 @@ final class MyPostReplyTrackingTests: XCTestCase {
 
 
 final class ThreadPostSearchTests: XCTestCase {
-    private func makePost(num: Int, plain: String, refs: [Int]) -> Post {
+    private func makePost(num: Int, plain: String) -> Post {
         let json: [String: Any] = [
             "num": num,
             "comment": plain,
@@ -52,20 +52,17 @@ final class ThreadPostSearchTests: XCTestCase {
             "files": []
         ]
         let data = try! JSONSerialization.data(withJSONObject: json)
-        var post = try! JSONDecoder().decode(Post.self, from: data)
-        // refs извлекаются из HTML, поэтому для изолированной проверки поиска
-        // используем декодированный пост с обычным текстом ниже.
-        return post
+        return try! JSONDecoder().decode(Post.self, from: data)
     }
 
     func testSearchMatchesExactPostNumberAndQuotedPostNumber() {
-        let post = makePost(num: 205, plain: "Ответ", refs: [])
+        let post = makePost(num: 205, plain: "Ответ")
         XCTAssertTrue(ThreadPostSearch.matches(post, query: "205"))
         XCTAssertFalse(ThreadPostSearch.matches(post, query: "206"))
     }
 
     func testSearchMatchesTextCaseInsensitively() {
-        let post = makePost(num: 205, plain: "Hello World", refs: [])
+        let post = makePost(num: 205, plain: "Hello World")
         XCTAssertTrue(ThreadPostSearch.matches(post, query: "hello"))
     }
 }
