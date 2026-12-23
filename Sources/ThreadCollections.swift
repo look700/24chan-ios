@@ -31,11 +31,7 @@ struct FavoriteThreadCollectionsView: View {
         List {
             Section {
                 NavigationLink {
-                    CombinedCatalogView(
-                        selectionKey: "favoriteCatalogBoards",
-                        catalogTitle: "Общий каталог",
-                        preselectFavorites: false
-                    )
+                    CombinedCatalogView()
                 } label: {
                     Label("Общий каталог по доскам", systemImage: "square.grid.3x3")
                 }
