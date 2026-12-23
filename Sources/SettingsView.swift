@@ -213,6 +213,11 @@ private struct SettingsCategoryView: View {
                 if category == .data {
                     Group {
                 Section("Данные") {
+                    NavigationLink {
+                        StorageManagementView()
+                    } label: {
+                        Label("Управление хранилищем", systemImage: "externaldrive")
+                    }
                     Button {
                         guard !clearingCache else { return }
                         clearingCache = true

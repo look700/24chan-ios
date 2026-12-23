@@ -240,6 +240,36 @@ enum DiskCache {
         maintenanceLock.unlock()
     }
 
+
+    /// Очищает только известные временные/перестраиваемые разделы.
+    /// Постоянные офлайн-архивы намеренно исключены из белого списка.
+    @discardableResult
+    static func clearCacheBucket(_ bucket: String) -> Bool {
+        let clearableBuckets: Set<String> = ["img", "threads", "catalog", "boards"]
+        guard clearableBuckets.contains(bucket) else { return false }
+
+        clearLock.lock()
+        defer { clearLock.unlock() }
+        if persistentBuckets.contains(bucket) { ensureOfflineRoot() }
+
+        let directory = root(for: bucket).appendingPathComponent(bucket, isDirectory: true)
+        folderLock.lock()
+        defer { folderLock.unlock() }
+
+        do {
+            try FileManager.default.removeItem(at: directory)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            createdFolders.insert(bucket)
+            maintenanceLock.lock()
+            writesSincePrune[bucket] = 0
+            maintenanceLock.unlock()
+            return true
+        } catch {
+            createdFolders.remove(bucket)
+            return false
+        }
+    }
+
     /// Свободное место на устройстве, доступное приложению для важных данных.
     static func availableCapacityBytes() -> Int? {
         let attributes = try? FileManager.default.attributesOfFileSystem(forPath: offlineRoot.path)
