@@ -18,6 +18,22 @@ struct SavedSearch: Codable, Hashable, Identifiable, Sendable {
     var title: String { board.isEmpty ? query : "\(query) · /\(board)/" }
 }
 
+struct BookmarkFolder: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    var name: String
+
+    init(id: String = UUID().uuidString, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    static func normalizedName(_ rawName: String) -> String? {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        return String(name.prefix(40))
+    }
+}
+
 struct FavThread: Codable, Hashable, Identifiable, Sendable {
     let board: String
     let num: Int
@@ -69,7 +85,7 @@ final class AppStore: ObservableObject {
             if !isReloading { AppStore.save(bookmarkedThreads, "bookmarkedThreads") }
         }
     }
-    @Published var history: [HistoryEntry] = [] {
+    @Published var bookmarkFolders: [BookmarkFolder] = [] {\n        didSet { if !isReloading { AppStore.save(bookmarkFolders, "bookmarkFolders") } }\n    }\n    /// Назначения хранятся отдельно от закладок, чтобы не менять формат старых записей.\n    @Published var bookmarkFolderAssignments: [String: String] = [:] {\n        didSet { if !isReloading { AppStore.save(bookmarkFolderAssignments, "bookmarkFolderAssignments") } }\n    }\n    @Published var history: [HistoryEntry] = [] {
         didSet { if !isReloading { AppStore.save(history, "history") } }
     }
     @Published var hiddenWords: [String] = [] {

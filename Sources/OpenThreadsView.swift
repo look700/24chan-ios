@@ -5,21 +5,40 @@ private enum ThreadsSection: String {
     case downloaded
 }
 
+private enum BookmarkFolderFilter {
+    static let all = "all"
+    static let unfiled = "unfiled"
+}
+
 struct OpenThreadsView: View {
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
     @State private var section: ThreadsSection = .bookmarks
     @State private var confirmClearBookmarks = false
+    @State private var confirmDeleteSelected = false
+    @State private var confirmDeleteFolderID: String?
+    @State private var selectedFolderFilter = BookmarkFolderFilter.all
+    @State private var isSelecting = false
+    @State private var selectedBookmarkIDs = Set<String>()
+    @State private var showCreateFolder = false
+    @State private var newFolderName = ""
+    @State private var folderToRename: BookmarkFolder?
+    @State private var renamedFolderName = ""
     @AppStorage("openThreadSort") private var sortMode = 0
 
     private func filtered(activityByID: [String: SavedThreadRecord]) -> [FavThread] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matching = store.bookmarkedThreads.filter {
-            query.isEmpty
-                || $0.title.localizedCaseInsensitiveContains(query)
-                || $0.board.localizedCaseInsensitiveContains(query)
-                || displayBoard($0.board).localizedCaseInsensitiveContains(query)
-                || String($0.num).contains(query)
+        let matching = store.bookmarkedThreads.filter { thread in
+            let matchesSearch = query.isEmpty
+                || thread.title.localizedCaseInsensitiveContains(query)
+                || thread.board.localizedCaseInsensitiveContains(query)
+                || displayBoard(thread.board).localizedCaseInsensitiveContains(query)
+                || String(thread.num).contains(query)
+            let assignedFolder = store.bookmarkFolderAssignments[thread.id]
+            let matchesFolder = selectedFolderFilter == BookmarkFolderFilter.all
+                || (selectedFolderFilter == BookmarkFolderFilter.unfiled && assignedFolder == nil)
+                || assignedFolder == selectedFolderFilter
+            return matchesSearch && matchesFolder
         }
         switch sortMode {
         case 1:
@@ -44,10 +63,25 @@ struct OpenThreadsView: View {
     private func delete(at offsets: IndexSet, from displayed: [FavThread]) {
         let ids = Set(offsets.compactMap { displayed.indices.contains($0) ? displayed[$0].id : nil })
         store.bookmarkedThreads.removeAll { ids.contains($0.id) }
+        store.assignBookmarks(ids, to: nil)
     }
 
+    private func toggleSelection(_ thread: FavThread) {
+        if selectedBookmarkIDs.contains(thread.id) {
+            selectedBookmarkIDs.remove(thread.id)
+        } else {
+            selectedBookmarkIDs.insert(thread.id)
+        }
+    }
+
+    private func finishSelection() {
+        isSelecting = false
+        selectedBookmarkIDs.removeAll()
+    }
+
+    private var selectedCount: Int { selectedBookmarkIDs.count }
+
     var body: some View {
-        // Build the merged index once per render, and only when the bookmarks tab is visible.
         let activityByID = section == .bookmarks ? SavedThreadLibrary.snapshot().byID : [:]
         let displayedThreads = filtered(activityByID: activityByID)
         return NavigationStack {
@@ -75,30 +109,91 @@ struct OpenThreadsView: View {
             )
             .toolbar {
                 if section == .bookmarks {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Menu {
-                            Picker("Сортировка", selection: $sortMode) {
-                                Text("Недавно добавленные").tag(0)
-                                Text("Сначала с новыми ответами").tag(1)
-                                Text("По последней активности").tag(2)
-                            }
-                        } label: {
-                            Image(systemName: "arrow.up.arrow.down")
-                        }
-                        .accessibilityLabel("Сортировка закладок")
-                    }
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        if !store.bookmarkedThreads.isEmpty {
-                            Button(role: .destructive) {
-                                confirmClearBookmarks = true
+                    ToolbarItemGroup(placement: .navigationBarTrailing) {
+                        if isSelecting {
+                            Menu {
+                                Button("Без папки") { moveSelected(to: nil) }
+                                if !store.bookmarkFolders.isEmpty {
+                                    Divider()
+                                    ForEach(store.bookmarkFolders) { folder in
+                                        Button(folder.name) { moveSelected(to: folder.id) }
+                                    }
+                                }
+                                Divider()
+                                Button("Удалить выбранные", role: .destructive) {
+                                    confirmDeleteSelected = true
+                                }
                             } label: {
-                                Image(systemName: "xmark.circle")
+                                Image(systemName: "folder")
                             }
-                            .accessibilityLabel("Очистить закладки")
+                            .disabled(selectedBookmarkIDs.isEmpty)
+                            .accessibilityLabel("Переместить выбранные закладки")
+                            Button("Готово") { finishSelection() }
+                        } else {
+                            Menu {
+                                Picker("Папка", selection: $selectedFolderFilter) {
+                                    Text("Все закладки").tag(BookmarkFolderFilter.all)
+                                    Text("Без папки").tag(BookmarkFolderFilter.unfiled)
+                                    if !store.bookmarkFolders.isEmpty { Divider() }
+                                    ForEach(store.bookmarkFolders) { folder in
+                                        Text(folder.name).tag(folder.id)
+                                    }
+                                }
+                                Divider()
+                                Button {
+                                    newFolderName = ""
+                                    showCreateFolder = true
+                                } label: {
+                                    Label("Создать папку", systemImage: "folder.badge.plus")
+                                }
+                                if !store.bookmarkFolders.isEmpty {
+                                    Menu("Управление папками") {
+                                        ForEach(store.bookmarkFolders) { folder in
+                                            Menu(folder.name) {
+                                                Button("Переименовать") {
+                                                    folderToRename = folder
+                                                    renamedFolderName = folder.name
+                                                }
+                                                Button("Удалить папку", role: .destructive) {
+                                                    confirmDeleteFolderID = folder.id
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "folder")
+                            }
+                            .accessibilityLabel("Папки закладок")
+
+                            Menu {
+                                Picker("Сортировка", selection: $sortMode) {
+                                    Text("Недавно добавленные").tag(0)
+                                    Text("Сначала с новыми ответами").tag(1)
+                                    Text("По последней активности").tag(2)
+                                }
+                            } label: {
+                                Image(systemName: "arrow.up.arrow.down")
+                            }
+                            .accessibilityLabel("Сортировка закладок")
+
+                            if !store.bookmarkedThreads.isEmpty {
+                                Button("Выбрать") { isSelecting = true }
+                                    .accessibilityLabel("Выбрать закладки")
+                                Button(role: .destructive) {
+                                    confirmClearBookmarks = true
+                                } label: {
+                                    Image(systemName: "xmark.circle")
+                                }
+                                .accessibilityLabel("Очистить закладки")
+                            }
                         }
                     }
                 }
             }
+            .onChange(of: section) { _ in finishSelection() }
+            .onChange(of: search) { _ in finishSelection() }
+            .onChange(of: selectedFolderFilter) { _ in finishSelection() }
             .confirmationDialog(
                 "Удалить все закладки?",
                 isPresented: $confirmClearBookmarks,
@@ -107,8 +202,74 @@ struct OpenThreadsView: View {
                 Button("Удалить все", role: .destructive) { store.clearBookmarkedThreads() }
                 Button("Отмена", role: .cancel) {}
             }
+            .confirmationDialog(
+                "Удалить выбранные закладки?",
+                isPresented: $confirmDeleteSelected,
+                titleVisibility: .visible
+            ) {
+                Button("Удалить (\(selectedCount))", role: .destructive) {
+                    let ids = selectedBookmarkIDs
+                    store.bookmarkedThreads.removeAll { ids.contains($0.id) }
+                    store.assignBookmarks(ids, to: nil)
+                    finishSelection()
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Будут удалены только закладки. Скачанные копии тредов останутся.")
+            }
+            .confirmationDialog(
+                "Удалить папку?",
+                isPresented: Binding(
+                    get: { confirmDeleteFolderID != nil },
+                    set: { if !$0 { confirmDeleteFolderID = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Удалить папку", role: .destructive) {
+                    if let id = confirmDeleteFolderID {
+                        store.deleteBookmarkFolder(id)
+                        if selectedFolderFilter == id { selectedFolderFilter = BookmarkFolderFilter.all }
+                    }
+                    confirmDeleteFolderID = nil
+                }
+                Button("Отмена", role: .cancel) { confirmDeleteFolderID = nil }
+            } message: {
+                Text("Закладки останутся в общем списке, просто перестанут быть распределены по папкам.")
+            }
+            .alert("Новая папка", isPresented: $showCreateFolder) {
+                TextField("Название папки", text: $newFolderName)
+                Button("Создать") {
+                    if let folder = store.createBookmarkFolder(newFolderName) {
+                        selectedFolderFilter = folder.id
+                    }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Название — до 40 символов. Папки с одинаковыми именами не создаются.")
+            }
+            .alert("Переименовать папку", isPresented: Binding(
+                get: { folderToRename != nil },
+                set: { if !$0 { folderToRename = nil } }
+            )) {
+                TextField("Название папки", text: $renamedFolderName)
+                Button("Сохранить") {
+                    if let folderToRename {
+                        store.renameBookmarkFolder(folderToRename.id, to: renamedFolderName)
+                    }
+                    folderToRename = nil
+                }
+                Button("Отмена", role: .cancel) { folderToRename = nil }
+            } message: {
+                Text("Название должно быть непустым и уникальным.")
+            }
             .appDestinations()
         }
+    }
+
+    private func moveSelected(to folderID: String?) {
+        store.assignBookmarks(selectedBookmarkIDs, to: folderID)
+        if let folderID { selectedFolderFilter = folderID }
+        finishSelection()
     }
 
     @ViewBuilder
@@ -126,14 +287,29 @@ struct OpenThreadsView: View {
             EmptyStateView(
                 icon: "magnifyingglass",
                 title: "Ничего не найдено",
-                message: "Измените поисковый запрос."
+                message: "Измените поисковый запрос или выберите другую папку."
             )
         } else {
             List {
                 ForEach(displayedThreads) { thread in
-                    BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
+                    if isSelecting {
+                        Button {
+                            toggleSelection(thread)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: selectedBookmarkIDs.contains(thread.id) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(selectedBookmarkIDs.contains(thread.id) ? Color.accentColor : Color.secondary)
+                                BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        BookmarkedThreadRow(thread: thread, activity: activityByID[thread.id])
+                    }
                 }
-                .onDelete { delete(at: $0, from: displayedThreads) }
+                .onDelete { if !isSelecting { delete(at: $0, from: displayedThreads) } }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
