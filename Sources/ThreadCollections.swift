@@ -29,6 +29,18 @@ struct FavoriteThreadCollectionsView: View {
 
     var body: some View {
         List {
+            Section {
+                NavigationLink {
+                    CombinedCatalogView(
+                        selectionKey: "favoriteCatalogBoards",
+                        catalogTitle: "Общий каталог",
+                        preselectFavorites: false
+                    )
+                } label: {
+                    Label("Общий каталог по доскам", systemImage: "square.grid.3x3")
+                }
+            }
+
             if store.threadCollections.isEmpty {
                 EmptyStateView(
                     icon: "square.stack.3d.up",
@@ -279,7 +291,7 @@ private struct ThreadCollectionThreadPicker: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Добавить") {
                         store.addThreadsToCollection(
-                            availableThreads.filter { selectedIDs.contains($0.id) },
+                            store.bookmarkedThreads.filter { selectedIDs.contains($0.id) },
                             collectionID: collectionID
                         )
                         dismiss()
