@@ -31,10 +31,7 @@ private struct SettingsCategoryView: View {
     @AppStorage("videoInline") private var videoInline = false
     @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
-    @AppStorage("favGroup") private var favGroup = false
-    @AppStorage("autoRemoveGone") private var autoRemoveGone = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
-    @AppStorage("disableQuickFav") private var disableQuickFav = false
     @AppStorage("slowConnection") private var slowConnection = false
     @AppStorage("hideTopBar") private var hideTopBar = true
     @AppStorage("paranoia") private var paranoia = false
@@ -124,11 +121,8 @@ private struct SettingsCategoryView: View {
                     Text("Раскрытые картинки грузят полные файлы, это расходует трафик. В ленте играют только mp4/mov, остальные форматы открываются в просмотрщике. При включённой настройке каждое новое видео запускается без звука; его можно включить вручную в плеере.")
                 }
 
-                Section("Избранное") {
-                    Toggle("Группировать треды по доскам", isOn: $favGroup)
-                    Toggle("Удалять утонувшие треды", isOn: $autoRemoveGone)
+                Section("Избранные доски") {
                     Toggle("Не показывать избранные доски вверху списка", isOn: $hideFavBoards)
-                    Toggle("Отключить свайп «В избранное» в каталоге", isOn: $disableQuickFav)
                 }
 
                 }

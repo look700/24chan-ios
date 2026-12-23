@@ -4,23 +4,20 @@ enum CatalogQuickFilter: Int, CaseIterable, Sendable {
     case all = 0
     case unread = 1
     case withMedia = 2
-    case favorites = 3
 
     var title: String {
         switch self {
         case .all: return "Все треды"
         case .unread: return "Не открытые"
         case .withMedia: return "С медиа"
-        case .favorites: return "Избранные"
         }
     }
 
-    func matches(isVisited: Bool, hasMedia: Bool, isFavorite: Bool) -> Bool {
+    func matches(isVisited: Bool, hasMedia: Bool) -> Bool {
         switch self {
         case .all: return true
         case .unread: return !isVisited
         case .withMedia: return hasMedia
-        case .favorites: return isFavorite
         }
     }
 }
@@ -154,11 +151,9 @@ struct CatalogView: View {
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("catalogGrid") private var catalogGrid = false
     @AppStorage("catalogColumns") private var catalogColumns = 2
-    @AppStorage("disableQuickFav") private var disableQuickFav = false
     @AppStorage("catalogQuickFilter") private var quickFilter = CatalogQuickFilter.all.rawValue
 
     @State private var cachedFilteredThreads: [CatalogThread] = []
-    @State private var favoriteThreadIDs: Set<String> = []
     @State private var bookmarkedThreadIDs: Set<String> = []
     @State private var collapsedThreadIDs: Set<String> = []
 
@@ -177,7 +172,6 @@ struct CatalogView: View {
         let words = store.hiddenWords
         let hidden = store.hiddenThreads
         let rules = store.filterRules
-        let favorites = Set(store.favThreads.map { "\($0.board)/\($0.num)" })
         let bookmarks = Set(store.bookmarkedThreads.map { "\($0.board)/\($0.num)" })
         collapsedThreadIDs = store.collapsedThreads
         let visited = Set(source.compactMap { thread in
@@ -190,15 +184,14 @@ struct CatalogView: View {
 
         guard !source.isEmpty else {
             isFilteringCatalog = false
-            favoriteThreadIDs = favorites
             bookmarkedThreadIDs = bookmarks
             cachedFilteredThreads = []
             return
         }
         isFilteringCatalog = true
 
-        let worker = Task.detached(priority: .userInitiated) { () -> (threads: [CatalogThread], favorites: Set<String>, bookmarks: Set<String>) in
-            guard !Task.isCancelled else { return ([], favorites, bookmarks) }
+        let worker = Task.detached(priority: .userInitiated) { () -> (threads: [CatalogThread], bookmarks: Set<String>) in
+            guard !Task.isCancelled else { return ([], bookmarks) }
             let evaluator = ContentFilterEvaluator(
                 board: boardID,
                 hiddenWords: words,
@@ -215,16 +208,14 @@ struct CatalogView: View {
                     && !thread.plain.localizedCaseInsensitiveContains(query) {
                     continue
                 }
-                let isFavorite = favorites.contains("\(boardID)/\(thread.num)")
                 guard filter.matches(
                     isVisited: visited.contains(thread.num),
-                    hasMedia: !thread.files.isEmpty,
-                    isFavorite: isFavorite
+                    hasMedia: !thread.files.isEmpty
                 ), !evaluator.isHidden(thread) else { continue }
                 matching.append(thread)
             }
             guard !Task.isCancelled else { return ([], favorites, bookmarks) }
-            return (ordering.ordered(matching, ascending: ascending), favorites, bookmarks)
+            return (ordering.ordered(matching, ascending: ascending), bookmarks)
         }
 
         filterTask = Task { @MainActor in
@@ -234,7 +225,6 @@ struct CatalogView: View {
                 worker.cancel()
             }
             guard !Task.isCancelled, filterGeneration == request else { return }
-            favoriteThreadIDs = result.favorites
             bookmarkedThreadIDs = result.bookmarks
             cachedFilteredThreads = result.threads
             isFilteringCatalog = false
@@ -380,7 +370,6 @@ struct CatalogView: View {
             .onChange(of: sort) { _ in rebuildFilteredThreads() }
             .onChange(of: sortAscending) { _ in rebuildFilteredThreads() }
             .onChange(of: quickFilter) { _ in rebuildFilteredThreads() }
-            .onChange(of: store.favThreads) { _ in rebuildFilteredThreads() }
             .onChange(of: store.bookmarkedThreads) { _ in rebuildFilteredThreads() }
             .onChange(of: store.collapsedThreads) { value in collapsedThreadIDs = value }
             .onChange(of: store.hiddenThreads) { _ in rebuildFilteredThreads() }

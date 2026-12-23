@@ -58,7 +58,6 @@ struct RootView: View {
     private func tabContent(for tab: AppTab) -> some View {
         switch tab {
         case .boards: BoardsView()
-        case .favorites: FavoritesView()
         case .bookmarks: OpenThreadsView()
         case .history: HistoryView()
         case .settings: SettingsView()
@@ -149,13 +148,12 @@ struct RootView: View {
 
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case boards, favorites, bookmarks, history, settings
-    static let defaultOrder = "boards,favorites,bookmarks,history,settings"
+    case boards, bookmarks, history, settings
+    static let defaultOrder = "boards,bookmarks,history,settings"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .boards: return "Доски"
-        case .favorites: return "Избранное"
         case .bookmarks: return "Треды"
         case .history: return "История"
         case .settings: return "Настройки"
@@ -164,7 +162,6 @@ enum AppTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .boards: return "square.grid.2x2.fill"
-        case .favorites: return "star.fill"
         case .bookmarks: return "text.book.closed.fill"
         case .history: return "clock.arrow.circlepath"
         case .settings: return "slider.horizontal.3"

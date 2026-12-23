@@ -12,6 +12,7 @@ struct PostPreviewView: View {
     @AppStorage("lightFont") private var lightFont = false
     @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @State private var revealed = false
+    @State private var selectionRequested = false
 
     private var hasSpoiler: Bool { text.lowercased().contains("[spoiler]") }
 
@@ -52,7 +53,8 @@ struct PostPreviewView: View {
                             size: CGFloat(postFontSize) * bodyScale / 17,
                             light: lightFont,
                             onReveal: { revealed = true },
-                            onLink: { _ in }
+                            onLink: { _ in },
+                            requestSelection: $selectionRequested
                         )
                     }
                 }

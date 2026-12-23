@@ -44,7 +44,6 @@ final class AppStore: ObservableObject {
     // при изменении исходных списков, а не выполняем линейный поиск на каждый render.
     private var favBoardIDs: Set<String> = []
     private var pinnedBoardIDs: Set<String> = []
-    private var favThreadIDs: Set<String> = []
     private var bookmarkedThreadIDs: Set<String> = []
     private var isReloading = false
 
@@ -62,12 +61,6 @@ final class AppStore: ObservableObject {
     }
     @Published var recentBoards: [String] = [] {
         didSet { if !isReloading { AppStore.save(recentBoards, "recentBoards") } }
-    }
-    @Published var favThreads: [FavThread] = [] {
-        didSet {
-            favThreadIDs = Set(favThreads.map(\.id))
-            if !isReloading { AppStore.save(favThreads, "favThreads") }
-        }
     }
     /// Закладки — отдельный список: в него попадают только треды, выбранные пользователем.
     @Published var bookmarkedThreads: [FavThread] = [] {
@@ -110,12 +103,23 @@ final class AppStore: ObservableObject {
     /// Перечитывает данные из UserDefaults (после восстановления из резервной копии).
     func reload() {
         isReloading = true
-        defer { isReloading = false }
         favBoards = AppStore.load("favBoards", [String]())
         pinnedBoards = AppStore.load("pinnedBoards", [String]())
         recentBoards = AppStore.load("recentBoards", [String]())
-        favThreads = AppStore.load("favThreads", [FavThread]())
         bookmarkedThreads = AppStore.load("bookmarkedThreads", [FavThread]())
+
+        // Переносим прежнее избранное тредов в закладки, сохраняя уже
+        // существующие закладки и не создавая дублей.
+        let legacyFavorites = AppStore.load("favThreads", [FavThread]())
+        if !legacyFavorites.isEmpty {
+            var migrated = bookmarkedThreads
+            var knownIDs = Set(migrated.map(\.id))
+            for thread in legacyFavorites where knownIDs.insert(thread.id).inserted {
+                migrated.append(thread)
+            }
+            bookmarkedThreads = migrated
+        }
+
         history = AppStore.load("history", [HistoryEntry]())
         hiddenWords = AppStore.load("hiddenWords", [String]())
         hiddenThreads = AppStore.load("hiddenThreads", Set<String>())
@@ -125,6 +129,16 @@ final class AppStore: ObservableObject {
         savedSearches = AppStore.load("savedSearches", [SavedSearch]())
         favoriteBoardGroups = AppStore.load("favoriteBoardGroups", [String: String]())
         favoriteGroupNames = AppStore.load("favoriteGroupNames", [String]())
+        isReloading = false
+
+        // Очередь последовательная: новая закладочная версия записывается
+        // до удаления устаревшего ключа, поэтому данные не теряются.
+        if UserDefaults.standard.object(forKey: "favThreads") != nil {
+            AppStore.save(bookmarkedThreads, "bookmarkedThreads")
+            Self.persistenceQueue.async {
+                UserDefaults.standard.removeObject(forKey: "favThreads")
+            }
+        }
     }
 
     private static func save<T: Encodable & Sendable>(_ value: T, _ key: String) {
@@ -230,18 +244,6 @@ final class AppStore: ObservableObject {
 
     static func pinnedBoardKey(_ id: String, source: Int) -> String {
         "\(source == 1 ? "4" : "2"):\(id)"
-    }
-
-    func isFavThread(_ ref: ThreadRef) -> Bool {
-        favThreadIDs.contains("\(ref.board)/\(ref.num)")
-    }
-
-    func toggleFavThread(_ ref: ThreadRef) {
-        if let i = favThreads.firstIndex(where: { $0.board == ref.board && $0.num == ref.num }) {
-            favThreads.remove(at: i)
-        } else {
-            favThreads.insert(FavThread(board: ref.board, num: ref.num, title: ref.title), at: 0)
-        }
     }
 
     func isBookmarkedThread(_ ref: ThreadRef) -> Bool {
