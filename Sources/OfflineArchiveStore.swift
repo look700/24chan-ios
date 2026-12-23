@@ -12,8 +12,15 @@ struct OfflineArchiveEntry: Codable, Hashable, Identifiable {
 /// Решения по очистке архива вынесены в чистую функцию, чтобы отдельно проверять
 /// сохранность вложений, которые используются несколькими офлайн-тредами.
 enum OfflineArchiveCleanup {
-    static func unusedMediaKeys(owned: Set<String>, retained: Set<String>) -> Set<String> {
-        owned.subtracting(retained)
+    /// Удалять вложения можно только когда удалось проверить все оставшиеся архивы.
+    /// При неизвестных ссылках безопаснее оставить лишний файл, чем повредить другой архив.
+    static func unusedMediaKeys(
+        owned: Set<String>,
+        retained: Set<String>,
+        retainedArchivesReadable: Bool = true
+    ) -> Set<String> {
+        guard retainedArchivesReadable else { return [] }
+        return owned.subtracting(retained)
     }
 }
 
@@ -118,22 +125,27 @@ final class OfflineArchiveStore: ObservableObject {
             }
 
             var retainedMediaKeys = Set<String>()
+            var retainedArchivesReadable = true
             for item in retained {
                 guard let posts = API.shared.cachedArchivedThread(board: item.board, num: item.num, allowPrivacyRead: true) else {
-                    continue
+                    retainedArchivesReadable = false
+                    break
                 }
                 for file in posts.flatMap({ $0.files }) {
                     for path in [file.path, file.thumbnail] where !path.isEmpty {
-                        if let url = API.shared.url(path) {
-                            retainedMediaKeys.insert(url.absoluteString)
+                        guard let url = API.shared.url(path) else {
+                            retainedArchivesReadable = false
+                            continue
                         }
+                        retainedMediaKeys.insert(url.absoluteString)
                     }
                 }
             }
 
             for mediaKey in OfflineArchiveCleanup.unusedMediaKeys(
                 owned: ownedMediaKeys,
-                retained: retainedMediaKeys
+                retained: retainedMediaKeys,
+                retainedArchivesReadable: retainedArchivesReadable
             ) {
                 DiskCache.remove("archiveMedia", key: mediaKey)
             }

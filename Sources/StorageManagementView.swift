@@ -28,14 +28,14 @@ struct StorageManagementView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Занято приложением", value: DiskCache.sizeText(totalBytes))
+                LabeledContent("Кэш и офлайн-архивы", value: DiskCache.sizeText(totalBytes))
                 if let freeBytes {
                     LabeledContent("Свободно на устройстве", value: DiskCache.sizeText(freeBytes))
                 }
             } header: {
                 Text("Объём хранилища")
             } footer: {
-                Text("Размеры считаются по локальным файлам приложения. Подсчёт может занять несколько секунд.")
+                Text("Учитываются локальные кэши и офлайн-архивы, которыми управляет Reader2ch. Файлы, экспортированные в приложение «Файлы», в этот расчёт не входят. Подсчёт может занять несколько секунд.")
             }
 
             Section {
@@ -87,7 +87,7 @@ struct StorageManagementView: View {
                     Label("Скачанные треды", systemImage: "arrow.down.circle")
                 }
                 NavigationLink {
-                    MediaLibraryView()
+                    MediaLibraryView(embedsInNavigationStack: false)
                 } label: {
                     Label("Медиатека", systemImage: "photo.on.rectangle.angled")
                 }

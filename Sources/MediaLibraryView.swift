@@ -259,113 +259,123 @@ struct MediaLibraryView: View {
         return result
     }
 
+    var embedsInNavigationStack = true
+
     var body: some View {
         let displayed = visibleItems
-        return NavigationStack {
-            Group {
-                if index.isLoading && index.items.isEmpty {
-                    ProgressView("Собираю медиатеку…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if displayed.isEmpty {
-                    EmptyStateView(
-                        icon: "photo.on.rectangle.angled",
-                        title: index.items.isEmpty ? "Пока нет медиа" : "Ничего не найдено",
-                        message: index.items.isEmpty
-                            ? "Медиа появятся здесь из доступных локальных копий сохранённых и недавно открывавшихся тредов."
-                            : "Попробуйте изменить фильтр или поисковый запрос."
-                    )
+        if embedsInNavigationStack {
+            NavigationStack {
+                libraryContent(displayed: displayed)
+            }
+        } else {
+            libraryContent(displayed: displayed)
+        }
+    }
+
+    private func libraryContent(displayed: [MediaLibraryItem]) -> some View {
+        Group {
+            if index.isLoading && index.items.isEmpty {
+                ProgressView("Собираю медиатеку…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollView {
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 112), spacing: 8)],
-                            spacing: 12
-                        ) {
-                            ForEach(Array(displayed.enumerated()), id: \.element.id) { position, item in
-                                mediaCell(item, position: position, displayed: displayed)
-                            }
-                        }
-                        .padding(8)
-                    }
-                    .refreshable { await index.refresh() }
-                }
-            }
-            .navigationTitle("Медиатека")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Файл, доска или номер треда")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Menu {
-                        Picker("Тип", selection: $filter) {
-                            ForEach(MediaLibraryFilter.allCases) { option in
-                                Text(option.title).tag(option)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                    }
-                }
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Menu {
-                        Picker("Сортировка", selection: $sort) {
-                            ForEach(MediaLibrarySort.allCases) { option in
-                                Text(option.title).tag(option)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
-                    Button {
-                        Task { await index.refresh() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .disabled(index.isLoading)
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if index.isLoading || index.lastUpdated != nil {
-                    HStack {
-                        if index.isLoading {
-                            ProgressView().controlSize(.small)
-                            Text("Проверено тредов: \(index.indexedThreadCount)")
-                        } else {
-                            Text("Файлов: \(index.items.count)")
-                            Spacer()
-                            Text("Обновлено: \(index.lastUpdated?.formatted(date: .omitted, time: .shortened) ?? "—")")
+            } else if displayed.isEmpty {
+                EmptyStateView(
+                    icon: "photo.on.rectangle.angled",
+                    title: index.items.isEmpty ? "Пока нет медиа" : "Ничего не найдено",
+                    message: index.items.isEmpty
+                        ? "Медиа появятся здесь из доступных локальных копий сохранённых и недавно открывавшихся тредов."
+                        : "Попробуйте изменить фильтр или поисковый запрос."
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 112), spacing: 8)],
+                        spacing: 12
+                    ) {
+                        ForEach(Array(displayed.enumerated()), id: \.element.id) { position, item in
+                            mediaCell(item, position: position, displayed: displayed)
                         }
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-                    .padding(.vertical, 7)
-                    .background(.bar)
+                    .padding(8)
+                }
+                .refreshable { await index.refresh() }
+            }
+        }
+        .navigationTitle("Медиатека")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "Файл, доска или номер треда")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Menu {
+                    Picker("Тип", selection: $filter) {
+                        ForEach(MediaLibraryFilter.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
                 }
             }
-            .sheet(item: $sheet) { destination in
-                switch destination {
-                case .thread(let thread):
-                    ThreadView(ref: thread.ref)
-                case .detail(let item):
-                    MediaLibraryDetailSheet(item: item) { source in
-                        sheet = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            sheet = .thread(MediaLibraryThreadDestination(
-                                ref: ThreadRef(
-                                    board: source.board,
-                                    num: source.threadNumber,
-                                    title: source.threadTitle,
-                                    targetPost: source.postNumber,
-                                    isOffline: source.isDownloaded
-                                )
-                            ))
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Menu {
+                    Picker("Сортировка", selection: $sort) {
+                        ForEach(MediaLibrarySort.allCases) { option in
+                            Text(option.title).tag(option)
                         }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                Button {
+                    Task { await index.refresh() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(index.isLoading)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if index.isLoading || index.lastUpdated != nil {
+                HStack {
+                    if index.isLoading {
+                        ProgressView().controlSize(.small)
+                        Text("Проверено тредов: \(index.indexedThreadCount)")
+                    } else {
+                        Text("Файлов: \(index.items.count)")
+                        Spacer()
+                        Text("Обновлено: \(index.lastUpdated?.formatted(date: .omitted, time: .shortened) ?? "—")")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
+                .padding(.vertical, 7)
+                .background(.bar)
+            }
+        }
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .thread(let thread):
+                ThreadView(ref: thread.ref)
+            case .detail(let item):
+                MediaLibraryDetailSheet(item: item) { source in
+                    sheet = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        sheet = .thread(MediaLibraryThreadDestination(
+                            ref: ThreadRef(
+                                board: source.board,
+                                num: source.threadNumber,
+                                title: source.threadTitle,
+                                targetPost: source.postNumber,
+                                isOffline: source.isDownloaded
+                            )
+                        ))
                     }
                 }
             }
-            .task {
-                if index.lastUpdated == nil { await index.refresh() }
-            }
+        }
+        .task {
+            if index.lastUpdated == nil { await index.refresh() }
         }
     }
 

@@ -104,6 +104,19 @@ final class DiskCacheTests: XCTestCase {
         )
     }
 
+    func testArchiveCleanupPreservesMediaWhenRetainedArchiveCannotBeRead() {
+        let owned: Set<String> = ["shared.jpg", "orphan.jpg"]
+        let knownRetained: Set<String> = ["shared.jpg"]
+
+        XCTAssertTrue(
+            OfflineArchiveCleanup.unusedMediaKeys(
+                owned: owned,
+                retained: knownRetained,
+                retainedArchivesReadable: false
+            ).isEmpty
+        )
+    }
+
     func testExplicitArchiveReadCanBeAllowedInPrivacyMode() {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "paranoia")
