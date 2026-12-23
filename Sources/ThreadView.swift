@@ -35,6 +35,7 @@ struct ThreadView: View {
     @State private var viewer: ViewerState?
     @State private var sheet: ThreadSheet?
     @State private var search = ""
+    @State private var searchPresented = false
     @State private var searchIndex = 0
     @State private var mediaOnly = false
     @State private var showFilteredPosts = false
@@ -67,6 +68,10 @@ struct ThreadView: View {
                 }
                 .accessibilityLabel("Очистить поиск")
             }
+            Button { searchPresented = false } label: {
+                Image(systemName: "xmark").foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("Закрыть поиск")
         }
         .font(.subheadline)
         .padding(.horizontal, 12)
@@ -188,8 +193,8 @@ struct ThreadView: View {
             content
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
-                        threadSearchField
-                        if let notice = vm.notice {
+                        if searchPresented { threadSearchField }
+                        if !ref.isOffline, let notice = vm.notice {
                             Text(notice)
                                 .font(.footnote)
                                 .multilineTextAlignment(.center)
@@ -204,7 +209,15 @@ struct ThreadView: View {
                 .overlay(alignment: .bottomTrailing) {
                     if let f = vm.firstNew, vm.newCount > 0 {
                         Button {
-                            withAnimation { proxy.scrollTo(f, anchor: .top) }
+                            let target = visiblePosts.first(where: { $0.num >= f })?.num ?? f
+                            Task { @MainActor in
+                                await Task.yield()
+                                withAnimation(.easeInOut(duration: 0.25)) {
+                                    proxy.scrollTo(target, anchor: .top)
+                                }
+                                try? await Task.sleep(nanoseconds: 120_000_000)
+                                if !Task.isCancelled { proxy.scrollTo(target, anchor: .top) }
+                            }
                         } label: {
                             Label("\(vm.newCount) новых", systemImage: "arrow.down")
                                 .font(.footnote.bold())
@@ -270,6 +283,21 @@ struct ThreadView: View {
                             RefreshButton { await vm.load(ref) }
                         }
                     }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) { searchPresented.toggle() }
+                        } label: {
+                            Image(systemName: searchPresented ? "magnifyingglass.circle.fill" : "magnifyingglass")
+                        }
+                        .accessibilityLabel(searchPresented ? "Скрыть поиск" : "Поиск по треду")
+                    }
+                    if ref.isOffline {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Image(systemName: "internaldrive.fill")
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Локальная копия")
+                        }
+                    }
                     if !FourChan.isFour(ref.board) && !ref.isOffline {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button {
@@ -298,11 +326,6 @@ struct ThreadView: View {
                                 )
                             }
 
-                            Picker("Плотность постов", selection: $readingDensity) {
-                                Text("Компактно").tag(0)
-                                Text("Обычно").tag(1)
-                                Text("Подробно").tag(2)
-                            }
                             Toggle(isOn: $readingHideMedia) {
                                 Label("Скрывать медиа при чтении", systemImage: "eye.slash")
                             }
@@ -331,15 +354,6 @@ struct ThreadView: View {
                                     systemImage: store.isBookmarkedThread(ref) ? "bookmark.fill" : "bookmark"
                                 )
                             }
-                            Button {
-                                store.toggleFavThread(ref)
-                            } label: {
-                                Label(
-                                    store.isFavThread(ref) ? "Убрать из избранного" : "В избранное",
-                                    systemImage: store.isFavThread(ref) ? "star.slash" : "star"
-                                )
-                            }
-
                             if let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num),
                                vm.posts.contains(where: { $0.num == lastRead }) {
                                 Button {
@@ -569,23 +583,12 @@ struct ThreadView: View {
                             onReplies: { sheet = .branch(BranchNode(num: post.num, mode: .replies)) },
                             onLink: { sheet = .branch(BranchNode(num: $0, mode: .post)) },
                             onReply: FourChan.isFour(ref.board) || ref.isOffline ? nil : { sheet = .compose(">>\(post.num)\n") },
+                            onReplyWithQuote: FourChan.isFour(ref.board) || ref.isOffline ? nil : { sheet = .compose(quotedReply(for: post)) },
                             translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
                             toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) },
                             filtered: showFilteredPosts && filteredPostIDs.contains(post.num),
                             onAllowPost: { store.addFilterException(post, board: ref.board) },
-                            onHideAuthor: {
-                                let name = post.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !name.isEmpty else { return }
-                                let exists = store.filterRules.contains {
-                                    $0.isEnabled && $0.field == .author
-                                        && $0.board == ref.board
-                                        && $0.pattern.caseInsensitiveCompare(name) == .orderedSame
-                                }
-                                if !exists {
-                                    store.filterRules.append(ContentFilterRule(pattern: name, field: .author, board: ref.board))
-                                }
-                            }
                         )
                         .id(post.num)
                         .onAppear {
@@ -668,6 +671,14 @@ struct ThreadView: View {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             if transNote == text { transNote = nil }
         }
+    }
+
+    private func quotedReply(for post: Post) -> String {
+        let quotedLines = post.plain
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .newlines)
+            .map { line in line.isEmpty ? ">" : ">\(line)" }
+        return ">>\(post.num)\n\(quotedLines.joined(separator: "\n"))\n\n"
     }
 
     private func moveSearch(_ delta: Int, proxy: ScrollViewProxy) {

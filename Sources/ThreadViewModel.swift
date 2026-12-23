@@ -114,7 +114,7 @@ final class ThreadVM: ObservableObject {
                 showingCached = true
                 gone = false
                 error = nil
-                notice = "Скачанная копия. Сайт не используется."
+                notice = nil
             } else {
                 error = "Локальная копия треда не найдена или повреждена."
             }

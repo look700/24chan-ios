@@ -11,6 +11,7 @@ struct SelectableText: UIViewRepresentable {
     let light: Bool
     let onReveal: () -> Void
     let onLink: (Int) -> Void
+    @Binding var requestSelection: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -39,6 +40,15 @@ struct SelectableText: UIViewRepresentable {
         c.onLink = onLink
         c.onReveal = onReveal
         c.needsReveal = hasSpoiler && !revealed
+        if requestSelection {
+            DispatchQueue.main.async {
+                _ = tv.becomeFirstResponder()
+                if let start = tv.position(from: tv.beginningOfDocument, offset: 0) {
+                    tv.selectedTextRange = tv.textRange(from: start, to: start)
+                }
+                requestSelection = false
+            }
+        }
 
         if c.html != html || c.revealed != revealed || c.size != size || c.light != light {
             c.html = html

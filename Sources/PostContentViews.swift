@@ -14,13 +14,12 @@ struct PostView: View {
     var onReplies: () -> Void = {}
     var onLink: (Int) -> Void = { _ in }
     var onReply: (() -> Void)? = nil
+    var onReplyWithQuote: (() -> Void)? = nil
     var translated: String? = nil
     var mine = false
     var toMine = false
     var filtered = false
     var onAllowPost: (() -> Void)? = nil
-    var onHideAuthor: (() -> Void)? = nil
-
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("postFontSize") private var postFontSize = 17.0
     @AppStorage("lightFont") private var lightFont = false
@@ -35,6 +34,8 @@ struct PostView: View {
     @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @State private var revealed = false
     @State private var inlineIdx: Int?
+    @State private var showReplyOptions = false
+    @State private var selectionRequested = false
 
     private func openFile(_ idx: Int, _ f: MediaFile) {
         if videoInline && f.kind == .video {
@@ -82,15 +83,38 @@ struct PostView: View {
                         .font(.caption)
                 }
                 if let reply = onReply {
-                    Button(action: reply) {
+                    Button { showReplyOptions = true } label: {
                         Image(systemName: "arrowshape.turn.up.left")
                             .font(.caption)
                             .padding(.leading, 6)
                     }
                     .buttonStyle(.plain)
+                    .confirmationDialog("Ответить на пост №\(post.num)", isPresented: $showReplyOptions, titleVisibility: .visible) {
+                        Button("Ответить") { reply() }
+                        if let onReplyWithQuote {
+                            Button("Ответить с цитатой") { onReplyWithQuote() }
+                        }
+                        Button("Отмена", role: .cancel) {}
+                    }
                 }
             }
             .foregroundStyle(.secondary)
+            .contextMenu {
+                Button {
+                    let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\n")
+                    UIPasteboard.general.string = content
+                } label: {
+                    Label("Скопировать целиком", systemImage: "doc.on.doc")
+                }
+                Button { selectionRequested = true } label: {
+                    Label("Выбрать часть текста", systemImage: "text.cursor")
+                }
+                if filtered, let allowPost = onAllowPost {
+                    Button(action: allowPost) {
+                        Label("Не скрывать этот пост", systemImage: "eye")
+                    }
+                }
+            }
 
             if !post.subject.isEmpty && !mediaOnly {
                 Text(post.subject).font(.headline)
@@ -147,9 +171,14 @@ struct PostView: View {
                     ) {
                         ForEach(post.files.indices, id: \.self) { idx in
                             let f = post.files[idx]
-                            Thumb(file: f, isOffline: isOffline)
-                                .contentShape(Rectangle())
-                                .onTapGesture { openFile(idx, f) }
+                            ZStack(alignment: .topTrailing) {
+                                Thumb(file: f, isOffline: isOffline)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { openFile(idx, f) }
+                                if f.kind == .image || f.kind == .gif {
+                                    ReverseImageSearchMenu(file: f).padding(4)
+                                }
+                            }
                         }
                     }
                 }
@@ -168,7 +197,8 @@ struct PostView: View {
                     size: CGFloat(postFontSize) * bodyScale / 17,
                     light: lightFont,
                     onReveal: { revealed = true },
-                    onLink: onLink
+                    onLink: onLink,
+                    requestSelection: $selectionRequested
                 )
             }
 
@@ -187,31 +217,45 @@ struct PostView: View {
         .padding(density == 0 ? 7 : (density == 2 ? 14 : 10))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-        .contextMenu {
-            Button {
-                UIPasteboard.general.string = ">>\(post.num)"
-            } label: {
-                Label("Копировать цитату >>\(post.num)", systemImage: "number")
-            }
-            Button {
-                let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\n")
-                UIPasteboard.general.string = content
-            } label: {
-                Label("Копировать текст поста", systemImage: "doc.on.doc")
-            }
+        
+    }
+}
 
-            if let hideAuthor = onHideAuthor, !post.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button(role: .destructive, action: hideAuthor) {
-                    Label("Скрыть автора «\(post.name)»", systemImage: "person.crop.circle.badge.xmark")
-                }
+/// Быстрый обратный поиск изображения из карточки поста.
+private struct ReverseImageSearchMenu: View {
+    let file: MediaFile
+    var body: some View {
+        Menu {
+            Button { open("google") } label: {
+                Label("Найти похожее в Google", systemImage: "magnifyingglass")
             }
-
-            if filtered, let allowPost = onAllowPost {
-                Button(action: allowPost) {
-                    Label("Не скрывать этот пост", systemImage: "eye")
-                }
+            Button { open("yandex") } label: {
+                Label("Найти похожее в Яндексе", systemImage: "magnifyingglass")
             }
+        } label: {
+            Image(systemName: "viewfinder")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 29, height: 29)
+                .background(Color.black.opacity(0.65), in: Circle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Поиск изображения")
+    }
+    private func open(_ provider: String) {
+        guard let imageURL = API.shared.url(file.path) else { return }
+        var components = URLComponents(string: provider == "google"
+            ? "https://lens.google.com/upload" : "https://yandex.com/images/search")
+        if provider == "google" {
+            components?.queryItems = [URLQueryItem(name: "url", value: imageURL.absoluteString)]
+        } else {
+            components?.queryItems = [
+                URLQueryItem(name: "rpt", value: "imageview"),
+                URLQueryItem(name: "url", value: imageURL.absoluteString)
+            ]
+        }
+        guard let url = components?.url else { return }
+        UIApplication.shared.open(url)
     }
 }
 
@@ -228,19 +272,24 @@ struct ExpandedMedia: View {
     }
 
     var body: some View {
-        Group {
-            if file.kind == .image, let url = resolvedMediaURL(for: file.path, offline: isOffline) {
-                RemoteImage(url: url, contentMode: .fit, maxPixelSize: 3072)
-                    .aspectRatio(ratio, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .blur(radius: blur ? 14 : 0)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                Thumb(file: file, size: CGFloat(thumbSize), isOffline: isOffline)
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if file.kind == .image, let url = resolvedMediaURL(for: file.path, offline: isOffline) {
+                    RemoteImage(url: url, contentMode: .fit, maxPixelSize: 3072)
+                        .aspectRatio(ratio, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .blur(radius: blur ? 14 : 0)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else {
+                    Thumb(file: file, size: CGFloat(thumbSize), isOffline: isOffline)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: tap)
+            if file.kind == .image || file.kind == .gif {
+                ReverseImageSearchMenu(file: file).padding(6)
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture(perform: tap)
     }
 }
 
