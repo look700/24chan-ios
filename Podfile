@@ -3,7 +3,7 @@ project 'Reader2ch.xcodeproj'
 use_frameworks!
 
 target 'Reader2ch' do
-  pod 'MobileVLCKit', '~> 3.3'
+  pod 'MobileVLCKit', '3.7.5'
 end
 
 post_install do |installer|

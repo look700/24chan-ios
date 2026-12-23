@@ -57,8 +57,19 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Cache CocoaPods dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            Pods
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: macos-15-cocoapods-\${{ hashFiles('Podfile') }}
+          restore-keys: |
+            macos-15-cocoapods-
+
       - name: Install CocoaPods dependencies
-        run: pod install --repo-update
+        run: pod install --no-repo-update
 
       - name: Build (no code signing)
         run: |
@@ -115,8 +126,19 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Cache CocoaPods dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            Pods
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: macos-15-cocoapods-\${{ hashFiles('Podfile') }}
+          restore-keys: |
+            macos-15-cocoapods-
+
       - name: Install CocoaPods dependencies
-        run: pod install --repo-update
+        run: pod install --no-repo-update
 
       - name: Run unit tests
         run: |

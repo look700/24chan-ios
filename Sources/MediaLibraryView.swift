@@ -24,11 +24,7 @@ struct MediaLibraryItem: Identifiable {
     let file: MediaFile
     var sources: [MediaLibrarySource]
     var lastTimestamp: Int
-
-    var hasOfflineCopy: Bool {
-        sources.contains(where: \.isDownloaded)
-            && DiskCache.localURL("archiveMedia", key: id) != nil
-    }
+    var hasOfflineCopy: Bool
 }
 
 @MainActor
@@ -98,7 +94,8 @@ final class MediaLibraryIndex: ObservableObject {
                             id: key,
                             file: file,
                             sources: [],
-                            lastTimestamp: 0
+                            lastTimestamp: 0,
+                            hasOfflineCopy: false
                         )
                         if !item.sources.contains(where: { $0.id == source.id }) {
                             item.sources.append(source)
@@ -112,7 +109,13 @@ final class MediaLibraryIndex: ObservableObject {
         }
 
         guard !Task.isCancelled else { return }
-        items = collected.values.sorted {
+        // Проверяем офлайн-файл один раз при индексации, а не при каждом пересчёте SwiftUI body.
+        items = collected.values.map { value in
+            var item = value
+            item.hasOfflineCopy = item.sources.contains(where: \.isDownloaded)
+                && DiskCache.localURL("archiveMedia", key: item.id) != nil
+            return item
+        }.sorted {
             if $0.lastTimestamp != $1.lastTimestamp {
                 return $0.lastTimestamp > $1.lastTimestamp
             }
@@ -173,6 +176,7 @@ struct MediaLibraryView: View {
     @State private var sort: MediaLibrarySort = .newest
     @State private var favorites = Set(UserDefaults.standard.stringArray(forKey: "mediaLibraryFavorites") ?? [])
     @State private var threadDestination: MediaLibraryThreadDestination?
+    @State private var selectedItem: MediaLibraryItem?
     @AppStorage("disableMedia") private var disableMedia = false
 
     private var visibleItems: [MediaLibraryItem] {
@@ -188,6 +192,7 @@ struct MediaLibraryView: View {
                 item.file.name.localizedCaseInsensitiveContains(query)
                     || item.sources.contains {
                         $0.board.localizedCaseInsensitiveContains(query)
+                            || $0.threadTitle.localizedCaseInsensitiveContains(query)
                             || String($0.threadNumber).contains(query)
                             || String($0.postNumber).contains(query)
                     }
@@ -233,8 +238,8 @@ struct MediaLibraryView: View {
                             columns: [GridItem(.adaptive(minimum: 112), spacing: 8)],
                             spacing: 12
                         ) {
-                            ForEach(Array(displayed.enumerated()), id: \.element.id) { position, item in
-                                mediaCell(item, position: position, displayed: displayed)
+                            ForEach(displayed.indices, id: \.self) { position in
+                                mediaCell(displayed[position], position: position, displayed: displayed)
                             }
                         }
                         .padding(8)
@@ -297,6 +302,22 @@ struct MediaLibraryView: View {
             .sheet(item: $threadDestination) { destination in
                 ThreadView(ref: destination.ref)
             }
+            .sheet(item: $selectedItem) { item in
+                MediaLibraryDetailSheet(item: item) { source in
+                    selectedItem = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        threadDestination = MediaLibraryThreadDestination(
+                            ref: ThreadRef(
+                                board: source.board,
+                                num: source.threadNumber,
+                                title: source.threadTitle,
+                                targetPost: source.postNumber,
+                                isOffline: source.isDownloaded
+                            )
+                        )
+                    }
+                }
+            }
             .task {
                 if index.lastUpdated == nil { await index.refresh() }
             }
@@ -310,10 +331,34 @@ struct MediaLibraryView: View {
     ) -> some View {
         Button {
             guard !disableMedia else { return }
-            let files = displayed.map(\.file)
-            let postNumbers = displayed.map { $0.sources.first?.postNumber ?? 0 }
+            // Не смешиваем посты разных тредов: номера постов могут совпадать.
+            guard let source = preferredSource(for: item) else { return }
+            let threadItems = displayed.filter {
+                $0.sources.contains { $0.board == source.board && $0.threadNumber == source.threadNumber }
+            }
+            let files = threadItems.map(\.file)
+            let postNumbers = threadItems.map {
+                $0.sources.first(where: { $0.board == source.board && $0.threadNumber == source.threadNumber })?.postNumber ?? 0
+            }
+            let startIndex = threadItems.firstIndex(where: { $0.id == item.id }) ?? 0
             ViewerPresenter.present(
-                ViewerState(files: files, index: position, isOffline: false, postNumbers: postNumbers)
+                ViewerState(
+                    files: files,
+                    index: startIndex,
+                    isOffline: source.isDownloaded,
+                    postNumbers: postNumbers,
+                    onOpenPost: { postNumber in
+                        threadDestination = MediaLibraryThreadDestination(
+                            ref: ThreadRef(
+                                board: source.board,
+                                num: source.threadNumber,
+                                title: source.threadTitle,
+                                targetPost: postNumber,
+                                isOffline: source.isDownloaded
+                            )
+                        )
+                    }
+                )
             )
         } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -358,18 +403,35 @@ struct MediaLibraryView: View {
                     systemImage: favorites.contains(item.id) ? "heart.slash" : "heart"
                 )
             }
-            if let source = item.sources.first {
+            if let source = preferredSource(for: item) {
                 Button {
-                    threadDestination = MediaLibraryThreadDestination(ref: source.threadRef)
+                    threadDestination = MediaLibraryThreadDestination(
+                        ref: ThreadRef(
+                            board: source.board,
+                            num: source.threadNumber,
+                            title: source.threadTitle,
+                            targetPost: source.postNumber,
+                            isOffline: source.isDownloaded
+                        )
+                    )
                 } label: {
-                    Label("Открыть исходный тред", systemImage: "text.bubble")
+                    Label("Открыть исходный пост", systemImage: "text.bubble")
                 }
+            }
+            Button {
+                selectedItem = item
+            } label: {
+                Label("Сведения о файле", systemImage: "info.circle")
             }
         }
     }
 
+    private func preferredSource(for item: MediaLibraryItem) -> MediaLibrarySource? {
+        item.sources.first(where: \.isDownloaded) ?? item.sources.first
+    }
+
     private func sourceCaption(_ item: MediaLibraryItem) -> String {
-        guard let source = item.sources.first else { return item.file.sizeText }
+        guard let source = preferredSource(for: item) else { return item.file.sizeText }
         let extra = item.sources.count > 1 ? " · +\(item.sources.count - 1)" : ""
         return "/\(source.board)/ · \(source.threadNumber) · пост \(source.postNumber)\(extra)"
     }
@@ -381,5 +443,75 @@ struct MediaLibraryView: View {
             favorites.insert(item.id)
         }
         UserDefaults.standard.set(Array(favorites).sorted(), forKey: "mediaLibraryFavorites")
+    }
+}
+
+
+private struct MediaLibraryDetailSheet: View {
+    let item: MediaLibraryItem
+    let onOpenSource: (MediaLibrarySource) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var kindTitle: String {
+        switch item.file.kind {
+        case .image: return "Изображение"
+        case .gif: return "GIF"
+        case .video: return "Видео"
+        case .vlc: return "Медиа (VLC)"
+        case .audio: return "Аудио"
+        case .other: return "Другой файл"
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Файл") {
+                    LabeledContent("Имя", value: item.file.name)
+                    LabeledContent("Тип", value: kindTitle)
+                    LabeledContent("Размер", value: item.file.sizeText)
+                    LabeledContent("Локальная копия", value: item.hasOfflineCopy ? "Есть" : "Нет")
+                    LabeledContent("Источников", value: String(item.sources.count))
+                }
+                Section("Исходные посты") {
+                    ForEach(item.sources.sorted {
+                        if $0.isDownloaded != $1.isDownloaded { return $0.isDownloaded }
+                        return $0.timestamp > $1.timestamp
+                    }) { source in
+                        Button {
+                            onOpenSource(source)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("/\(source.board)/ · тред \(source.threadNumber)")
+                                    .font(.body)
+                                    .foregroundStyle(.primary)
+                                Text(source.threadTitle.isEmpty ? "Пост №\(source.postNumber)" : "\(source.threadTitle) · пост №\(source.postNumber)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 8) {
+                                    if source.isDownloaded {
+                                        Label("Офлайн", systemImage: "arrow.down.circle.fill")
+                                    }
+                                    if source.timestamp > 0 {
+                                        Text(Date(timeIntervalSince1970: TimeInterval(source.timestamp)).formatted(date: .numeric, time: .shortened))
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 3)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("Сведения о медиа")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") { dismiss() }
+                }
+            }
+        }
     }
 }
