@@ -25,6 +25,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var playbackSpeed: Float = 1
     private weak var drawableView: UIView?
     private var progressTimer: DispatchSourceTimer?
+    private var lastPersistedSecond = -1
+    private var didRestorePosition = false
 
     private var durationSeconds: Double {
         guard let value = player.media?.length.value as NSNumber? else { return 0 }
@@ -88,6 +90,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
 
         activeURL = url
+        lastPersistedSecond = -1
+        didRestorePosition = false
         muteApplyGeneration &+= 1
         failed = false
         isBuffering = true
@@ -107,6 +111,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             stopProgressTimer()
             return
         }
+        persistPlaybackPosition(force: true)
         // Инвалидируем сессию до stop(): поздние callback-и уже не затронут новую страницу.
         activeURL = nil
         stopProgressTimer()
@@ -210,16 +215,27 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.canSeek = source.isSeekable
                 self.applyMute()
                 self.applyRate()
+                if !self.didRestorePosition {
+                    self.didRestorePosition = true
+                    if let url = self.activeURL,
+                       let resume = PlaybackMemory.position(for: url),
+                       self.durationSeconds > resume + 5 {
+                        self.player.position = Float(resume / self.durationSeconds)
+                        self.lastPersistedSecond = Int(resume)
+                    }
+                }
                 self.refreshProgress()
             case .paused:
                 self.isBuffering = false
                 self.isPlaying = false
                 self.canSeek = source.isSeekable
+                self.persistPlaybackPosition(force: true)
             case .ended:
                 // Не зацикливаем ролик самопроизвольно: окончание — реальное окончание.
                 self.isBuffering = false
                 self.isPlaying = false
                 self.position = 1
+                self.persistPlaybackPosition(force: true)
             case .error:
                 self.isBuffering = false
                 self.isPlaying = false
@@ -281,6 +297,19 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         default:
             break
         }
+        persistPlaybackPosition()
+    }
+
+    private func persistPlaybackPosition(force: Bool = false) {
+        guard let url = activeURL else { return }
+        let duration = durationSeconds
+        let fraction = Double(player.position)
+        guard duration.isFinite, duration > 0, fraction.isFinite else { return }
+        let seconds = min(duration, max(0, fraction * duration))
+        let wholeSecond = Int(seconds)
+        guard force || abs(wholeSecond - lastPersistedSecond) >= 5 else { return }
+        PlaybackMemory.save(seconds: seconds, duration: duration, for: url)
+        lastPersistedSecond = wholeSecond
     }
 }
 

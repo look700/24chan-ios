@@ -56,6 +56,7 @@ private final class NativePlaybackController: ObservableObject {
     private var statusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
+    private var lastPersistedSecond = -1
 
     func activate(_ url: URL, muted: Bool, speed: Double) {
         self.speed = min(2, max(0.5, speed))
@@ -82,7 +83,27 @@ private final class NativePlaybackController: ObservableObject {
                 case .readyToPlay:
                     self.isReady = true
                     self.refreshTime()
-                    self.player.playImmediately(atRate: Float(self.speed))
+                    if let resume = PlaybackMemory.position(for: url),
+                       let duration = Optional(item.duration.seconds),
+                       duration.isFinite, duration > resume + 5 {
+                        self.player.seek(
+                            to: CMTime(seconds: resume, preferredTimescale: 600),
+                            toleranceBefore: .zero,
+                            toleranceAfter: .zero
+                        ) { [weak self] finished in
+                            DispatchQueue.main.async {
+                                guard let self, finished,
+                                      self.generation == session,
+                                      self.activeURL == url,
+                                      self.player.currentItem === item else { return }
+                                self.lastPersistedSecond = Int(resume)
+                                self.player.playImmediately(atRate: Float(self.speed))
+                                self.refreshTime()
+                            }
+                        }
+                    } else {
+                        self.player.playImmediately(atRate: Float(self.speed))
+                    }
                 case .failed:
                     self.failed = true
                     self.isPlaying = false
@@ -131,11 +152,13 @@ private final class NativePlaybackController: ObservableObject {
             self.player.pause()
             self.progress = 1
             self.isPlaying = false
+            self.persistPlaybackPosition(force: true)
             self.refreshTime()
         }
     }
 
     func release() {
+        persistPlaybackPosition(force: true)
         generation &+= 1
         activeURL = nil
         statusObservation?.invalidate()
@@ -164,6 +187,7 @@ private final class NativePlaybackController: ObservableObject {
         guard isReady else { return }
         if player.rate > 0 {
             player.pause()
+            persistPlaybackPosition(force: true)
             isPlaying = false
         } else if progress >= 0.999 {
             let session = generation
@@ -220,6 +244,18 @@ private final class NativePlaybackController: ObservableObject {
         }
         isPlaying = player.timeControlStatus == .playing
         isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        persistPlaybackPosition()
+    }
+
+    private func persistPlaybackPosition(force: Bool = false) {
+        guard let url = activeURL, let item = player.currentItem else { return }
+        let seconds = player.currentTime().seconds
+        let duration = item.duration.seconds
+        guard seconds.isFinite, duration.isFinite, duration > 0 else { return }
+        let wholeSecond = Int(seconds)
+        guard force || abs(wholeSecond - lastPersistedSecond) >= 5 else { return }
+        PlaybackMemory.save(seconds: seconds, duration: duration, for: url)
+        lastPersistedSecond = wholeSecond
     }
 
     private static func timeString(_ seconds: Double) -> String {
