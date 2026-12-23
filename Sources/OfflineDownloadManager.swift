@@ -246,15 +246,16 @@ struct OfflineDownloadRow: View {
             }
             HStack {
                 if job.error != nil {
-                    Button("Повторить", action: retry).font(.caption)
+                    Button("Повторить", action: retry).font(.caption).buttonStyle(.borderless)
                 } else if job.isPaused {
-                    Button("Продолжить", action: resume).font(.caption).disabled(job.isCancelling)
+                    Button("Продолжить", action: resume).font(.caption).disabled(job.isCancelling).buttonStyle(.borderless)
                 } else {
-                    Button("Пауза", action: pause).font(.caption).disabled(job.isCancelling)
+                    Button("Пауза", action: pause).font(.caption).disabled(job.isCancelling).buttonStyle(.borderless)
                 }
                 Spacer()
                 Button("Отмена", role: .destructive, action: cancel)
                     .font(.caption).disabled(job.isCancelling)
+                    .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 4)

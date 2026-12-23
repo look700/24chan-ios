@@ -511,7 +511,6 @@ struct CatalogView: View {
     private func listView(threads: [CatalogThread]) -> some View {
         List(threads) { t in
             let r = ref(t)
-            let fav = favoriteThreadIDs.contains("\(r.board)/\(r.num)")
             HStack(spacing: 8) {
                 if isCollapsed(t) {
                     Button {
@@ -548,6 +547,11 @@ struct CatalogView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Развернуть тред")
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            store.hideThread(board: r.board, num: t.num)
+                        } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
+                    }
                     .padding(.top, 2)
                     .padding(.trailing, 2)
                 } else {
@@ -565,6 +569,11 @@ struct CatalogView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Свернуть тред")
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                store.hideThread(board: r.board, num: t.num)
+                            } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
+                        }
                         Button {
                             store.toggleBookmarkedThread(r)
                         } label: {
@@ -593,23 +602,7 @@ struct CatalogView: View {
                     .padding(.trailing, 2)
                 }
             }
-            .swipeActions(edge: .leading) {
-                if !disableQuickFav {
-                    Button {
-                        store.toggleFavThread(r)
-                    } label: {
-                        Label(fav ? "Убрать" : "В избранное", systemImage: fav ? "star.slash" : "star")
-                    }
-                    .tint(.yellow)
-                }
-            }
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    store.hideThread(board: board.id, num: t.num)
-                } label: {
-                    Label("Скрыть", systemImage: "eye.slash")
-                }
-            }
+            
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -660,6 +653,11 @@ struct CatalogView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Развернуть тред")
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    store.hideThread(board: r.board, num: t.num)
+                                } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
+                            }
                             .padding(4)
                         } else {
                             HStack(spacing: 3) {
@@ -676,6 +674,11 @@ struct CatalogView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Свернуть тред")
+                                .contextMenu {
+                                    Button(role: .destructive) {
+                                        store.hideThread(board: r.board, num: t.num)
+                                    } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
+                                }
                                 Button {
                                     store.toggleBookmarkedThread(r)
                                 } label: {
@@ -711,19 +714,6 @@ struct CatalogView: View {
                                 bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
                                 systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
                             )
-                        }
-                        Button {
-                            store.toggleFavThread(r)
-                        } label: {
-                            Label(
-                                favoriteThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из избранного" : "В избранное",
-                                systemImage: favoriteThreadIDs.contains("\(r.board)/\(r.num)") ? "star.slash" : "star"
-                            )
-                        }
-                        Button(role: .destructive) {
-                            store.hideThread(board: board.id, num: t.num)
-                        } label: {
-                            Label("Скрыть тред", systemImage: "eye.slash")
                         }
                     }
                 }
