@@ -336,16 +336,23 @@ private struct NativeVideoPage: View {
             }
 
             if (!controller.isReady || controller.isBuffering) && !controller.failed && isActive {
-                ProgressView()
-                    .tint(.white)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                MediaLoadingPlaceholder(title: controller.isReady ? "Буферизация видео" : "Подключаемся к видео")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
             }
             if controller.failed {
-                Text("Не удалось воспроизвести видео. Попробуйте открыть файл через VLC.")
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                    .padding(16)
+                VStack(spacing: 8) {
+                    Image(systemName: "video.slash").font(.title2)
+                    Text("Не удалось воспроизвести видео").font(.footnote.weight(.medium))
+                    Text("Попробуйте открыть файл через VLC или скачать его.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.white)
+                .padding(16)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 24)
             }
             controls
         }

@@ -574,6 +574,8 @@ struct ThreadView: View {
                         let idx = visiblePostPositions[post.num] ?? 0
                         PostView(
                             post: post,
+                            board: ref.board,
+                            showsReactions: vm.supportsReactions && !ref.isOffline,
                             replyCount: vm.lookup.replies[post.num]?.count ?? 0,
                             lookup: vm.lookup,
                             mediaOnly: mediaOnly,

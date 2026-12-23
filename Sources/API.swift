@@ -1,5 +1,17 @@
 import Foundation
 
+enum ReactionVoteError: LocalizedError {
+    case alreadyVoted
+    case rejected(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .alreadyVoted: return "Вы уже голосовали за этот пост."
+        case .rejected(let message): return message
+        }
+    }
+}
+
 enum APIError: LocalizedError {
     case http(Int)
     case badURL
@@ -354,6 +366,31 @@ final class API {
             }
         }
         return nil
+    }
+
+    /// Отправляет голос напрямую, без общей retry-логики: endpoint является GET,
+    /// но меняет состояние на сервере, поэтому повтор после таймаута небезопасен.
+    func vote(board: String, post: Int, dislike: Bool) async throws {
+        guard !FourChan.isFour(board),
+              var components = URLComponents(url: baseURL.appendingPathComponent("api").appendingPathComponent(dislike ? "dislike" : "like"), resolvingAgainstBaseURL: false) else {
+            throw APIError.badURL
+        }
+        components.queryItems = [
+            URLQueryItem(name: "board", value: board),
+            URLQueryItem(name: "num", value: String(post))
+        ]
+        guard let url = components.url else { throw APIError.badURL }
+        var req = request(url)
+        req.httpMethod = "GET"
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw APIError.http(http.statusCode) }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let result = object["result"] as? Int else { throw APIError.invalidResponse }
+        if result == 1 { return }
+        let error = object["error"] as? [String: Any]
+        if (error?["code"] as? Int) == -4 { throw ReactionVoteError.alreadyVoted }
+        throw ReactionVoteError.rejected(error?["message"] as? String ?? "Сервер отклонил голос.")
     }
 
     // MARK: Каталог

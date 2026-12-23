@@ -103,7 +103,7 @@ struct RemoteImage: View {
             } else if failed {
                 Image(systemName: "photo").foregroundStyle(.secondary)
             } else {
-                ProgressView()
+                MediaLoadingPlaceholder(title: "Загружаем изображение", compact: true)
             }
         }
         .task(id: url) { await load() }
@@ -127,6 +127,37 @@ struct RemoteImage: View {
         } else {
             failed = true
         }
+    }
+}
+
+/// Общий визуальный стиль загрузки для изображений и видеоплееров.
+struct MediaLoadingPlaceholder: View {
+    let title: String
+    var compact = false
+
+    var body: some View {
+        VStack(spacing: compact ? 5 : 10) {
+            if compact {
+                ProgressView().controlSize(.small)
+                Text("Загрузка…").font(.system(size: 10, weight: .medium))
+            } else {
+                Image(systemName: "play.rectangle.on.rectangle")
+                    .font(.system(size: 25, weight: .light))
+                    .foregroundStyle(.white.opacity(0.9))
+                ProgressView().tint(.white)
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white)
+            }
+        }
+        .padding(compact ? 7 : 18)
+        .frame(maxWidth: compact ? nil : 220)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 9 : 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: compact ? 9 : 16)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
     }
 }
 

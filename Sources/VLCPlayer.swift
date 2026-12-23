@@ -338,10 +338,8 @@ struct VLCPage: View {
     private var bufferingOverlay: some View {
         Group {
             if vc.isBuffering && isActive && !vc.failed {
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(1.15)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                MediaLoadingPlaceholder(title: "Буферизация видео")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
             }
         }

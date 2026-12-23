@@ -3,6 +3,8 @@ import UIKit
 
 struct PostView: View {
     let post: Post
+    var board: String = ""
+    var showsReactions = false
     var replyCount: Int = 0
     var lookup: PostLookup? = nil
     var mediaOnly = false
@@ -202,6 +204,10 @@ struct PostView: View {
                 )
             }
 
+            if showsReactions && !mediaOnly {
+                PostReactions(board: board, post: post)
+            }
+
             if replyCount > 0 && !mediaOnly {
                 HStack {
                     Spacer()
@@ -218,6 +224,78 @@ struct PostView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
         
+    }
+}
+
+/// Реакции доступны только на досках, где сервер явно включил голосование.
+/// Выбранная сторона хранится локально лишь как защита от повторного нажатия.
+private struct PostReactions: View {
+    let board: String
+    let post: Post
+    @State private var likes: Int
+    @State private var dislikes: Int
+    @State private var pending = false
+    @State private var voted: String?
+    @State private var notice: String?
+
+    private var storageKey: String { "reaction-vote-\(board)-\(post.num)" }
+
+    init(board: String, post: Post) {
+        self.board = board
+        self.post = post
+        _likes = State(initialValue: max(0, post.likes ?? 0))
+        _dislikes = State(initialValue: max(0, post.dislikes ?? 0))
+        _voted = State(initialValue: UserDefaults.standard.string(forKey: "reaction-vote-\(board)-\(post.num)"))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 14) {
+                reactionButton(count: likes, symbol: "hand.thumbsup", side: "like", tint: .green)
+                reactionButton(count: dislikes, symbol: "hand.thumbsdown", side: "dislike", tint: .red)
+                if pending { ProgressView().controlSize(.mini) }
+            }
+            if let notice {
+                Text(notice).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func reactionButton(count: Int, symbol: String, side: String, tint: Color) -> some View {
+        Button { send(side) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                Text(count.formatted()).monospacedDigit()
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(voted == side ? tint : Color.secondary)
+            .contentTransition(.numericText())
+        }
+        .buttonStyle(.plain)
+        .disabled(pending || voted != nil)
+        .accessibilityLabel(side == "like" ? "Нравится, \(count)" : "Не нравится, \(count)")
+    }
+
+    private func send(_ side: String) {
+        guard !pending, voted == nil else { return }
+        pending = true
+        notice = nil
+        Task {
+            defer { pending = false }
+            do {
+                try await API.shared.vote(board: board, post: post.num, dislike: side == "dislike")
+                voted = side
+                UserDefaults.standard.set(side, forKey: storageKey)
+                if side == "like" { likes += 1 } else { dislikes += 1 }
+            } catch ReactionVoteError.alreadyVoted {
+                voted = "unknown"
+                UserDefaults.standard.set("unknown", forKey: storageKey)
+                notice = "Голос уже был учтён сервером."
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
     }
 }
 

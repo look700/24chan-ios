@@ -30,6 +30,7 @@ final class ThreadVM: ObservableObject {
     @Published private(set) var postsRevision = 0
     @Published private(set) var mediaCount = 0
     @Published private(set) var mediaFiles: [MediaFile] = []
+    @Published private(set) var supportsReactions = false
     @Published var loading = false
     @Published var error: String?
     @Published var status: String?
@@ -52,12 +53,15 @@ final class ThreadVM: ObservableObject {
     private var loadGeneration = LoadGeneration()
     private var statusTask: Task<Void, Never>?
     private var loadedThreadKey: String?
+    private var boardCapabilitiesTask: Task<Void, Never>?
 
     /// Останавливает сетевую загрузку и построение индексов, если экран треда закрыли.
     /// Явная отмена важна для вложенной unstructured Task, которая не отменяется
     /// автоматически вместе с SwiftUI .task.
     func cancelPendingLoad() {
         _ = loadGeneration.begin()
+        boardCapabilitiesTask?.cancel()
+        boardCapabilitiesTask = nil
         threadLoadTask?.cancel()
         threadLoadTask = nil
         derivedTask?.cancel()
@@ -80,6 +84,18 @@ final class ThreadVM: ObservableObject {
             threadLoadTask?.cancel()
             threadLoadTask = nil
             loadedThreadKey = threadKey
+            boardCapabilitiesTask?.cancel()
+            supportsReactions = false
+            if !ref.isOffline && !FourChan.isFour(ref.board) {
+                boardCapabilitiesTask = Task { [weak self] in
+                    let cached = await API.shared.cachedBoardsAsync(isFourChan: false)
+                    let boards: [Board]?
+                    if let cached { boards = cached } else { boards = await API.shared.boards() }
+                    guard !Task.isCancelled, let self,
+                          self.loadGeneration.isCurrent(request) else { return }
+                    self.supportsReactions = boards?.first(where: { $0.id == ref.board })?.enableLikes ?? false
+                }
+            }
             statusTask?.cancel()
             statusTask = nil
             posts = []

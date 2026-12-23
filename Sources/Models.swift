@@ -45,14 +45,19 @@ struct Board: Identifiable, Hashable, Codable, Sendable {
     let name: String
     let category: String
     let info: String
+    let enableLikes: Bool
 
-    enum CodingKeys: String, CodingKey { case id, name, category, info }
+    enum CodingKeys: String, CodingKey {
+        case id, name, category, info
+        case enableLikes = "enable_likes"
+    }
 
-    init(id: String, name: String, category: String, info: String = "") {
+    init(id: String, name: String, category: String, info: String = "", enableLikes: Bool = false) {
         self.id = id
         self.name = name
         self.category = category
         self.info = info
+        self.enableLikes = enableLikes
     }
 
     init(from decoder: Decoder) throws {
@@ -62,6 +67,8 @@ struct Board: Identifiable, Hashable, Codable, Sendable {
         let cat = c.str(.category) ?? ""
         category = cat.isEmpty ? "Прочее" : cat
         info = cleanHTML(c.str(.info) ?? "")
+        enableLikes = (try? c.decode(Bool.self, forKey: .enableLikes))
+            ?? ((c.flexInt(.enableLikes) ?? 0) != 0)
     }
 
     /// Список на случай, если API досок недоступен (по главной странице сайта).
@@ -160,11 +167,13 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
     let isOP: Bool
     let refs: [Int]
     let files: [MediaFile]
+    let likes: Int?
+    let dislikes: Int?
 
     var id: Int { num }
 
     enum CodingKeys: String, CodingKey {
-        case num, subject, name, date, timestamp, comment, files, op
+        case num, subject, name, date, timestamp, comment, files, op, likes, dislikes
     }
 
     init(from decoder: Decoder) throws {
@@ -180,6 +189,8 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
         isOP = (c.flexInt(.op) ?? 0) == 1
         refs = extractRefs(html: rawComment, plain: plain)
         files = (try? c.decode([MediaFile].self, forKey: .files)) ?? []
+        likes = c.flexInt(.likes)
+        dislikes = c.flexInt(.dislikes)
     }
 
     var dateText: String {
