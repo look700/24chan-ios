@@ -440,7 +440,10 @@ struct MediaLibraryView: View {
     }
 
     private func preferredSource(for item: MediaLibraryItem) -> MediaLibrarySource? {
-        item.sources.first(where: \.isDownloaded) ?? item.sources.first
+        if item.hasOfflineCopy, let offline = item.sources.first(where: \.isDownloaded) {
+            return offline
+        }
+        return item.sources.first
     }
 
     private func sourceCaption(_ item: MediaLibraryItem) -> String {
