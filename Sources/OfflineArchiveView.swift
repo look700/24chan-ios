@@ -310,8 +310,10 @@ struct OfflineArchiveView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if editMode == .inactive {
                 Button(role: .destructive) {
-                    downloads.cancel(entry.ref)
-                    archive.remove(entry)
+                    Task {
+                        await downloads.cancelAndWait(entry.ref)
+                        archive.remove(entry)
+                    }
                 } label: {
                     Label("Удалить", systemImage: "trash")
                 }

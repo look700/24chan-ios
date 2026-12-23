@@ -120,6 +120,9 @@ final class OfflineDownloadManager: ObservableObject {
         tasks[id] = Task { [weak self] in
             guard let self else { return }
             do {
+                // Удаление офлайн-копии и запись новой версии не должны пересекаться.
+                await OfflineArchiveStore.shared.waitForPendingCleanup()
+                try Task.checkCancellation()
                 _ = try await API.shared.archiveThread(
                     board: ref.board,
                     num: ref.num,

@@ -57,6 +57,35 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertTrue(DiskCache.persistentStorageExcludedFromBackup)
     }
 
+    func testArchiveCleanupKeepsMediaSharedByRetainedArchives() {
+        let owned: Set<String> = ["shared.jpg", "orphan.jpg"]
+        let retained: Set<String> = ["shared.jpg", "other.jpg"]
+
+        XCTAssertEqual(
+            OfflineArchiveCleanup.unusedMediaKeys(owned: owned, retained: retained),
+            ["orphan.jpg"]
+        )
+    }
+
+    func testExplicitArchiveReadCanBeAllowedInPrivacyMode() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "paranoia")
+        let key = "archive-privacy-test-\\(UUID().uuidString)"
+        let payload = Data("saved-offline-copy".utf8)
+        defer {
+            if let previous { defaults.set(previous, forKey: "paranoia") }
+            else { defaults.removeObject(forKey: "paranoia") }
+            DiskCache.remove("archiveThreads", key: key)
+        }
+
+        defaults.set(false, forKey: "paranoia")
+        DiskCache.write("archiveThreads", key: key, data: payload)
+        defaults.set(true, forKey: "paranoia")
+
+        XCTAssertNil(DiskCache.read("archiveThreads", key: key))
+        XCTAssertEqual(DiskCache.read("archiveThreads", key: key, allowPrivacyRead: true), payload)
+    }
+
     func testOfflineSnapshotsUsePersistentStorageWhileMediaRemainsTemporary() {
         XCTAssertTrue(DiskCache.persistentBuckets.contains("boards"))
         XCTAssertTrue(DiskCache.persistentBuckets.contains("catalog"))

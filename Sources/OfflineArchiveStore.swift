@@ -9,17 +9,33 @@ struct OfflineArchiveEntry: Codable, Hashable, Identifiable {
     var ref: ThreadRef { ThreadRef(board: board, num: num, title: title, isOffline: true) }
 }
 
+/// Решения по очистке архива вынесены в чистую функцию, чтобы отдельно проверять
+/// сохранность вложений, которые используются несколькими офлайн-тредами.
+enum OfflineArchiveCleanup {
+    static func unusedMediaKeys(owned: Set<String>, retained: Set<String>) -> Set<String> {
+        owned.subtracting(retained)
+    }
+}
+
 /// Метаданные офлайн-архива; содержимое хранится отдельно в DiskCache.
+@MainActor
 final class OfflineArchiveStore: ObservableObject {
     static let shared = OfflineArchiveStore()
     @Published private(set) var entries: [OfflineArchiveEntry] = []
     private let key = "offlineArchiveEntries"
+    private var cleanupTask: Task<Void, Never>?
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode([OfflineArchiveEntry].self, from: data) {
             entries = saved.sorted { $0.archivedAt > $1.archivedAt }
         }
+    }
+
+    /// Новая загрузка должна дождаться удаления старых файлов, иначе очистка
+    /// предыдущей копии может удалить только что записанные общие вложения.
+    func waitForPendingCleanup() async {
+        await cleanupTask?.value
     }
 
     func add(_ ref: ThreadRef) {
@@ -68,7 +84,12 @@ final class OfflineArchiveStore: ObservableObject {
         let retained = entries.map { (board: $0.board, num: $0.num) }
         persist()
 
-        Task.detached(priority: .utility) {
+        let previousCleanup = cleanupTask
+        cleanupTask = Task.detached(priority: .utility) {
+            // Очистки выполняются строго последовательно: две быстрые операции
+            // удаления не должны одновременно вычислять разные наборы владельцев.
+            await previousCleanup?.value
+
             var ownedMediaKeys = Set<String>()
             for item in removed {
                 let cacheKey = API.shared.cacheStorageKey(
@@ -101,7 +122,10 @@ final class OfflineArchiveStore: ObservableObject {
                 }
             }
 
-            for mediaKey in ownedMediaKeys.subtracting(retainedMediaKeys) {
+            for mediaKey in OfflineArchiveCleanup.unusedMediaKeys(
+                owned: ownedMediaKeys,
+                retained: retainedMediaKeys
+            ) {
                 DiskCache.remove("archiveMedia", key: mediaKey)
             }
         }
