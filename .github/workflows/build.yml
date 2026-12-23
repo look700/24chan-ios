@@ -64,7 +64,7 @@ jobs:
             Pods
             ~/Library/Caches/CocoaPods
             ~/.cocoapods/repos
-          key: macos-15-cocoapods-\${{ hashFiles('Podfile') }}
+          key: macos-15-cocoapods-${{ hashFiles('Podfile') }}
           restore-keys: |
             macos-15-cocoapods-
 
@@ -133,7 +133,7 @@ jobs:
             Pods
             ~/Library/Caches/CocoaPods
             ~/.cocoapods/repos
-          key: macos-15-cocoapods-\${{ hashFiles('Podfile') }}
+          key: macos-15-cocoapods-${{ hashFiles('Podfile') }}
           restore-keys: |
             macos-15-cocoapods-
 

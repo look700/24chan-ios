@@ -369,7 +369,7 @@ struct MediaLibraryView: View {
                                 targetPost: postNumber,
                                 isOffline: source.isDownloaded
                             )
-                        )
+                        ))
                     }
                 )
             )
@@ -426,7 +426,7 @@ struct MediaLibraryView: View {
                             targetPost: source.postNumber,
                             isOffline: source.isDownloaded
                         )
-                    )
+                    ))
                 } label: {
                     Label("Открыть исходный пост", systemImage: "text.bubble")
                 }
