@@ -6,18 +6,13 @@ private enum ThreadsSection: String {
 }
 
 struct OpenThreadsView: View {
-    @StateObject private var tabs = OpenThreadStore.shared
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
     @State private var section: ThreadsSection = .bookmarks
     @State private var confirmClearBookmarks = false
     @AppStorage("openThreadSort") private var sortMode = 0
 
-    private var activityByID: [String: SavedThreadRecord] {
-        SavedThreadLibrary.snapshot().byID
-    }
-
-    private var filtered: [FavThread] {
+    private func filtered(activityByID: [String: SavedThreadRecord]) -> [FavThread] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matching = store.bookmarkedThreads.filter {
             query.isEmpty
@@ -52,7 +47,9 @@ struct OpenThreadsView: View {
     }
 
     var body: some View {
-        let displayedThreads = filtered
+        // Build the merged index once per render, and only when the bookmarks tab is visible.
+        let activityByID = section == .bookmarks ? SavedThreadLibrary.snapshot().byID : [:]
+        let displayedThreads = filtered(activityByID: activityByID)
         return NavigationStack {
             VStack(spacing: 0) {
                 Picker("Раздел тредов", selection: $section) {
@@ -65,7 +62,7 @@ struct OpenThreadsView: View {
 
                 Group {
                     if section == .bookmarks {
-                        bookmarksContent(displayedThreads)
+                        bookmarksContent(displayedThreads, activityByID: activityByID)
                     } else {
                         OfflineArchiveView(search: search)
                     }
@@ -115,7 +112,10 @@ struct OpenThreadsView: View {
     }
 
     @ViewBuilder
-    private func bookmarksContent(_ displayedThreads: [FavThread]) -> some View {
+    private func bookmarksContent(
+        _ displayedThreads: [FavThread],
+        activityByID: [String: SavedThreadRecord]
+    ) -> some View {
         if store.bookmarkedThreads.isEmpty {
             EmptyStateView(
                 icon: "bookmark",
