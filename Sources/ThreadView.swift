@@ -7,6 +7,8 @@ struct ViewerState: Identifiable {
     let files: [MediaFile]
     let index: Int
     var isOffline: Bool = false
+    var postNumbers: [Int] = []
+    var onOpenPost: ((Int) -> Void)? = nil
 }
 
 enum ThreadSheet: Identifiable {
@@ -579,7 +581,17 @@ struct ThreadView: View {
                             density: readingDensity,
                             hideMedia: readingHideMedia,
                             isOffline: ref.isOffline,
-                            onOpen: { idx in openViewer(post: post, idx: idx) },
+                            onOpen: { idx in openViewer(post: post, idx: idx, scrollTo: { target in
+                                Task { @MainActor in
+                                    try? await Task.sleep(nanoseconds: 350_000_000)
+                                    guard !Task.isCancelled else { return }
+                                    withAnimation(.easeInOut(duration: 0.25)) {
+                                        proxy.scrollTo(target, anchor: .top)
+                                    }
+                                    try? await Task.sleep(nanoseconds: 120_000_000)
+                                    if !Task.isCancelled { proxy.scrollTo(target, anchor: .top) }
+                                }
+                            }) },
                             onReplies: { sheet = .branch(BranchNode(num: post.num, mode: .replies)) },
                             onLink: { sheet = .branch(BranchNode(num: $0, mode: .post)) },
                             onReply: FourChan.isFour(ref.board) || ref.isOffline ? nil : { sheet = .compose(">>\(post.num)\n") },
@@ -745,14 +757,22 @@ struct ThreadView: View {
 
     /// Открывает просмотрщик по всем медиа треда, начиная с нажатого файла:
     /// когда файлы поста заканчиваются, листание идёт к следующему посту.
-    private func openViewer(post: Post, idx: Int) {
+    private func openViewer(post: Post, idx: Int, scrollTo: @escaping (Int) -> Void) {
         var all: [MediaFile] = []
+        var postNumbers: [Int] = []
         var start = idx
         for p in visiblePosts {
             if p.num == post.num { start = all.count + idx }
             all.append(contentsOf: p.files)
+            postNumbers.append(contentsOf: repeatElement(p.num, count: p.files.count))
         }
-        viewer = ViewerState(files: all, index: start, isOffline: ref.isOffline)
+        viewer = ViewerState(
+            files: all,
+            index: start,
+            isOffline: ref.isOffline,
+            postNumbers: postNumbers,
+            onOpenPost: scrollTo
+        )
     }
 
     /// Находим сохранённую позицию за O(log n), не создавая временный отфильтрованный массив.

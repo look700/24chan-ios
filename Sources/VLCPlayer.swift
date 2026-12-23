@@ -319,11 +319,20 @@ struct VLCPage: View {
     var speed: Double = 1
     var isAudio: Bool = false
     var muteOnStart: Bool = false
+    var onZoomChanged: (Bool) -> Void = { _ in }
     @StateObject private var vc = VLCController()
 
     private var playbackSurface: some View {
-        VLCSurface(controller: vc)
-            .onTapGesture { vc.toggle() }
+        Group {
+            if isAudio {
+                VLCSurface(controller: vc)
+            } else {
+                ZoomableVideoContainer(isActive: isActive, onZoomChanged: onZoomChanged) {
+                    VLCSurface(controller: vc)
+                }
+            }
+        }
+        .onTapGesture { vc.toggle() }
     }
 
     private var bufferingOverlay: some View {

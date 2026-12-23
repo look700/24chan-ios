@@ -234,12 +234,86 @@ private final class NativePlaybackController: ObservableObject {
     }
 }
 
+/// Масштабирование видеокадра жестом двумя пальцами с панорамированием.
+struct ZoomableVideoContainer<Content: View>: View {
+    let isActive: Bool
+    let onZoomChanged: (Bool) -> Void
+    @ViewBuilder let content: Content
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { geometry in
+            content
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .scaleEffect(scale)
+                .offset(offset)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    MagnificationGesture()
+                        .onChanged { value in
+                            scale = min(4, max(1, lastScale * value))
+                            clampOffset(in: geometry.size)
+                            onZoomChanged(scale > 1.05)
+                        }
+                        .onEnded { _ in
+                            lastScale = scale
+                            if scale <= 1.05 { resetZoom() }
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { value in
+                            guard scale > 1.05 else { return }
+                            offset = clamped(
+                                CGSize(width: lastOffset.width + value.translation.width,
+                                       height: lastOffset.height + value.translation.height),
+                                in: geometry.size
+                            )
+                        }
+                        .onEnded { _ in lastOffset = offset }
+                )
+                .onChange(of: isActive) { active in
+                    if !active { resetZoom() }
+                }
+        }
+        .background(Color.black)
+    }
+
+    private func clamped(_ value: CGSize, in size: CGSize) -> CGSize {
+        let maxX = size.width * (scale - 1) / 2
+        let maxY = size.height * (scale - 1) / 2
+        return CGSize(width: min(maxX, max(-maxX, value.width)),
+                      height: min(maxY, max(-maxY, value.height)))
+    }
+
+    private func clampOffset(in size: CGSize) {
+        offset = clamped(offset, in: size)
+        lastOffset = offset
+    }
+
+    private func resetZoom() {
+        withAnimation(.easeOut(duration: 0.18)) {
+            scale = 1
+            lastScale = 1
+            offset = .zero
+            lastOffset = .zero
+        }
+        onZoomChanged(false)
+    }
+}
+
 private struct NativeVideoPage: View {
     let url: URL
     let isActive: Bool
     let muted: Bool
     let speed: Double
     let muteOnStart: Bool
+    var onZoomChanged: (Bool) -> Void = { _ in }
 
     @StateObject private var controller = NativePlaybackController()
 
@@ -257,9 +331,9 @@ private struct NativeVideoPage: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            AVPlayerSurface(player: controller.player)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
+            ZoomableVideoContainer(isActive: isActive, onZoomChanged: onZoomChanged) {
+                AVPlayerSurface(player: controller.player)
+            }
 
             if (!controller.isReady || controller.isBuffering) && !controller.failed && isActive {
                 ProgressView()
@@ -302,6 +376,7 @@ struct VideoPage: View {
     var muted: Bool = false
     var speed: Double = 1
     var muteOnStart: Bool = false
+    var onZoomChanged: (Bool) -> Void = { _ in }
 
     private var requiresVLC: Bool {
         ["webm", "mkv", "avi", "flv", "wmv", "ogv", "ts", "mts", "m2ts", "vob"]
@@ -311,9 +386,9 @@ struct VideoPage: View {
     @ViewBuilder
     var body: some View {
         if requiresVLC {
-            VLCPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart)
+            VLCPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart, onZoomChanged: onZoomChanged)
         } else {
-            NativeVideoPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart)
+            NativeVideoPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart, onZoomChanged: onZoomChanged)
         }
     }
 }

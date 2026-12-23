@@ -10,6 +10,13 @@ private struct CombinedCatalogItem: Identifiable, Sendable {
     }
 }
 
+private struct SavedCombinedCatalog: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var boardIDs: [String]
+    var sort: Int
+}
+
 private struct CombinedCatalogResult: Sendable {
     let board: Board
     let threads: [CatalogThread]
@@ -201,6 +208,76 @@ struct CombinedCatalogView: View {
     @State private var filterTask: Task<Void, Never>?
     @State private var filterGeneration = 0
     @State private var sort = 0
+    @State private var savedCatalogs: [SavedCombinedCatalog] = []
+    @State private var activeCatalogID: String?
+    @State private var showingCatalogName = false
+    @State private var catalogName = ""
+    @State private var renamingCatalogID: String?
+
+    private var activeCatalog: SavedCombinedCatalog? {
+        savedCatalogs.first { $0.id == activeCatalogID }
+    }
+
+    private func persistCatalogs() {
+        guard let data = try? JSONEncoder().encode(savedCatalogs) else { return }
+        UserDefaults.standard.set(data, forKey: "savedCombinedCatalogs.v1")
+        UserDefaults.standard.set(activeCatalogID, forKey: "activeCombinedCatalogID.v1")
+    }
+
+    private func requestNewCatalog() {
+        renamingCatalogID = nil
+        catalogName = ""
+        showingCatalogName = true
+    }
+
+    private func requestRename(_ catalog: SavedCombinedCatalog) {
+        renamingCatalogID = catalog.id
+        catalogName = catalog.name
+        showingCatalogName = true
+    }
+
+    private func confirmCatalogName() {
+        let name = catalogName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let id = renamingCatalogID,
+           let index = savedCatalogs.firstIndex(where: { $0.id == id }) {
+            savedCatalogs[index].name = name
+        } else {
+            let catalog = SavedCombinedCatalog(
+                id: UUID().uuidString,
+                name: name,
+                boardIDs: selectedBoardIDs.sorted(),
+                sort: sort
+            )
+            savedCatalogs.append(catalog)
+            activeCatalogID = catalog.id
+        }
+        persistCatalogs()
+        renamingCatalogID = nil
+    }
+
+    private func updateActiveCatalog() {
+        guard let id = activeCatalogID,
+              let index = savedCatalogs.firstIndex(where: { $0.id == id }) else { return }
+        savedCatalogs[index].boardIDs = selectedBoardIDs.sorted()
+        savedCatalogs[index].sort = sort
+        persistCatalogs()
+    }
+
+    private func selectCatalog(_ catalog: SavedCombinedCatalog) {
+        activeCatalogID = catalog.id
+        selectedBoardIDs = Set(catalog.boardIDs)
+        sort = min(3, max(0, catalog.sort))
+        UserDefaults.standard.set(activeCatalogID, forKey: "activeCombinedCatalogID.v1")
+        guard boardsReady else { return }
+        Task { await vm.loadCatalogs(for: selectedBoards) }
+    }
+
+    private func deleteCatalog(_ catalog: SavedCombinedCatalog) {
+        savedCatalogs.removeAll { $0.id == catalog.id }
+        if activeCatalogID == catalog.id { activeCatalogID = nil }
+        persistCatalogs()
+    }
 
     private var selectedBoards: [Board] {
         vm.boards.filter { selectedBoardIDs.contains($0.id) }
@@ -434,7 +511,7 @@ struct CombinedCatalogView: View {
         .onChange(of: store.hiddenThreads) { _ in scheduleVisibleItemsRebuild() }
         .onChange(of: store.hiddenWords) { _ in scheduleVisibleItemsRebuild() }
         .onChange(of: store.filterRules) { _ in scheduleVisibleItemsRebuild() }
-        .navigationTitle(catalogTitle)
+        .navigationTitle(activeCatalog?.name ?? catalogTitle)
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
             offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить скачанный тред?" : "Скачать тред?",
@@ -471,6 +548,43 @@ struct CombinedCatalogView: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
+                    if !savedCatalogs.isEmpty {
+                        Menu("Мои подборки") {
+                            ForEach(savedCatalogs) { catalog in
+                                Button {
+                                    selectCatalog(catalog)
+                                } label: {
+                                    if catalog.id == activeCatalogID {
+                                        Label(catalog.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(catalog.name)
+                                    }
+                                }
+                            }
+                        }
+                        Menu("Управление подборками") {
+                            ForEach(savedCatalogs) { catalog in
+                                Menu(catalog.name) {
+                                    Button("Переименовать") { requestRename(catalog) }
+                                    Button("Удалить", role: .destructive) { deleteCatalog(catalog) }
+                                }
+                            }
+                        }
+                        if activeCatalogID != nil {
+                            Button {
+                                updateActiveCatalog()
+                            } label: {
+                                Label("Обновить текущую подборку", systemImage: "square.and.arrow.down")
+                            }
+                        }
+                        Divider()
+                    }
+                    Button {
+                        requestNewCatalog()
+                    } label: {
+                        Label("Сохранить текущую подборку как новую", systemImage: "bookmark")
+                    }
+                    Divider()
                     Picker("Сортировка", selection: $sort) {
                         Text("Сначала новые").tag(0)
                         Text("По ответам").tag(1)
@@ -514,8 +628,24 @@ struct CombinedCatalogView: View {
         .sheet(isPresented: $showingBoardPicker, onDismiss: reloadSelected) {
             CombinedBoardPicker(boards: vm.boards, selection: $selectedBoardIDs)
         }
+        .alert(renamingCatalogID == nil ? "Сохранить подборку" : "Переименовать подборку", isPresented: $showingCatalogName) {
+            TextField("Название", text: $catalogName)
+            Button("Сохранить") { confirmCatalogName() }
+            Button("Отмена", role: .cancel) { renamingCatalogID = nil }
+        } message: {
+            Text("Подборка сохранит выбранные доски и порядок сортировки.")
+        }
         .refreshable { await vm.loadCatalogs(for: selectedBoards) }
         .task {
+            if let data = UserDefaults.standard.data(forKey: "savedCombinedCatalogs.v1"),
+               let decoded = try? JSONDecoder().decode([SavedCombinedCatalog].self, from: data) {
+                savedCatalogs = decoded
+            }
+            activeCatalogID = UserDefaults.standard.string(forKey: "activeCombinedCatalogID.v1")
+            if let active = activeCatalog, selectedBoardIDs.isEmpty {
+                selectedBoardIDs = Set(active.boardIDs)
+                sort = min(3, max(0, active.sort))
+            }
             savedSelection = UserDefaults.standard.string(forKey: selectionKey) ?? ""
             if selectedBoardIDs.isEmpty, !savedSelection.isEmpty {
                 selectedBoardIDs = Set(savedSelection.split(separator: ",").map(String.init))

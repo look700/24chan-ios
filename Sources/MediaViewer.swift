@@ -333,6 +333,20 @@ struct MediaViewer: View {
                 }
             }
             Spacer()
+            if state.postNumbers.indices.contains(index), state.onOpenPost != nil {
+                Button {
+                    let target = state.postNumbers[index]
+                    onClose(true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                        state.onOpenPost?(target)
+                    }
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.title3.weight(.semibold))
+                }
+                .accessibilityLabel("Перейти к посту")
+                .padding(.trailing, 6)
+            }
             if let f = current, f.kind == .video || f.kind == .vlc || f.kind == .audio {
                 Button {
                     muteOverride = true
@@ -400,7 +414,7 @@ struct MediaViewer: View {
                     .id(privacyMode)
             case .video:
                 // MP4/MOV используют системный AVPlayer; VLC оставляем для остальных кодеков.
-                VideoPage(url: url, isActive: active, muted: muted, speed: playbackSpeed, muteOnStart: muteOnStart)
+                VideoPage(url: url, isActive: active, muted: muted, speed: playbackSpeed, muteOnStart: muteOnStart, onZoomChanged: { zoomed = $0 })
             case .vlc, .audio:
                 VLCPage(
                     url: url,
@@ -408,7 +422,8 @@ struct MediaViewer: View {
                     muted: muted,
                     speed: playbackSpeed,
                     isAudio: f.kind == .audio,
-                    muteOnStart: muteOnStart
+                    muteOnStart: muteOnStart,
+                    onZoomChanged: { zoomed = $0 }
                 )
             case .other:
                 Text("Этот тип файла нельзя показать в приложении.\nСкачайте его кнопкой сверху.")
@@ -543,12 +558,12 @@ private struct MediaPager: UIViewControllerRepresentable {
         }
 
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
-            guard let current = index(of: viewController), current > 0 else { return nil }
+            guard !parent.isZoomed, let current = index(of: viewController), current > 0 else { return nil }
             return host(at: current - 1)
         }
 
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
-            guard let current = index(of: viewController), current + 1 < parent.count else { return nil }
+            guard !parent.isZoomed, let current = index(of: viewController), current + 1 < parent.count else { return nil }
             return host(at: current + 1)
         }
 
