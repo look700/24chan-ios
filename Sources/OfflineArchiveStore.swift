@@ -135,6 +135,11 @@ final class OfflineArchiveStore: ObservableObject {
         remove(entries)
     }
 
+    func removeAllAndWait() async {
+        remove(entries)
+        await waitForPendingCleanup()
+    }
+
     private func persist() {
         if let data = try? JSONEncoder().encode(entries) {
             UserDefaults.standard.set(data, forKey: key)

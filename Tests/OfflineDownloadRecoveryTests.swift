@@ -53,4 +53,20 @@ final class ArchiveThreadRefreshPolicyTests: XCTestCase {
     func testNewDownloadCanReuseExistingThreadCache() {
         XCTAssertFalse(ArchiveThreadRefreshPolicy.shouldFetchFreshThread(isUpdate: false, hasCachedThread: true, hasArchivedThread: false))
     }
+    func testRecoverySkipsStaleJobWhenArchiveIsAlreadyComplete() {
+        XCTAssertFalse(OfflineDownloadRecoveryPolicy.shouldRestoreJob(archiveExists: true, missingMediaCount: 0))
+    }
+
+    func testRecoveryKeepsJobWhenArchiveHasMissingMedia() {
+        XCTAssertTrue(OfflineDownloadRecoveryPolicy.shouldRestoreJob(archiveExists: true, missingMediaCount: 2))
+    }
+
+    func testRecoveryKeepsJobWhenArchiveMetadataOrJsonIsUnavailable() {
+        XCTAssertTrue(OfflineDownloadRecoveryPolicy.shouldRestoreJob(archiveExists: true, missingMediaCount: nil))
+    }
+
+    func testRecoveryKeepsJobWhenNoArchiveWasCommitted() {
+        XCTAssertTrue(OfflineDownloadRecoveryPolicy.shouldRestoreJob(archiveExists: false, missingMediaCount: nil))
+    }
+
 }

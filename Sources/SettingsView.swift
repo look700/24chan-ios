@@ -429,7 +429,7 @@ private struct SettingsCategoryView: View {
         Task {
             await offlineDownloads.clearAllAndWait()
             isClearingDownloads = false
-            info = "Скачанные треды удалены. Закладки не затронуты; файлы очищаются в фоне."
+            info = "Скачанные треды и их неиспользуемые вложения удалены. Закладки не затронуты."
         }
     }
 }

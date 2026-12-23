@@ -80,6 +80,13 @@ enum OfflineDownloadCompletion {
     }
 }
 
+enum OfflineDownloadRecoveryPolicy {
+    static func shouldRestoreJob(archiveExists: Bool, missingMediaCount: Int?) -> Bool {
+        guard archiveExists, let missingMediaCount else { return true }
+        return missingMediaCount > 0
+    }
+}
+
 @MainActor
 final class OfflineDownloadManager: ObservableObject {
     static let shared = OfflineDownloadManager()
@@ -103,6 +110,12 @@ final class OfflineDownloadManager: ObservableObject {
         // После перезапуска сетевые задачи уже не существуют. Показываем их как
         // прерванные, чтобы пользователь мог безопасно запустить загрузку повторно.
         for record in saved where jobs[record.id] == nil {
+            let archive = OfflineArchiveStore.shared.entries.first { $0.id == record.id }
+            let missingMediaCount = archive.flatMap { OfflineArchiveStore.shared.missingMediaCount($0) }
+            guard OfflineDownloadRecoveryPolicy.shouldRestoreJob(
+                archiveExists: archive != nil,
+                missingMediaCount: missingMediaCount
+            ) else { continue }
             jobs[record.id] = record.interruptedJob
         }
     }
@@ -322,7 +335,7 @@ final class OfflineDownloadManager: ObservableObject {
             jobs.removeValue(forKey: id)
         }
         persistRecoverableJobs()
-        OfflineArchiveStore.shared.removeAll()
+        await OfflineArchiveStore.shared.removeAllAndWait()
     }
 
     func removeArchivesAndWait(_ entries: [OfflineArchiveEntry]) async {
@@ -346,6 +359,7 @@ final class OfflineDownloadManager: ObservableObject {
             await cancelAndWait(entry.ref)
         }
         OfflineArchiveStore.shared.remove(entries)
+        await OfflineArchiveStore.shared.waitForPendingCleanup()
     }
 
     func retry(_ ref: ThreadRef) {
