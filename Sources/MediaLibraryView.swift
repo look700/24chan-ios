@@ -28,8 +28,9 @@ struct MediaLibrarySource: Hashable, Identifiable {
         if isDownloaded { return 0 }
         if isBookmarked { return 1 }
         if isInCollection { return 2 }
-        if isOpen { return 3 }
-        return 4
+        if isInHistory { return 3 }
+        if isOpen { return 4 }
+        return 5
     }
     var threadRef: ThreadRef { ThreadRef(board: board, num: threadNumber, title: threadTitle, isOffline: isDownloaded) }
 }
