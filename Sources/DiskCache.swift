@@ -117,8 +117,9 @@ enum DiskCache {
         return legacyData
     }
 
-    static func write(_ bucket: String, key: String, data: Data) {
-        guard !PrivacyMode.isEnabled else { return }
+    @discardableResult
+    static func write(_ bucket: String, key: String, data: Data) -> Bool {
+        guard !PrivacyMode.isEnabled else { return false }
 
         clearLock.lock()
         let url = folder(bucket).appendingPathComponent(fileName(key))
@@ -130,9 +131,9 @@ enum DiskCache {
             didWrite = false
         }
         clearLock.unlock()
-        guard didWrite else { return }
+        guard didWrite else { return false }
 
-        guard let maxBytes = bucketLimits[bucket] else { return }
+        guard let maxBytes = bucketLimits[bucket] else { return true }
         maintenanceLock.lock()
         let count = (writesSincePrune[bucket] ?? 0) + 1
         let needsPrune = shouldPrune(writeCount: count)
@@ -142,6 +143,7 @@ enum DiskCache {
         // Не сканируем каталог после каждой миниатюры, но и не ждём
         // следующего запуска приложения для соблюдения лимита кэша.
         if needsPrune { prune(bucket, maxBytes: maxBytes) }
+        return true
     }
 
     /// Переносит уже скачанный файл в кэш без загрузки всего содержимого в RAM.

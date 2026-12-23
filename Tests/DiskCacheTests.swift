@@ -12,6 +12,15 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertTrue(DiskCache.shouldPrune(writeCount: DiskCache.pruneInterval + 1))
     }
 
+    func testWriteReportsWhetherPersistentDataWasStored() {
+        let key = "disk-cache-write-test-\\(UUID().uuidString)"
+        let payload = Data("offline-write-test".utf8)
+        defer { DiskCache.remove("archiveThreads", key: key) }
+
+        XCTAssertTrue(DiskCache.write("archiveThreads", key: key, data: payload))
+        XCTAssertEqual(DiskCache.read("archiveThreads", key: key), payload)
+    }
+
     func testWriteFileStoresDownloadedFileInCache() throws {
         let key = "disk-cache-test-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory

@@ -17,6 +17,7 @@ enum APIError: LocalizedError {
     case badURL
     case empty
     case invalidResponse
+    case storageWriteFailed
 
     var errorDescription: String? {
         switch self {
@@ -24,6 +25,7 @@ enum APIError: LocalizedError {
         case .badURL: return "Неверный адрес"
         case .empty: return "Пустой ответ сервера"
         case .invalidResponse: return "Сервер вернул некорректный сетевой ответ"
+        case .storageWriteFailed: return "Не удалось сохранить офлайн-копию. Проверьте свободное место на устройстве."
         }
     }
 }
@@ -638,7 +640,9 @@ final class API {
                 failedMediaKeys.insert(item.key)
             }
         }
-        DiskCache.write("archiveThreads", key: key, data: data)
+        guard DiskCache.write("archiveThreads", key: key, data: data) else {
+            throw APIError.storageWriteFailed
+        }
         let missingFiles = missingRequiredFiles.count + requiredMediaKeys.intersection(failedMediaKeys).count
         return ArchiveResult(bytes: totalBytes, missingFiles: missingFiles)
     }
