@@ -436,7 +436,7 @@ struct MediaLibraryView: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .topTrailing) {
-                    Thumb(file: item.file, size: 112, isOffline: false)
+                    Thumb(file: item.file, size: 112, isOffline: false, localOnly: true)
                         .frame(height: 124)
                         .frame(maxWidth: .infinity)
                         .clipped()
@@ -503,7 +503,9 @@ struct MediaLibraryView: View {
         if item.hasOfflineCopy, let offline = item.sources.first(where: \.isDownloaded) {
             return offline
         }
-        return item.sources.first
+        // Если архивная копия треда неполная, не открываем просмотрщик в offline-режиме:
+        // выбираем живой источник, чтобы он мог получить отсутствующий файл из сети.
+        return item.sources.first(where: { !$0.isDownloaded }) ?? item.sources.first
     }
 
     private func sourceCaption(_ item: MediaLibraryItem) -> String {

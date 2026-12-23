@@ -21,6 +21,18 @@ final class ImageCacheTests: XCTestCase {
         )
     }
 
+    func testLocalOnlyAndNetworkImageLoadsUseDifferentInFlightKeys() {
+        let url = URL(string: "https://2ch.su/test/image.jpg")!
+        XCTAssertNotEqual(
+            ImageLoader.requestKey(for: url, maxPixelSize: 512, allowsNetwork: false),
+            ImageLoader.requestKey(for: url, maxPixelSize: 512, allowsNetwork: true)
+        )
+        XCTAssertEqual(
+            ImageLoader.requestKey(for: url, maxPixelSize: 500, allowsNetwork: false),
+            ImageLoader.requestKey(for: url, maxPixelSize: 512, allowsNetwork: false)
+        )
+    }
+
     func testMemoryCostUsesDecodedPixelDimensions() {
         XCTAssertEqual(ImageCache.memoryCost(width: 100, height: 50), 20_000)
     }

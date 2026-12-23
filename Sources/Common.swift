@@ -89,6 +89,8 @@ struct RemoteImage: View {
     var showsBackground: Bool = true
     /// Ограничиваем размер декодированного bitmap для превью и больших картинок.
     var maxPixelSize: Int = 2048
+    /// Для медиатеки можно запретить сеть и показывать только уже имеющиеся копии.
+    var allowsNetwork: Bool = true
 
     @State private var image: UIImage?
     @State private var failed = false
@@ -101,7 +103,16 @@ struct RemoteImage: View {
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             } else if failed {
-                Image(systemName: "photo").foregroundStyle(.secondary)
+                VStack(spacing: 4) {
+                    Image(systemName: "photo").foregroundStyle(.secondary)
+                    if !allowsNetwork {
+                        Text("Нет локальной копии")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                    }
+                }
             } else {
                 MediaLoadingPlaceholder(title: "Загружаем изображение", compact: true)
             }
@@ -120,7 +131,11 @@ struct RemoteImage: View {
 
         // Единый загрузчик обслуживает и миниатюры, и полноэкранный просмотр:
         // один путь к памяти, диску, сети и декодированию вместо двух реализаций.
-        let loaded = await ImageLoader.load(url, maxPixelSize: maxPixelSize)
+        let loaded = await ImageLoader.load(
+            url,
+            maxPixelSize: maxPixelSize,
+            allowsNetwork: allowsNetwork
+        )
         guard !Task.isCancelled else { return }
         if let loaded {
             image = loaded
@@ -176,6 +191,8 @@ struct Thumb: View {
     let file: MediaFile
     var size: CGFloat? = nil
     var isOffline: Bool = false
+    /// Не запрашивает медиа из сети; разрешены память и локальные дисковые кэши.
+    var localOnly: Bool = false
     @AppStorage("blurThumbs") private var blur = false
     @AppStorage("disableMedia") private var disableMedia = false
     @AppStorage("showMediaExt") private var showExt = false
@@ -205,7 +222,8 @@ struct Thumb: View {
                 url: resolvedMediaURL(for: file.thumbnail, offline: isOffline)
                     ?? resolvedMediaURL(for: file.path, offline: isOffline),
                 contentMode: .fill,
-                maxPixelSize: 512
+                maxPixelSize: 512,
+                allowsNetwork: !localOnly
             )
         }
     }

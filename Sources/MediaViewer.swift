@@ -91,18 +91,32 @@ actor ImageLoadCoordinator {
 
 /// Загрузка картинки через общий кэш (память → диск → сеть).
 enum ImageLoader {
-    static func load(_ url: URL, maxPixelSize: Int = 4096) async -> UIImage? {
+    static func requestKey(for url: URL, maxPixelSize: Int, allowsNetwork: Bool) -> String {
+        let targetPixelSize = ImageCache.pixelBucket(for: maxPixelSize)
+        let policy = allowsNetwork ? "network" : "local"
+        return "\(url.absoluteString)|\(targetPixelSize)|\(policy)"
+    }
+
+    static func load(
+        _ url: URL,
+        maxPixelSize: Int = 4096,
+        allowsNetwork: Bool = true
+    ) async -> UIImage? {
         guard !Task.isCancelled else { return nil }
         let targetPixelSize = ImageCache.pixelBucket(for: maxPixelSize)
         if let cached = ImageCache.image(for: url, maxPixelSize: targetPixelSize) { return cached }
 
-        let requestKey = "\(url.absoluteString)|\(targetPixelSize)"
+        let requestKey = requestKey(for: url, maxPixelSize: targetPixelSize, allowsNetwork: allowsNetwork)
         return await ImageLoadCoordinator.shared.load(key: requestKey) {
-            await loadUncached(url, targetPixelSize: targetPixelSize)
+            await loadUncached(url, targetPixelSize: targetPixelSize, allowsNetwork: allowsNetwork)
         }
     }
 
-    private static func loadUncached(_ url: URL, targetPixelSize: Int) async -> UIImage? {
+    private static func loadUncached(
+        _ url: URL,
+        targetPixelSize: Int,
+        allowsNetwork: Bool
+    ) async -> UIImage? {
         guard !Task.isCancelled else { return nil }
 
         // Архивные медиа представлены локальными файлами с хешированными именами.
@@ -156,6 +170,8 @@ enum ImageLoader {
             ImageCache.store(disk, for: url, maxPixelSize: targetPixelSize)
             return disk
         }
+
+        guard allowsNetwork, !Task.isCancelled else { return nil }
 
         do {
             let data = try await API.shared.data(url)
