@@ -9,11 +9,16 @@ enum Backup {
         "PayloadDecoded", "AddingEmojiKeybordHandled", "draft."
     ]
     /// Эти ключи не переносим: сессию сайта и журнал.
-    private static let skipKeys: Set<String> = ["passLoggedIn", "appLogEntries", "host"]
+    private static let skipKeys: Set<String> = [
+        "passLoggedIn", "appLogEntries", "host",
+        // Резервная копия не содержит физические файлы архива, поэтому не должна
+        // восстанавливать записи, которые выглядят как скачанные, но не открываются офлайн.
+        "offlineArchiveEntries", "offlineDownloadRecovery"
+    ]
     private static let maximumImportSize = 10 * 1024 * 1024
     private static let maximumValueCount = 10_000
 
-    private static func allowed(_ key: String) -> Bool {
+    static func allowed(_ key: String) -> Bool {
         if skipKeys.contains(key) { return false }
         return !skipPrefixes.contains { key.hasPrefix($0) }
     }

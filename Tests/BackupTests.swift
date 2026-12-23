@@ -25,6 +25,13 @@ final class BackupTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.object(forKey: "backup-validation-sentinel"))
     }
 
+    func testBackupExcludesOfflineArchiveMetadataWithoutMediaFiles() {
+        XCTAssertFalse(Backup.allowed("offlineArchiveEntries"))
+        XCTAssertFalse(Backup.allowed("offlineDownloadRecovery"))
+        XCTAssertTrue(Backup.allowed("bookmarkFolders"))
+        XCTAssertTrue(Backup.allowed("bookmarkFolderAssignments"))
+    }
+
     func testRestoreRejectsOversizedFile() {
         let data = Data(repeating: 0, count: 10 * 1024 * 1024 + 1)
         XCTAssertNil(Backup.restore(data))
