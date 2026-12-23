@@ -57,6 +57,8 @@ private final class NativePlaybackController: ObservableObject {
     private var timeControlObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var lastPersistedSecond = -1
+    private var isRestoringPosition = false
+    private var preserveSavedPositionUntilProgress = false
 
     func activate(_ url: URL, muted: Bool, speed: Double) {
         self.speed = min(2, max(0.5, speed))
@@ -73,6 +75,8 @@ private final class NativePlaybackController: ObservableObject {
         let session = generation
         activeURL = url
         lastPersistedSecond = -1
+        isRestoringPosition = false
+        preserveSavedPositionUntilProgress = false
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
         player.actionAtItemEnd = .pause
@@ -84,9 +88,12 @@ private final class NativePlaybackController: ObservableObject {
                 case .readyToPlay:
                     self.isReady = true
                     self.refreshTime()
-                    if let resume = PlaybackMemory.position(for: url),
-                       item.duration.seconds.isFinite,
-                       item.duration.seconds > resume + 5 {
+                    let resume = PlaybackMemory.position(for: url)
+                    let duration = item.duration.seconds
+                    if let resume, duration.isFinite, duration > resume + 5 {
+                        // Пока seek не завершился, не перезаписываем сохранённую позицию
+                        // нулём при быстром закрытии просмотрщика или смене страницы.
+                        self.isRestoringPosition = true
                         self.player.seek(
                             to: CMTime(seconds: resume, preferredTimescale: 600),
                             toleranceBefore: .zero,
@@ -97,12 +104,24 @@ private final class NativePlaybackController: ObservableObject {
                                       self.generation == session,
                                       self.activeURL == url,
                                       self.player.currentItem === item else { return }
-                                if finished { self.lastPersistedSecond = Int(resume) }
+                                self.isRestoringPosition = false
+                                if finished {
+                                    self.lastPersistedSecond = Int(resume)
+                                    self.preserveSavedPositionUntilProgress = false
+                                } else {
+                                    self.lastPersistedSecond = 0
+                                    self.preserveSavedPositionUntilProgress = true
+                                }
                                 self.player.playImmediately(atRate: Float(self.speed))
                                 self.refreshTime()
                             }
                         }
                     } else {
+                        // У потокового файла длительность может стать известна позже.
+                        // Не стираем старую позицию, пока воспроизведение не продвинулось.
+                        if resume != nil && (!duration.isFinite || duration <= 0) {
+                            self.preserveSavedPositionUntilProgress = true
+                        }
                         self.player.playImmediately(atRate: Float(self.speed))
                     }
                 case .failed:
@@ -162,6 +181,8 @@ private final class NativePlaybackController: ObservableObject {
         persistPlaybackPosition(force: true)
         generation &+= 1
         activeURL = nil
+        isRestoringPosition = false
+        preserveSavedPositionUntilProgress = false
         statusObservation?.invalidate()
         statusObservation = nil
         timeControlObservation?.invalidate()
@@ -182,6 +203,11 @@ private final class NativePlaybackController: ObservableObject {
         isReady = false
         isBuffering = false
         failed = false
+    }
+
+    func retry(_ url: URL, muted: Bool, speed: Double) {
+        release()
+        activate(url, muted: muted, speed: speed)
     }
 
     func toggle() {
@@ -249,10 +275,16 @@ private final class NativePlaybackController: ObservableObject {
     }
 
     private func persistPlaybackPosition(force: Bool = false) {
-        guard let url = activeURL, let item = player.currentItem else { return }
+        guard !isRestoringPosition,
+              let url = activeURL,
+              let item = player.currentItem else { return }
         let seconds = player.currentTime().seconds
         let duration = item.duration.seconds
         guard seconds.isFinite, duration.isFinite, duration > 0 else { return }
+        if preserveSavedPositionUntilProgress {
+            guard seconds > 5 else { return }
+            preserveSavedPositionUntilProgress = false
+        }
         let wholeSecond = Int(seconds)
         guard force || abs(wholeSecond - lastPersistedSecond) >= 5 else { return }
         PlaybackMemory.save(seconds: seconds, duration: duration, for: url)
@@ -351,6 +383,7 @@ private struct NativeVideoPage: View {
     let speed: Double
     let muteOnStart: Bool
     var onZoomChanged: (Bool) -> Void = { _ in }
+    var onTryVLC: () -> Void = {}
 
     @StateObject private var controller = NativePlaybackController()
 
@@ -378,13 +411,21 @@ private struct NativeVideoPage: View {
                     .allowsHitTesting(false)
             }
             if controller.failed {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     Image(systemName: "video.slash").font(.title2)
                     Text("Не удалось воспроизвести видео").font(.footnote.weight(.medium))
-                    Text("Попробуйте открыть файл через VLC или скачать его.")
+                    Text("Проверьте соединение или попробуйте другой плеер.")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                         .multilineTextAlignment(.center)
+                    HStack(spacing: 10) {
+                        Button("Повторить") {
+                            controller.retry(url, muted: muted || muteOnStart, speed: speed)
+                        }
+                        .buttonStyle(.bordered)
+                        Button("Попробовать VLC", action: onTryVLC)
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
                 .foregroundStyle(.white)
                 .padding(16)
@@ -427,12 +468,22 @@ struct VideoPage: View {
             .contains(url.pathExtension.lowercased())
     }
 
+    @State private var forceVLC = false
+
     @ViewBuilder
     var body: some View {
-        if requiresVLC {
+        if requiresVLC || forceVLC {
             VLCPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart, onZoomChanged: onZoomChanged)
         } else {
-            NativeVideoPage(url: url, isActive: isActive, muted: muted, speed: speed, muteOnStart: muteOnStart, onZoomChanged: onZoomChanged)
+            NativeVideoPage(
+                url: url,
+                isActive: isActive,
+                muted: muted,
+                speed: speed,
+                muteOnStart: muteOnStart,
+                onZoomChanged: onZoomChanged,
+                onTryVLC: { forceVLC = true }
+            )
         }
     }
 }

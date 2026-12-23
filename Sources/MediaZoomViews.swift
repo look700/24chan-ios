@@ -10,6 +10,7 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     private var laidOutSize = CGSize.zero
     private var lastZoomed = false
     var onZoomChange: ((Bool) -> Void)?
+    var onRetry: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -31,7 +32,7 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         spinner.startAnimating()
         addSubview(spinner)
 
-        failLabel.text = "Не удалось загрузить"
+        failLabel.text = "Не удалось загрузить — коснитесь для повтора"
         failLabel.textColor = UIColor(white: 1, alpha: 0.6)
         failLabel.font = .preferredFont(forTextStyle: .footnote)
         failLabel.isHidden = true
@@ -41,6 +42,10 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
         double.numberOfTapsRequired = 2
         addGestureRecognizer(double)
+
+        let single = UITapGestureRecognizer(target: self, action: #selector(singleTapped(_:)))
+        single.require(toFail: double)
+        addGestureRecognizer(single)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -141,6 +146,11 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         }
     }
 
+    @objc private func singleTapped(_ g: UITapGestureRecognizer) {
+        guard !failLabel.isHidden else { return }
+        onRetry?()
+    }
+
     @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
         guard imageView.image != nil else { return }
         if zoomScale > 1.05 {
@@ -166,6 +176,7 @@ struct ZoomableImage: UIViewRepresentable {
         let view = ZoomScrollView()
         context.coordinator.view = view
         view.onZoomChange = { zoomed in DispatchQueue.main.async { isZoomed = zoomed } }
+        view.onRetry = { [weak coordinator = context.coordinator] in coordinator?.retry() }
         if isActive {
             context.coordinator.activate(url)
         } else {
@@ -176,6 +187,7 @@ struct ZoomableImage: UIViewRepresentable {
 
     func updateUIView(_ view: ZoomScrollView, context: Context) {
         view.onZoomChange = { zoomed in DispatchQueue.main.async { isZoomed = zoomed } }
+        view.onRetry = { [weak coordinator = context.coordinator] in coordinator?.retry() }
         if isActive {
             context.coordinator.activate(url)
         } else {
@@ -185,6 +197,7 @@ struct ZoomableImage: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: ZoomScrollView, coordinator: Coordinator) {
+        view.onRetry = nil
         coordinator.deactivate()
     }
 
@@ -216,6 +229,15 @@ struct ZoomableImage: UIViewRepresentable {
                 self.didAttemptCurrentURL = true
                 self.task = nil
             }
+        }
+
+        func retry() {
+            guard isActive, let url else { return }
+            task?.cancel()
+            task = nil
+            didAttemptCurrentURL = false
+            view?.showLoading()
+            activate(url)
         }
 
         func deactivate() {

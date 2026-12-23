@@ -408,7 +408,7 @@ struct MediaViewer: View {
             case .image:
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
                     .accessibilityLabel("Изображение")
-                    .accessibilityHint("Дважды коснитесь для увеличения. Увеличенное изображение можно перемещать.")
+                    .accessibilityHint("Дважды коснитесь для увеличения, перемещайте увеличенное изображение. Если загрузка не удалась, коснитесь экрана для повтора.")
             case .gif:
                 WebMediaView(url: url, isActive: active)
                     .id(privacyMode)
@@ -697,14 +697,6 @@ extension MediaViewer {
         }
     }
 
-    fileprivate func openInVLC() {
-        guard let f = current,
-              let url = resolvedMediaURL(for: f.path, offline: state.isOffline) else { return }
-        guard let vlc = URL(string: "vlc://" + url.absoluteString) else { return }
-        UIApplication.shared.open(vlc) { ok in
-            if !ok { errorText = "Не удалось открыть VLC. Установите VLC for Mobile из App Store." }
-        }
-    }
 }
 
 // MARK: - Общие элементы управления воспроизведением
