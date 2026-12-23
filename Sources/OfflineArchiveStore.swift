@@ -24,6 +24,7 @@ final class OfflineArchiveStore: ObservableObject {
     @Published private(set) var entries: [OfflineArchiveEntry] = []
     private let key = "offlineArchiveEntries"
     private var cleanupTask: Task<Void, Never>?
+    private var cleanupGeneration: UInt64 = 0
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
@@ -35,7 +36,14 @@ final class OfflineArchiveStore: ObservableObject {
     /// Новая загрузка должна дождаться удаления старых файлов, иначе очистка
     /// предыдущей копии может удалить только что записанные общие вложения.
     func waitForPendingCleanup() async {
-        await cleanupTask?.value
+        // Actor reentrancy means another removal may enqueue cleanup while this
+        // method is suspended. Keep waiting until the observed generation is stable.
+        while true {
+            let generation = cleanupGeneration
+            let pending = cleanupTask
+            await pending?.value
+            if generation == cleanupGeneration { return }
+        }
     }
 
     func add(_ ref: ThreadRef) {
@@ -85,6 +93,7 @@ final class OfflineArchiveStore: ObservableObject {
         persist()
 
         let previousCleanup = cleanupTask
+        cleanupGeneration &+= 1
         cleanupTask = Task.detached(priority: .utility) {
             // Очистки выполняются строго последовательно: две быстрые операции
             // удаления не должны одновременно вычислять разные наборы владельцев.
