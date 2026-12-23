@@ -85,6 +85,7 @@ final class OfflineDownloadManager: ObservableObject {
     static let shared = OfflineDownloadManager()
     @Published private(set) var jobs: [String: OfflineDownloadJob] = [:]
     @Published private(set) var preparingIDs = Set<String>()
+    private var isClearingAll = false
     @Published var pendingConfirmation: OfflineDownloadConfirmation?
     @Published var preparationError: String?
     private var controls: [String: ArchiveDownloadControl] = [:]
@@ -127,7 +128,7 @@ final class OfflineDownloadManager: ObservableObject {
     }
 
     func request(_ ref: ThreadRef) {
-        guard !PrivacyMode.isEnabled, !isActive(ref), !isPreparing(ref) else { return }
+        guard !isClearingAll, !PrivacyMode.isEnabled, !isActive(ref), !isPreparing(ref) else { return }
         let id = key(ref)
         preparingIDs.insert(id)
         preparationError = nil
@@ -158,7 +159,7 @@ final class OfflineDownloadManager: ObservableObject {
     func dismissPreparationError() { preparationError = nil }
 
     func start(_ ref: ThreadRef) {
-        guard !PrivacyMode.isEnabled else { return }
+        guard !isClearingAll, !PrivacyMode.isEnabled else { return }
         let id = key(ref)
         if let existing = jobs[id] {
             guard existing.error != nil else { return }
@@ -267,7 +268,26 @@ final class OfflineDownloadManager: ObservableObject {
         for id in Array(jobs.keys) { cancel(id) }
     }
 
+    /// Останавливает все текущие записи и дожидается их завершения перед удалением архива.
+    func cancelAllAndWait() async {
+        guard !isClearingAll else { return }
+        isClearingAll = true
+        defer { isClearingAll = false }
+
+        let ids = Array(jobs.keys)
+        let runningTasks = ids.compactMap { tasks[$0] }
+        for id in ids { cancel(id) }
+        for task in runningTasks { await task.value }
+
+        // Подчищаем возможные задания без активной сетевой задачи.
+        for id in ids where jobs[id] != nil {
+            jobs.removeValue(forKey: id)
+        }
+        persistRecoverableJobs()
+    }
+
     func retry(_ ref: ThreadRef) {
+        guard !isClearingAll else { return }
         let id = key(ref)
         guard jobs[id]?.error != nil else { return }
         jobs.removeValue(forKey: id)
