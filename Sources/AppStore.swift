@@ -106,6 +106,9 @@ final class AppStore: ObservableObject {
     @Published var bookmarkFolderAssignments: [String: String] = [:] {
         didSet { if !isReloading { AppStore.save(bookmarkFolderAssignments, "bookmarkFolderAssignments") } }
     }
+    @Published var threadCollections: [ThreadCollection] = [] {
+        didSet { if !isReloading { AppStore.save(threadCollections, "threadCollections") } }
+    }
     @Published var history: [HistoryEntry] = [] {
         didSet { if !isReloading { AppStore.save(history, "history") } }
     }
@@ -146,6 +149,7 @@ final class AppStore: ObservableObject {
         bookmarkedThreads = AppStore.load("bookmarkedThreads", [FavThread]())
         bookmarkFolders = AppStore.load("bookmarkFolders", [BookmarkFolder]())
         bookmarkFolderAssignments = AppStore.load("bookmarkFolderAssignments", [String: String]())
+        threadCollections = AppStore.load("threadCollections", [ThreadCollection]())
 
         // Переносим прежнее избранное тредов в закладки, сохраняя уже
         // существующие закладки и не создавая дублей.
@@ -359,6 +363,56 @@ final class AppStore: ObservableObject {
             }
         }
         bookmarkFolderAssignments = assignments
+    }
+
+    // MARK: Независимые подборки тредов
+
+    @discardableResult
+    func createThreadCollection(_ rawName: String) -> ThreadCollection? {
+        guard let name = ThreadCollection.normalizedName(rawName),
+              !threadCollections.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            return nil
+        }
+        let collection = ThreadCollection(name: name)
+        threadCollections.append(collection)
+        return collection
+    }
+
+    @discardableResult
+    func renameThreadCollection(_ id: String, to rawName: String) -> Bool {
+        guard let name = ThreadCollection.normalizedName(rawName),
+              !threadCollections.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }),
+              let index = threadCollections.firstIndex(where: { $0.id == id }) else { return false }
+        threadCollections[index].name = name
+        return true
+    }
+
+    func deleteThreadCollection(_ id: String) {
+        threadCollections.removeAll { $0.id == id }
+    }
+
+    func addThreadsToCollection(_ threads: [FavThread], collectionID: String) {
+        guard let index = threadCollections.firstIndex(where: { $0.id == collectionID }),
+              !threads.isEmpty else { return }
+        var collection = threadCollections[index]
+        var knownIDs = Set(collection.threads.map(\\.id))
+        for thread in threads where knownIDs.insert(thread.id).inserted {
+            collection.threads.append(thread)
+        }
+        threadCollections[index] = collection
+    }
+
+    func addThreadToCollection(_ ref: ThreadRef, collectionID: String) {
+        addThreadsToCollection(
+            [FavThread(board: ref.board, num: ref.num, title: ref.title)],
+            collectionID: collectionID
+        )
+    }
+
+    func removeThreadsFromCollection(_ threadIDs: Set<String>, collectionID: String) {
+        guard let index = threadCollections.firstIndex(where: { $0.id == collectionID }),
+              !threadIDs.isEmpty else { return }
+        threadCollections[index].threads.removeAll { threadIDs.contains($0.id) }
     }
 
     // MARK: История

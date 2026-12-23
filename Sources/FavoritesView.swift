@@ -68,11 +68,7 @@ struct FavoritesView: View {
                 Group {
                     if section == .boards { boardsContent }
                     else {
-                        CombinedCatalogView(
-                            selectionKey: "favoriteCatalogBoards",
-                            catalogTitle: "Каталог тредов",
-                            preselectFavorites: false
-                        )
+                        FavoriteThreadCollectionsView()
                     }
                 }
             }

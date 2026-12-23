@@ -143,6 +143,11 @@ struct RootView: View {
                 selectedTab = orderedTabs.first ?? .settings
             }
         }
+        .onAppear {
+            if !orderedTabs.contains(selectedTab) {
+                selectedTab = orderedTabs.first ?? .settings
+            }
+        }
         .task {
             await Task.detached(priority: .background) { DiskCache.pruneAll() }.value
         }
