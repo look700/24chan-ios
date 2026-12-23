@@ -26,6 +26,7 @@ struct PostView: View {
     @AppStorage("postFontSize") private var postFontSize = 17.0
     @AppStorage("lightFont") private var lightFont = false
     @AppStorage("disableMedia") private var disableMedia = false
+    @AppStorage("showReactions") private var showReactions = true
     @AppStorage("videoInline") private var videoInline = false
     @AppStorage("playerMuted") private var muted = false
     @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
@@ -204,7 +205,7 @@ struct PostView: View {
                 )
             }
 
-            if showsReactions && !mediaOnly {
+            if showsReactions && showReactions && !mediaOnly {
                 PostReactions(board: board, post: post)
             }
 

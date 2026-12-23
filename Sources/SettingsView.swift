@@ -28,6 +28,7 @@ private struct SettingsCategoryView: View {
     @AppStorage("showMediaExt") private var showExt = false
     @AppStorage("showMediaSize") private var showSize = false
     @AppStorage("disableMedia") private var disableMedia = false
+    @AppStorage("showReactions") private var showReactions = true
     @AppStorage("videoInline") private var videoInline = false
     @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
@@ -86,6 +87,10 @@ private struct SettingsCategoryView: View {
                         Slider(value: $thumbSize, in: 80...180, step: 10)
                     }
                     Toggle("Размывать миниатюры", isOn: $blurThumbs)
+                }
+
+                Section("Посты") {
+                    Toggle("Показывать реакции", isOn: $showReactions)
                 }
 
                 Section("Каталог") {
