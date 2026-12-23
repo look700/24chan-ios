@@ -34,6 +34,20 @@ struct BookmarkFolder: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+enum BookmarkFolderAssignmentCleanup {
+    static func validated(
+        _ assignments: [String: String],
+        bookmarkIDs: Set<String>,
+        folderIDs: Set<String>
+    ) -> [String: String] {
+        assignments.filter { bookmarkIDs.contains($0.key) && folderIDs.contains($0.value) }
+    }
+
+    static func removing(_ assignments: [String: String], bookmarkIDs: Set<String>) -> [String: String] {
+        assignments.filter { !bookmarkIDs.contains($0.key) }
+    }
+}
+
 struct FavThread: Codable, Hashable, Identifiable, Sendable {
     let board: String
     let num: Int
@@ -144,6 +158,11 @@ final class AppStore: ObservableObject {
             }
             bookmarkedThreads = migrated
         }
+        bookmarkFolderAssignments = BookmarkFolderAssignmentCleanup.validated(
+            bookmarkFolderAssignments,
+            bookmarkIDs: Set(bookmarkedThreads.map(\.id)),
+            folderIDs: Set(bookmarkFolders.map(\.id))
+        )
 
         history = AppStore.load("history", [HistoryEntry]())
         hiddenWords = AppStore.load("hiddenWords", [String]())
@@ -283,6 +302,15 @@ final class AppStore: ObservableObject {
         } else {
             bookmarkedThreads.insert(FavThread(board: ref.board, num: ref.num, title: ref.title), at: 0)
         }
+    }
+
+    func removeBookmarkedThreads(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        bookmarkedThreads.removeAll { ids.contains($0.id) }
+        bookmarkFolderAssignments = BookmarkFolderAssignmentCleanup.removing(
+            bookmarkFolderAssignments,
+            bookmarkIDs: ids
+        )
     }
 
     func clearBookmarkedThreads() {

@@ -62,8 +62,7 @@ struct OpenThreadsView: View {
 
     private func delete(at offsets: IndexSet, from displayed: [FavThread]) {
         let ids = Set(offsets.compactMap { displayed.indices.contains($0) ? displayed[$0].id : nil })
-        store.bookmarkedThreads.removeAll { ids.contains($0.id) }
-        store.assignBookmarks(ids, to: nil)
+        store.removeBookmarkedThreads(ids)
     }
 
     private func toggleSelection(_ thread: FavThread) {
@@ -215,8 +214,7 @@ struct OpenThreadsView: View {
             ) {
                 Button("Удалить (\(selectedCount))", role: .destructive) {
                     let ids = selectedBookmarkIDs
-                    store.bookmarkedThreads.removeAll { ids.contains($0.id) }
-                    store.assignBookmarks(ids, to: nil)
+                    store.removeBookmarkedThreads(ids)
                     finishSelection()
                 }
                 Button("Отмена", role: .cancel) {}
