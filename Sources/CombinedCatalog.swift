@@ -3,18 +3,32 @@ import SwiftUI
 private struct CombinedCatalogItem: Identifiable, Sendable {
     let board: Board
     let thread: CatalogThread
-    var id: String { "\(board.id)/\(thread.num)" }
 
-    var ref: ThreadRef {
-        ThreadRef(board: board.id, num: thread.num, title: thread.title)
-    }
+    var id: String { "\(board.id)/\(thread.num)" }
+    var ref: ThreadRef { ThreadRef(board: board.id, num: thread.num, title: thread.title) }
 }
 
-private struct SavedCombinedCatalog: Codable, Identifiable, Equatable {
+struct BoardThreadCatalog: Codable, Identifiable, Equatable {
     var id: String
     var name: String
     var boardIDs: [String]
-    var sort: Int
+}
+
+private enum BoardThreadCatalogPersistence {
+    private static let key = "boardThreadCatalogs.v1"
+
+    static func load() -> [BoardThreadCatalog] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let catalogs = try? JSONDecoder().decode([BoardThreadCatalog].self, from: data) else {
+            return []
+        }
+        return catalogs
+    }
+
+    static func save(_ catalogs: [BoardThreadCatalog]) {
+        guard let data = try? JSONEncoder().encode(catalogs) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
 }
 
 private struct CombinedCatalogResult: Sendable {
@@ -65,6 +79,7 @@ private final class CombinedCatalogVM: ObservableObject {
             fourBoards = await API.shared.cachedBoardsAsync(isFourChan: true) ?? []
         }
         guard !Task.isCancelled, request == boardsGeneration else { return }
+
         var seen = Set<String>()
         boards = (twoBoards + fourBoards).filter { seen.insert($0.id).inserted }
         boardLoadOffline = two == nil || four == nil
@@ -79,7 +94,10 @@ private final class CombinedCatalogVM: ObservableObject {
             items = []
             itemsRevision += 1
         }
+
         guard !selected.isEmpty else {
+            items = []
+            itemsRevision += 1
             failedBoards = []
             usedOfflineCache = false
             loadingCatalogs = false
@@ -92,9 +110,10 @@ private final class CombinedCatalogVM: ObservableObject {
         }
         failedBoards = []
         usedOfflineCache = false
-        var collectedResults: [CombinedCatalogResult] = []
-        var collectedFailedBoards: [String] = []
-        var loadedOfflineCache = false
+
+        var results: [CombinedCatalogResult] = []
+        var failures: [String] = []
+        var usedCache = false
 
         await withTaskGroup(of: CombinedCatalogResult.self) { group in
             var iterator = selected.makeIterator()
@@ -111,9 +130,6 @@ private final class CombinedCatalogVM: ObservableObject {
                         if let cached = await API.shared.cachedCatalogAsync(board: board.id, byNum: false),
                            !Task.isCancelled {
                             return CombinedCatalogResult(board: board, threads: cached, error: nil, usedCache: true)
-                        }
-                        guard !Task.isCancelled else {
-                            return CombinedCatalogResult(board: board, threads: [], error: nil, usedCache: false)
                         }
                         return CombinedCatalogResult(
                             board: board,
@@ -135,206 +151,344 @@ private final class CombinedCatalogVM: ObservableObject {
                     group.cancelAll()
                     break
                 }
-
-                collectedResults.append(result)
-                if result.error != nil {
-                    collectedFailedBoards.append(result.board.id)
-                }
-                if result.usedCache { loadedOfflineCache = true }
-
-                if let next = iterator.next() {
-                    enqueue(next, into: &group)
-                }
+                results.append(result)
+                if result.error != nil { failures.append(result.board.id) }
+                if result.usedCache { usedCache = true }
+                if let next = iterator.next() { enqueue(next, into: &group) }
             }
         }
 
         guard request == generation, !Task.isCancelled else { return }
-        let processingTask = Task.detached(priority: .userInitiated) { () -> [CombinedCatalogItem] in
-            var result: [CombinedCatalogItem] = []
-            let total = collectedResults.reduce(0) { $0 + $1.threads.count }
-            result.reserveCapacity(total)
-            for boardResult in collectedResults {
+        let worker = Task.detached(priority: .userInitiated) { () -> [CombinedCatalogItem] in
+            var combined: [CombinedCatalogItem] = []
+            combined.reserveCapacity(results.reduce(0) { $0 + $1.threads.count })
+            for result in results {
                 guard !Task.isCancelled else { return [] }
-                result.append(contentsOf: boardResult.threads.map {
-                    CombinedCatalogItem(board: boardResult.board, thread: $0)
+                combined.append(contentsOf: result.threads.map {
+                    CombinedCatalogItem(board: result.board, thread: $0)
                 })
             }
-            result.sort {
-                if $0.thread.timestamp != $1.thread.timestamp {
-                    return $0.thread.timestamp > $1.thread.timestamp
-                }
-                return $0.thread.num > $1.thread.num
+            combined.sort {
+                $0.thread.timestamp == $1.thread.timestamp
+                    ? $0.thread.num > $1.thread.num
+                    : $0.thread.timestamp > $1.thread.timestamp
             }
-            return result
+            return combined
         }
-        let processedItems = await withTaskCancellationHandler {
-            await processingTask.value
+        let combined = await withTaskCancellationHandler {
+            await worker.value
         } onCancel: {
-            processingTask.cancel()
+            worker.cancel()
         }
         guard request == generation, !Task.isCancelled else { return }
-        // Тяжёлое преобразование и сортировка не блокируют главный поток.
-        // В SwiftUI публикуем итог одним обновлением после проверки поколения.
-        items = processedItems
+        items = combined
         itemsRevision += 1
-        failedBoards = collectedFailedBoards
-        usedOfflineCache = loadedOfflineCache
+        failedBoards = failures
+        usedOfflineCache = usedCache
     }
 }
 
 struct CombinedCatalogView: View {
-    init(
-        selectionKey: String = "combinedCatalogBoards",
-        catalogTitle: String = "Общий каталог",
-        preselectFavorites: Bool = true
-    ) {
-        self.selectionKey = selectionKey
-        self.catalogTitle = catalogTitle
-        self.preselectFavorites = preselectFavorites
-    }
-
     @StateObject private var vm = CombinedCatalogVM()
-    @ObservedObject private var store = AppStore.shared
-    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
-    @State private var savedSelection = ""
-    let selectionKey: String
-    let catalogTitle: String
-    let preselectFavorites: Bool
-    @State private var selectedBoardIDs: Set<String> = []
-    @State private var showingBoardPicker = false
-    @State private var boardsReady = false
-    @State private var search = ""
-    @State private var rebuildTask: Task<Void, Never>?
-    @State private var filterTask: Task<Void, Never>?
-    @State private var filterGeneration = 0
-    @State private var sort = 0
-    @State private var savedCatalogs: [SavedCombinedCatalog] = []
-    @State private var activeCatalogID: String?
-    @State private var showingCatalogName = false
-    @State private var catalogName = ""
-    @State private var renamingCatalogID: String?
+    @State private var catalogs: [BoardThreadCatalog] = []
+    @State private var showingCreate = false
+    @State private var renamingCatalog: BoardThreadCatalog?
+    @State private var renameText = ""
+    @State private var deletingCatalog: BoardThreadCatalog?
 
-    private var activeCatalog: SavedCombinedCatalog? {
-        savedCatalogs.first { $0.id == activeCatalogID }
-    }
-
-    private func persistCatalogs() {
-        guard let data = try? JSONEncoder().encode(savedCatalogs) else { return }
-        UserDefaults.standard.set(data, forKey: "savedCombinedCatalogs.v1")
-        UserDefaults.standard.set(activeCatalogID, forKey: "activeCombinedCatalogID.v1")
-    }
-
-    private func requestNewCatalog() {
-        renamingCatalogID = nil
-        catalogName = ""
-        showingCatalogName = true
-    }
-
-    private func requestRename(_ catalog: SavedCombinedCatalog) {
-        renamingCatalogID = catalog.id
-        catalogName = catalog.name
-        showingCatalogName = true
-    }
-
-    private func confirmCatalogName() {
-        let name = catalogName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        if let id = renamingCatalogID,
-           let index = savedCatalogs.firstIndex(where: { $0.id == id }) {
-            savedCatalogs[index].name = name
-        } else {
-            let catalog = SavedCombinedCatalog(
-                id: UUID().uuidString,
-                name: name,
-                boardIDs: selectedBoardIDs.sorted(),
-                sort: sort
-            )
-            savedCatalogs.append(catalog)
-            activeCatalogID = catalog.id
+    var body: some View {
+        List {
+            if vm.loadingBoards && vm.boards.isEmpty {
+                HStack {
+                    Spacer()
+                    ProgressView("Загрузка списка досок…")
+                    Spacer()
+                }
+                .listRowBackground(Color.clear)
+            } else if catalogs.isEmpty {
+                EmptyStateView(
+                    icon: "square.stack.3d.up",
+                    title: "Каталогов пока нет",
+                    message: "Нажмите +, выберите доски и создайте свой общий каталог тредов."
+                )
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(catalogs) { catalog in
+                    NavigationLink {
+                        CombinedCatalogFeedView(catalog: catalog, availableBoards: vm.boards)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(catalog.name)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            Text(boardSummary(catalog))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            Text("\(catalog.boardIDs.count) дос. • общий каталог")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 5)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            deletingCatalog = catalog
+                        } label: {
+                            Label("Удалить", systemImage: "trash")
+                        }
+                        Button {
+                            renamingCatalog = catalog
+                            renameText = catalog.name
+                        } label: {
+                            Label("Переименовать", systemImage: "pencil")
+                        }
+                        .tint(.blue)
+                    }
+                    .contextMenu {
+                        Button {
+                            renamingCatalog = catalog
+                            renameText = catalog.name
+                        } label: {
+                            Label("Переименовать", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            deletingCatalog = catalog
+                        } label: {
+                            Label("Удалить каталог", systemImage: "trash")
+                        }
+                    }
+                }
+            }
         }
-        persistCatalogs()
-        renamingCatalogID = nil
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Каталог тредов")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    showingCreate = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                }
+                .disabled(vm.boards.isEmpty)
+                .accessibilityLabel("Создать общий каталог")
+            }
+            ToolbarItem(placement: .navigationBarLeading) {
+                RefreshButton { await vm.loadBoards() }
+            }
+        }
+        .sheet(isPresented: $showingCreate) {
+            CreateBoardThreadCatalogView(boards: vm.boards) { name, boardIDs in
+                let catalog = BoardThreadCatalog(
+                    id: UUID().uuidString,
+                    name: name,
+                    boardIDs: boardIDs.sorted()
+                )
+                catalogs.append(catalog)
+                BoardThreadCatalogPersistence.save(catalogs)
+            }
+        }
+        .alert("Переименовать каталог", isPresented: Binding(
+            get: { renamingCatalog != nil },
+            set: { if !$0 { renamingCatalog = nil } }
+        )) {
+            TextField("Название", text: $renameText)
+            Button("Сохранить") {
+                guard let catalog = renamingCatalog,
+                      let index = catalogs.firstIndex(where: { $0.id == catalog.id }) else { return }
+                let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                catalogs[index].name = name
+                BoardThreadCatalogPersistence.save(catalogs)
+                renamingCatalog = nil
+            }
+            Button("Отмена", role: .cancel) { renamingCatalog = nil }
+        }
+        .confirmationDialog(
+            "Удалить общий каталог «\(deletingCatalog?.name ?? "")»?",
+            isPresented: Binding(
+                get: { deletingCatalog != nil },
+                set: { if !$0 { deletingCatalog = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Удалить", role: .destructive) {
+                guard let catalog = deletingCatalog else { return }
+                catalogs.removeAll { $0.id == catalog.id }
+                BoardThreadCatalogPersistence.save(catalogs)
+                deletingCatalog = nil
+            }
+            Button("Отмена", role: .cancel) { deletingCatalog = nil }
+        } message: {
+            Text("Удалится только этот каталог и сохранённый в нём список досок.")
+        }
+        .task {
+            catalogs = BoardThreadCatalogPersistence.load()
+            await vm.loadBoards()
+        }
     }
 
-    private func updateActiveCatalog() {
-        guard let id = activeCatalogID,
-              let index = savedCatalogs.firstIndex(where: { $0.id == id }) else { return }
-        savedCatalogs[index].boardIDs = selectedBoardIDs.sorted()
-        savedCatalogs[index].sort = sort
-        persistCatalogs()
+    private func boardSummary(_ catalog: BoardThreadCatalog) -> String {
+        let names = catalog.boardIDs.map { id in
+            if let board = vm.boards.first(where: { $0.id == id }) {
+                return "\(displayBoard(id)) \(board.name)"
+            }
+            return displayBoard(id)
+        }
+        return names.joined(separator: " · ")
+    }
+}
+
+private struct CreateBoardThreadCatalogView: View {
+    let boards: [Board]
+    let onCreate: (String, [String]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var selectedBoardIDs: Set<String> = []
+    @State private var search = ""
+
+    private var filteredBoards: [Board] {
+        guard !search.isEmpty else { return boards }
+        return boards.filter {
+            $0.id.localizedCaseInsensitiveContains(search)
+                || $0.name.localizedCaseInsensitiveContains(search)
+                || $0.category.localizedCaseInsensitiveContains(search)
+        }
     }
 
-    private func selectCatalog(_ catalog: SavedCombinedCatalog) {
-        activeCatalogID = catalog.id
-        selectedBoardIDs = Set(catalog.boardIDs)
-        sort = min(3, max(0, catalog.sort))
-        UserDefaults.standard.set(activeCatalogID, forKey: "activeCombinedCatalogID.v1")
-        guard boardsReady else { return }
-        Task { await vm.loadCatalogs(for: selectedBoards) }
+    private var groups: [(String, [Board])] {
+        let grouped = Dictionary(grouping: filteredBoards, by: \.category)
+        return grouped.keys.sorted().map { ($0, grouped[$0] ?? []) }
     }
 
-    private func deleteCatalog(_ catalog: SavedCombinedCatalog) {
-        savedCatalogs.removeAll { $0.id == catalog.id }
-        if activeCatalogID == catalog.id { activeCatalogID = nil }
-        persistCatalogs()
+    private var canCreate: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !selectedBoardIDs.isEmpty
     }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Название") {
+                    TextField("Например, «Игры и развлечения»", text: $name)
+                        .textInputAutocapitalization(.sentences)
+                }
+                Section {
+                    HStack {
+                        Text("Выбрано досок")
+                        Spacer()
+                        Text("\(selectedBoardIDs.count)")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    if !selectedBoardIDs.isEmpty {
+                        Text(selectedBoardIDs.sorted().map(displayBoard).joined(separator: ", "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Снять все") { selectedBoardIDs.removeAll() }
+                        .disabled(selectedBoardIDs.isEmpty)
+                } header: {
+                    Text("Доски")
+                } footer: {
+                    Text("Треды выбранных досок будут собраны в одну общую ленту. Один и тот же каталог можно создать независимо от других.")
+                }
+                ForEach(groups, id: \.0) { group in
+                    Section(group.0) {
+                        ForEach(group.1) { board in
+                            Button {
+                                if selectedBoardIDs.contains(board.id) {
+                                    selectedBoardIDs.remove(board.id)
+                                } else {
+                                    selectedBoardIDs.insert(board.id)
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(displayBoard(board.id))
+                                            .font(.system(.subheadline, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                        Text(board.name)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: selectedBoardIDs.contains(board.id)
+                                          ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(selectedBoardIDs.contains(board.id) ? Color.accentColor : Color.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .compactSearch(text: $search, prompt: "Поиск доски")
+            .navigationTitle("Новый общий каталог")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Отмена") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Создать") {
+                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty, !selectedBoardIDs.isEmpty else { return }
+                        onCreate(trimmed, Array(selectedBoardIDs))
+                        dismiss()
+                    }
+                    .disabled(!canCreate)
+                }
+            }
+        }
+    }
+}
+
+private struct CombinedCatalogFeedView: View {
+    let catalog: BoardThreadCatalog
+    let availableBoards: [Board]
+    @StateObject private var vm = CombinedCatalogVM()
+    @State private var search = ""
+    @State private var sort = 0
 
     private var selectedBoards: [Board] {
-        vm.boards.filter { selectedBoardIDs.contains($0.id) }
+        catalog.boardIDs.compactMap { id in availableBoards.first { $0.id == id } }
     }
 
-    @State private var cachedVisibleItems: [CombinedCatalogItem] = []
+    @State private var visibleItems: [CombinedCatalogItem] = []
+    @State private var filterTask: Task<Void, Never>?
+    @State private var filterGeneration = 0
 
-    private var visibleItems: [CombinedCatalogItem] { cachedVisibleItems }
-
-    /// Фильтрация и сортировка большого объединённого каталога выполняются
-    /// в фоне; старый результат не применяется после смены запроса или настроек.
     private func rebuildVisibleItems() {
-        filterGeneration &+= 1
+        filterGeneration += 1
         let request = filterGeneration
         filterTask?.cancel()
         filterTask = nil
 
         let source = vm.items
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ordering = sort
         guard !source.isEmpty else {
-            cachedVisibleItems = []
+            visibleItems = []
             return
         }
 
-        let words = store.hiddenWords
-        let hidden = store.hiddenThreads
-        let rules = store.filterRules
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ordering = sort
-
         let worker = Task.detached(priority: .userInitiated) { () -> [CombinedCatalogItem] in
-            var evaluators: [String: ContentFilterEvaluator] = [:]
-            for boardID in Set(source.map { $0.board.id }) {
-                evaluators[boardID] = ContentFilterEvaluator(
-                    board: boardID,
-                    hiddenWords: words,
-                    hiddenThreads: hidden,
-                    exceptions: [],
-                    rules: rules
+            var matching = source.filter { item in
+                Task.isCancelled == false && (
+                    query.isEmpty
+                        || item.thread.title.localizedCaseInsensitiveContains(query)
+                        || item.thread.plain.localizedCaseInsensitiveContains(query)
+                        || item.board.id.localizedCaseInsensitiveContains(query)
+                        || item.board.name.localizedCaseInsensitiveContains(query)
+                        || String(item.thread.num).contains(query)
                 )
             }
-
-            var matching: [CombinedCatalogItem] = []
-            matching.reserveCapacity(source.count)
-            for item in source {
-                guard !Task.isCancelled else { return [] }
-                if evaluators[item.board.id]?.isHidden(item.thread) == true { continue }
-                if !query.isEmpty
-                    && !item.thread.subject.localizedCaseInsensitiveContains(query)
-                    && !item.thread.plain.localizedCaseInsensitiveContains(query)
-                    && !item.board.id.localizedCaseInsensitiveContains(query)
-                    && !item.board.name.localizedCaseInsensitiveContains(query)
-                    && !String(item.thread.num).contains(query) {
-                    continue
-                }
-                matching.append(item)
-            }
-
             guard !Task.isCancelled else { return [] }
             switch ordering {
             case 1:
@@ -372,49 +526,30 @@ struct CombinedCatalogView: View {
                 worker.cancel()
             }
             guard !Task.isCancelled, filterGeneration == request else { return }
-            cachedVisibleItems = result
+            visibleItems = result
             filterTask = nil
         }
     }
 
-    private func scheduleVisibleItemsRebuild() {
-        rebuildTask?.cancel()
-        rebuildTask = Task { @MainActor in
-            do {
-                try await Task.sleep(nanoseconds: 120_000_000)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            rebuildVisibleItems()
-            rebuildTask = nil
-        }
-    }
-
-    @ViewBuilder
-    private var catalogContent: some View {
-            if vm.loadingBoards && vm.boards.isEmpty {
-                ProgressView("Загрузка списка досок…")
-            } else if selectedBoardIDs.isEmpty {
-                EmptyStateView(
-                    icon: "square.stack.3d.up",
-                    title: "Выберите доски",
-                    message: "Общий каталог объединяет треды выбранных досок 2ch и 4chan в одной ленте."
-                )
-            } else if vm.loadingCatalogs && vm.items.isEmpty {
-                ProgressView("Загрузка каталогов…")
+    var body: some View {
+        Group {
+            if vm.loadingCatalogs && vm.items.isEmpty {
+                ProgressView("Загрузка общего каталога…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visibleItems.isEmpty && !vm.loadingCatalogs {
                 EmptyStateView(
                     icon: "text.magnifyingglass",
-                    title: "Нет тредов",
-                    message: "Проверьте выбранные доски, поисковый запрос или подключение к интернету."
+                    title: "Тредов не найдено",
+                    message: search.isEmpty
+                        ? "В выбранных досках пока нет доступных тредов."
+                        : "Попробуйте изменить поисковый запрос."
                 )
             } else {
                 List {
                     if !vm.failedBoards.isEmpty {
                         Section {
                             Label(
-                                "Не удалось загрузить: " + vm.failedBoards.map { displayBoard($0) }.joined(separator: ", "),
+                                "Не удалось загрузить: " + vm.failedBoards.map(displayBoard).joined(separator: ", "),
                                 systemImage: "exclamationmark.triangle"
                             )
                             .font(.footnote)
@@ -422,58 +557,22 @@ struct CombinedCatalogView: View {
                         }
                     }
                     ForEach(visibleItems) { item in
-                        HStack(spacing: 8) {
-                            NavigationLink(value: item.ref) {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 6) {
-                                        Text(displayBoard(item.board.id))
-                                            .font(.system(.caption, design: .monospaced).bold())
-                                            .foregroundStyle(.tint)
-                                        Text(item.board.name)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    ThreadCard(
-                                        thread: item.thread,
-                                        visited: ReadStore.shared.isVisited(board: item.board.id, num: item.thread.num),
-                                        thumb: 76
-                                    )
-                                    .padding(.top, 29)
+                        NavigationLink(value: item.ref) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Text(displayBoard(item.board.id))
+                                        .font(.system(.caption, design: .monospaced).bold())
+                                        .foregroundStyle(.tint)
+                                    Text(item.board.name)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 }
-                            }
-                            .buttonStyle(.plain)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .overlay(alignment: .topTrailing) {
-                                HStack(spacing: 4) {
-                                    Button {
-                                        store.toggleBookmarkedThread(item.ref)
-                                    } label: {
-                                        Image(systemName: store.isBookmarkedThread(item.ref) ? "bookmark.fill" : "bookmark")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(store.isBookmarkedThread(item.ref) ? Color.accentColor : Color.secondary)
-                                            .frame(width: 23, height: 23)
-                                            .background(.regularMaterial, in: Circle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(store.isBookmarkedThread(item.ref) ? "Убрать из закладок" : "Добавить в закладки")
-                                    Button {
-                                        offlineDownloads.request(item.ref)
-                                    } label: {
-                                        Image(systemName: offlineDownloads.isPreparing(item.ref) ? "hourglass" : offlineDownloads.isActive(item.ref) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(item.ref) ? "checkmark.circle.fill" : "arrow.down.circle")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(offlineDownloads.isDownloaded(item.ref) ? Color.green : Color.secondary)
-                                            .frame(width: 23, height: 23)
-                                            .background(.regularMaterial, in: Circle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(offlineDownloads.isActive(item.ref) || offlineDownloads.isPreparing(item.ref) || PrivacyMode.isEnabled)
-                                    .accessibilityLabel(offlineDownloads.isDownloaded(item.ref) ? "Обновить скачанный тред" : "Скачать тред")
-                                }
-                                .padding(.top, 2)
-                                .padding(.trailing, 2)
+                                ThreadCard(thread: item.thread, thumb: 76)
+                                .padding(.top, 24)
                             }
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -481,7 +580,7 @@ struct CombinedCatalogView: View {
                 .background(Color(uiColor: .systemGroupedBackground))
                 .overlay(alignment: .top) {
                     if vm.usedOfflineCache || vm.boardLoadOffline {
-                        Text("Часть данных загружена из сохранённой копии или недоступна")
+                        Text("Часть данных показана из сохранённой копии")
                             .font(.footnote)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -490,268 +589,37 @@ struct CombinedCatalogView: View {
                     }
                 }
             }
-    }
-
-    var body: some View {
-        catalogContent
-        .onAppear { scheduleVisibleItemsRebuild() }
-        .onChange(of: vm.itemsRevision) { _ in scheduleVisibleItemsRebuild() }
-        .onChange(of: vm.loadingCatalogs) { loading in
-            if !loading { scheduleVisibleItemsRebuild() }
         }
-        .onChange(of: search) { _ in scheduleVisibleItemsRebuild() }
-        .onDisappear {
-            rebuildTask?.cancel()
-            rebuildTask = nil
-            filterGeneration &+= 1
-            filterTask?.cancel()
-            filterTask = nil
-        }
-        .onChange(of: sort) { _ in scheduleVisibleItemsRebuild() }
-        .onChange(of: store.hiddenThreads) { _ in scheduleVisibleItemsRebuild() }
-        .onChange(of: store.hiddenWords) { _ in scheduleVisibleItemsRebuild() }
-        .onChange(of: store.filterRules) { _ in scheduleVisibleItemsRebuild() }
-        .navigationTitle(activeCatalog?.name ?? catalogTitle)
+        .navigationTitle(catalog.name)
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить скачанный тред?" : "Скачать тред?",
-            isPresented: Binding(
-                get: { offlineDownloads.pendingConfirmation != nil },
-                set: { if !$0 { offlineDownloads.dismissPendingConfirmation() } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(offlineDownloads.pendingConfirmation?.isUpdate == true ? "Обновить" : "Скачать") {
-                offlineDownloads.confirmPendingDownload()
-            }
-            Button("Отмена", role: .cancel) { offlineDownloads.dismissPendingConfirmation() }
-        } message: {
-            Text(offlineDownloads.pendingConfirmation?.message ?? "")
-        }
-        .alert(
-            "Не удалось подготовить скачивание",
-            isPresented: Binding(
-                get: { offlineDownloads.preparationError != nil },
-                set: { if !$0 { offlineDownloads.dismissPreparationError() } }
-            )
-        ) {
-            Button("ОК") { offlineDownloads.dismissPreparationError() }
-        } message: {
-            Text(offlineDownloads.preparationError ?? "")
-        }
         .compactSearch(text: $search, prompt: "Поиск по тредам и доскам")
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                RefreshButton {
-                    await vm.loadCatalogs(for: selectedBoards)
-                }
+                RefreshButton { await vm.loadCatalogs(for: selectedBoards) }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
-                    if !savedCatalogs.isEmpty {
-                        Menu("Мои подборки") {
-                            ForEach(savedCatalogs) { catalog in
-                                Button {
-                                    selectCatalog(catalog)
-                                } label: {
-                                    if catalog.id == activeCatalogID {
-                                        Label(catalog.name, systemImage: "checkmark")
-                                    } else {
-                                        Text(catalog.name)
-                                    }
-                                }
-                            }
-                        }
-                        Menu("Управление подборками") {
-                            ForEach(savedCatalogs) { catalog in
-                                Menu(catalog.name) {
-                                    Button("Переименовать") { requestRename(catalog) }
-                                    Button("Удалить", role: .destructive) { deleteCatalog(catalog) }
-                                }
-                            }
-                        }
-                        if activeCatalogID != nil {
-                            Button {
-                                updateActiveCatalog()
-                            } label: {
-                                Label("Обновить текущую подборку", systemImage: "square.and.arrow.down")
-                            }
-                        }
-                        Divider()
-                    }
-                    Button {
-                        requestNewCatalog()
-                    } label: {
-                        Label("Сохранить текущую подборку как новую", systemImage: "bookmark")
-                    }
-                    Divider()
                     Picker("Сортировка", selection: $sort) {
                         Text("Сначала новые").tag(0)
                         Text("По ответам").tag(1)
                         Text("По файлам").tag(2)
                         Text("По просмотрам").tag(3)
                     }
-                    if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button {
-                            store.saveSearch(search)
-                        } label: {
-                            Label("Сохранить поиск", systemImage: "bookmark")
-                        }
-                    }
-                    if !store.savedSearches.isEmpty {
-                        Menu("Сохранённые поиски") {
-                            ForEach(store.savedSearches) { item in
-                                Button(item.title) { search = item.query }
-                            }
-                            Menu("Удалить сохранённый поиск") {
-                                ForEach(store.savedSearches) { item in
-                                    Button(item.title, role: .destructive) {
-                                        store.deleteSavedSearch(item)
-                                    }
-                                }
-                            }
-                        }
-                    }
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
+                    Image(systemName: "arrow.up.arrow.down")
                 }
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showingBoardPicker = true
-                } label: {
-                    Image(systemName: "square.stack.3d.up")
-                }
-                .accessibilityLabel("Выбрать доски каталога")
-            }
-        }
-        .sheet(isPresented: $showingBoardPicker, onDismiss: reloadSelected) {
-            CombinedBoardPicker(boards: vm.boards, selection: $selectedBoardIDs)
-        }
-        .alert(renamingCatalogID == nil ? "Сохранить подборку" : "Переименовать подборку", isPresented: $showingCatalogName) {
-            TextField("Название", text: $catalogName)
-            Button("Сохранить") { confirmCatalogName() }
-            Button("Отмена", role: .cancel) { renamingCatalogID = nil }
-        } message: {
-            Text("Подборка сохранит выбранные доски и порядок сортировки.")
         }
         .refreshable { await vm.loadCatalogs(for: selectedBoards) }
-        .task {
-            if let data = UserDefaults.standard.data(forKey: "savedCombinedCatalogs.v1"),
-               let decoded = try? JSONDecoder().decode([SavedCombinedCatalog].self, from: data) {
-                savedCatalogs = decoded
-            }
-            activeCatalogID = UserDefaults.standard.string(forKey: "activeCombinedCatalogID.v1")
-            if let active = activeCatalog, selectedBoardIDs.isEmpty {
-                selectedBoardIDs = Set(active.boardIDs)
-                sort = min(3, max(0, active.sort))
-            }
-            savedSelection = UserDefaults.standard.string(forKey: selectionKey) ?? ""
-            if selectedBoardIDs.isEmpty, !savedSelection.isEmpty {
-                selectedBoardIDs = Set(savedSelection.split(separator: ",").map(String.init))
-            }
-            await vm.loadBoards()
-            boardsReady = true
-            if selectedBoardIDs.isEmpty && preselectFavorites {
-                let favorites = store.favBoards.filter { id in vm.boards.contains { $0.id == id } }
-                selectedBoardIDs = Set(favorites.prefix(5))
-            }
-            if selectedBoardIDs.isEmpty {
-                showingBoardPicker = true
-            } else {
-                await vm.loadCatalogs(for: selectedBoards)
-            }
+        .onAppear { rebuildVisibleItems() }
+        .onChange(of: vm.itemsRevision) { _ in rebuildVisibleItems() }
+        .onChange(of: search) { _ in rebuildVisibleItems() }
+        .onChange(of: sort) { _ in rebuildVisibleItems() }
+        .onDisappear {
+            filterGeneration += 1
+            filterTask?.cancel()
+            filterTask = nil
         }
-        .onChange(of: selectedBoardIDs) { value in
-            savedSelection = value.sorted().joined(separator: ",")
-            UserDefaults.standard.set(savedSelection, forKey: selectionKey)
-        }
-    }
-
-
-    private func reloadSelected() {
-        guard boardsReady, !selectedBoardIDs.isEmpty else { return }
-        Task { await vm.loadCatalogs(for: selectedBoards) }
-    }
-}
-
-private struct CombinedBoardPicker: View {
-    let boards: [Board]
-    @Binding var selection: Set<String>
-    @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-
-    private var filtered: [Board] {
-        guard !search.isEmpty else { return boards }
-        return boards.filter {
-            $0.id.localizedCaseInsensitiveContains(search)
-                || $0.name.localizedCaseInsensitiveContains(search)
-                || $0.category.localizedCaseInsensitiveContains(search)
-        }
-    }
-
-    private var groups: [(String, [Board])] {
-        let grouped = Dictionary(grouping: filtered, by: \.category)
-        return grouped.keys.sorted().map { ($0, grouped[$0] ?? []) }
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("Отметьте несколько досок. Их каталоги будут объединены в общую ленту.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Text("Выбрано: \(selection.count)")
-                        Spacer()
-                        Button("Снять все") { selection.removeAll() }
-                            .font(.footnote)
-                    }
-                }
-                ForEach(groups, id: \.0) { group in
-                    Section(group.0) {
-                        ForEach(group.1) { board in
-                            Button {
-                                if selection.contains(board.id) {
-                                    selection.remove(board.id)
-                                } else {
-                                    selection.insert(board.id)
-                                }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(displayBoard(board.id))
-                                            .font(.system(.subheadline, design: .monospaced))
-                                        Text(board.name)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if selection.contains(board.id) {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(.tint)
-                                    } else {
-                                        Image(systemName: "circle")
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Доски каталога")
-            .navigationBarTitleDisplayMode(.inline)
-            .compactSearch(text: $search, prompt: "Поиск доски")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
-            }
-        }
+        .task { await vm.loadCatalogs(for: selectedBoards) }
     }
 }

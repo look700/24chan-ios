@@ -61,6 +61,34 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertNil(DiskCache.read("img", key: imageKey))
     }
 
+    func testSelectiveCacheClearRemovesOnlyTheRequestedCacheBucket() {
+        let imageKey = "selective-image-test-\(UUID().uuidString)"
+        let threadKey = "selective-archive-test-\(UUID().uuidString)"
+        let payload = Data("selective-clear-test".utf8)
+        defer {
+            DiskCache.remove("img", key: imageKey)
+            DiskCache.remove("archiveThreads", key: threadKey)
+        }
+
+        XCTAssertTrue(DiskCache.write("img", key: imageKey, data: payload))
+        XCTAssertTrue(DiskCache.write("archiveThreads", key: threadKey, data: payload))
+
+        XCTAssertTrue(DiskCache.clearCacheBucket("img"))
+        XCTAssertNil(DiskCache.read("img", key: imageKey))
+        XCTAssertEqual(DiskCache.read("archiveThreads", key: threadKey), payload)
+    }
+
+    func testSelectiveCacheClearRejectsOfflineArchiveBuckets() {
+        let key = "protected-archive-test-\(UUID().uuidString)"
+        let payload = Data("protected-archive".utf8)
+        defer { DiskCache.remove("archiveMedia", key: key) }
+
+        XCTAssertTrue(DiskCache.write("archiveMedia", key: key, data: payload))
+        XCTAssertFalse(DiskCache.clearCacheBucket("archiveMedia"))
+        XCTAssertFalse(DiskCache.clearCacheBucket("archiveThreads"))
+        XCTAssertEqual(DiskCache.read("archiveMedia", key: key), payload)
+    }
+
     func testPersistentOfflineStorageRemainsExcludedFromBackupAfterClear() {
         DiskCache.clear()
         XCTAssertTrue(DiskCache.persistentStorageExcludedFromBackup)
