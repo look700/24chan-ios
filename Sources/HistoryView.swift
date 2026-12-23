@@ -107,7 +107,7 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle(section.title)
-            .searchable(text: $search, prompt: section.searchPrompt)
+            .compactSearch(text: $search, prompt: section.searchPrompt)
             .toolbar {
                 if section == .history && !store.history.isEmpty && !disableHistory {
                     ToolbarItem(placement: .navigationBarTrailing) {

@@ -139,7 +139,7 @@ struct FavoritesView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .searchable(text: $search, prompt: "Поиск по избранным доскам")
+        .compactSearch(text: $search, prompt: "Поиск по избранным доскам")
     }
 }
 
@@ -204,7 +204,7 @@ private struct FavoritesBoardPicker: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Добавить доски")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "Поиск по названию или номеру")
+            .compactSearch(text: $search, prompt: "Поиск по названию или номеру")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
             }

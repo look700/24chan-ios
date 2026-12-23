@@ -381,11 +381,7 @@ struct CatalogView: View {
         catalogLifecycleContent
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: $search,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Поиск по тредам"
-            )
+            .compactSearch(text: $search, prompt: "Поиск по тредам")
     }
 
     @ToolbarContentBuilder

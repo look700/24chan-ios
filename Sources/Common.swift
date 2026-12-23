@@ -345,3 +345,83 @@ struct RefreshButton: View {
         .disabled(spinning)
     }
 }
+
+
+// MARK: - Единый поиск, открываемый кнопкой
+/// Вместо постоянно активного системного search drawer показывает компактное поле
+/// только по запросу пользователя. Само значение остаётся у экрана-владельца,
+/// поэтому существующая фильтрация и сохранённые запросы не меняют поведения.
+private struct CompactSearchModifier: ViewModifier {
+    @Binding var text: String
+    let prompt: String
+    @State private var isPresented = false
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if isPresented {
+                    HStack(spacing: 9) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField(prompt, text: $text)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .focused($isFocused)
+                        if !text.isEmpty {
+                            Button { text = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityLabel("Очистить поиск")
+                        }
+                        Button {
+                            isFocused = false
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                isPresented = false
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel("Закрыть поиск")
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(.bar)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        if isPresented {
+                            isFocused = false
+                        }
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            isPresented.toggle()
+                        }
+                        if !isPresented { return }
+                        isFocused = true
+                    } label: {
+                        Image(systemName: isPresented ? "magnifyingglass.circle.fill" : "magnifyingglass")
+                    }
+                    .accessibilityLabel(isPresented ? "Скрыть поиск" : "Открыть поиск")
+                }
+            }
+            .onChange(of: isPresented) { presented in
+                isFocused = presented
+            }
+    }
+}
+
+extension View {
+    func compactSearch(text: Binding<String>, prompt: String) -> some View {
+        modifier(CompactSearchModifier(text: text, prompt: prompt))
+    }
+}

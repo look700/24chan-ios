@@ -72,7 +72,7 @@ struct OpenThreadsView: View {
                 }
             }
             .navigationTitle("Треды")
-            .searchable(
+            .compactSearch(
                 text: $search,
                 prompt: section == .bookmarks ? "Поиск по закладкам" : "Поиск по скачанным тредам"
             )

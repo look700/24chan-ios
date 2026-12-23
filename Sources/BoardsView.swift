@@ -208,13 +208,10 @@ struct BoardsView: View {
             .background(TabBarAutoHide())
             .navigationTitle(source == 1 ? "4chan" : "2ch.su")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "Поиск доски")
+            .compactSearch(text: $search, prompt: "Поиск доски")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     RefreshButton { await vm.load() }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    EditButton()
                 }
                 ToolbarItem(placement: .principal) {
                     Picker("Сайт", selection: $source) {

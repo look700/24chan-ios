@@ -446,7 +446,7 @@ struct CombinedCatalogView: View {
         } message: {
             Text(offlineDownloads.preparationError ?? "")
         }
-        .searchable(text: $search, prompt: "Поиск по тредам и доскам")
+        .compactSearch(text: $search, prompt: "Поиск по тредам и доскам")
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 RefreshButton {
@@ -600,7 +600,7 @@ private struct CombinedBoardPicker: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Доски каталога")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "Поиск доски")
+            .compactSearch(text: $search, prompt: "Поиск доски")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Готово") { dismiss() }
