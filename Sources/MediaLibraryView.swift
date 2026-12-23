@@ -166,7 +166,19 @@ private enum MediaLibrarySort: String, CaseIterable, Identifiable {
 
 private struct MediaLibraryThreadDestination: Identifiable {
     let ref: ThreadRef
-    var id: String { "\(ref.board)/\(ref.num)" }
+    var id: String { "\(ref.board)/\(ref.num)/\(ref.targetPost ?? 0)" }
+}
+
+private enum MediaLibrarySheet: Identifiable {
+    case thread(MediaLibraryThreadDestination)
+    case detail(MediaLibraryItem)
+
+    var id: String {
+        switch self {
+        case .thread(let destination): return "thread-\(destination.id)"
+        case .detail(let item): return "media-\(item.id)"
+        }
+    }
 }
 
 struct MediaLibraryView: View {
@@ -175,8 +187,7 @@ struct MediaLibraryView: View {
     @State private var filter: MediaLibraryFilter = .all
     @State private var sort: MediaLibrarySort = .newest
     @State private var favorites = Set(UserDefaults.standard.stringArray(forKey: "mediaLibraryFavorites") ?? [])
-    @State private var threadDestination: MediaLibraryThreadDestination?
-    @State private var selectedItem: MediaLibraryItem?
+    @State private var sheet: MediaLibrarySheet?
     @AppStorage("disableMedia") private var disableMedia = false
 
     private var visibleItems: [MediaLibraryItem] {
@@ -238,8 +249,8 @@ struct MediaLibraryView: View {
                             columns: [GridItem(.adaptive(minimum: 112), spacing: 8)],
                             spacing: 12
                         ) {
-                            ForEach(displayed.indices, id: \.self) { position in
-                                mediaCell(displayed[position], position: position, displayed: displayed)
+                            ForEach(Array(displayed.enumerated()), id: \.element.id) { position, item in
+                                mediaCell(item, position: position, displayed: displayed)
                             }
                         }
                         .padding(8)
@@ -299,22 +310,24 @@ struct MediaLibraryView: View {
                     .background(.bar)
                 }
             }
-            .sheet(item: $threadDestination) { destination in
-                ThreadView(ref: destination.ref)
-            }
-            .sheet(item: $selectedItem) { item in
-                MediaLibraryDetailSheet(item: item) { source in
-                    selectedItem = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        threadDestination = MediaLibraryThreadDestination(
-                            ref: ThreadRef(
-                                board: source.board,
-                                num: source.threadNumber,
-                                title: source.threadTitle,
-                                targetPost: source.postNumber,
-                                isOffline: source.isDownloaded
-                            )
-                        )
+            .sheet(item: $sheet) { destination in
+                switch destination {
+                case .thread(let thread):
+                    ThreadView(ref: thread.ref)
+                case .detail(let item):
+                    MediaLibraryDetailSheet(item: item) { source in
+                        sheet = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            sheet = .thread(MediaLibraryThreadDestination(
+                                ref: ThreadRef(
+                                    board: source.board,
+                                    num: source.threadNumber,
+                                    title: source.threadTitle,
+                                    targetPost: source.postNumber,
+                                    isOffline: source.isDownloaded
+                                )
+                            ))
+                        }
                     }
                 }
             }
@@ -348,7 +361,7 @@ struct MediaLibraryView: View {
                     isOffline: source.isDownloaded,
                     postNumbers: postNumbers,
                     onOpenPost: { postNumber in
-                        threadDestination = MediaLibraryThreadDestination(
+                        sheet = .thread(MediaLibraryThreadDestination(
                             ref: ThreadRef(
                                 board: source.board,
                                 num: source.threadNumber,
@@ -405,7 +418,7 @@ struct MediaLibraryView: View {
             }
             if let source = preferredSource(for: item) {
                 Button {
-                    threadDestination = MediaLibraryThreadDestination(
+                    sheet = .thread(MediaLibraryThreadDestination(
                         ref: ThreadRef(
                             board: source.board,
                             num: source.threadNumber,
@@ -419,7 +432,7 @@ struct MediaLibraryView: View {
                 }
             }
             Button {
-                selectedItem = item
+                sheet = .detail(item)
             } label: {
                 Label("Сведения о файле", systemImage: "info.circle")
             }
