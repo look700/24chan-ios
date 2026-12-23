@@ -145,6 +145,7 @@ final class OfflineDownloadManager: ObservableObject {
                     self.preparingIDs.remove(id)
                 }
             }
+            guard !Task.isCancelled else { return }
             do {
                 let estimate = try await API.shared.estimateArchiveThread(board: ref.board, num: ref.num)
                 guard !Task.isCancelled,

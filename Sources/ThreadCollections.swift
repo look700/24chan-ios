@@ -62,12 +62,16 @@ struct FavoriteThreadCollectionsView: View {
                             .contentShape(Rectangle())
                         }
                         .contextMenu {
-                            Button("Переименовать", systemImage: "pencil") {
+                            Button {
                                 renamingCollection = collection
                                 renamedName = collection.name
+                            } label: {
+                                Label("Переименовать", systemImage: "pencil")
                             }
-                            Button("Удалить подборку", systemImage: "trash", role: .destructive) {
+                            Button(role: .destructive) {
                                 store.deleteThreadCollection(collection.id)
+                            } label: {
+                                Label("Удалить подборку", systemImage: "trash")
                             }
                         }
                     }
