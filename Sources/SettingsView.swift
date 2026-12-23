@@ -8,7 +8,7 @@ private struct SettingsCategoryView: View {
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("blurThumbs") private var blurThumbs = false
     @AppStorage("hideNSFW") private var hideNSFW = false
-    @AppStorage("autoRefresh") private var autoRefresh = true
+    @AppStorage("autoRefresh") private var autoRefresh = false
     @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
     @ObservedObject private var store = AppStore.shared
     @StateObject private var offlineArchive = OfflineArchiveStore.shared

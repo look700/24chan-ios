@@ -202,7 +202,7 @@ struct CatalogView: View {
             var matching: [CatalogThread] = []
             matching.reserveCapacity(source.count)
             for thread in source {
-                guard !Task.isCancelled else { return ([], favorites, bookmarks) }
+                guard !Task.isCancelled else { return ([], bookmarks) }
                 if !query.isEmpty
                     && !thread.subject.localizedCaseInsensitiveContains(query)
                     && !thread.plain.localizedCaseInsensitiveContains(query) {
@@ -214,7 +214,7 @@ struct CatalogView: View {
                 ), !evaluator.isHidden(thread) else { continue }
                 matching.append(thread)
             }
-            guard !Task.isCancelled else { return ([], favorites, bookmarks) }
+            guard !Task.isCancelled else { return ([], bookmarks) }
             return (ordering.ordered(matching, ascending: ascending), bookmarks)
         }
 
