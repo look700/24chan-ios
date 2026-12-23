@@ -220,7 +220,7 @@ private struct ThreadCollectionThreadPicker: View {
     @State private var selectedIDs = Set<String>()
 
     private var availableThreads: [FavThread] {
-        let existing = Set(store.threadCollections.first(where: { $0.id == collectionID })?.threads.map(\\.id) ?? [])
+        let existing = Set(store.threadCollections.first(where: { $0.id == collectionID })?.threads.map(\.id) ?? [])
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.bookmarkedThreads.filter { thread in
             !existing.contains(thread.id) && (

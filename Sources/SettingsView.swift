@@ -427,8 +427,7 @@ private struct SettingsCategoryView: View {
         guard !isClearingDownloads else { return }
         isClearingDownloads = true
         Task {
-            await offlineDownloads.cancelAllAndWait()
-            offlineArchive.removeAll()
+            await offlineDownloads.clearAllAndWait()
             isClearingDownloads = false
             info = "Скачанные треды удалены. Закладки не затронуты; файлы очищаются в фоне."
         }

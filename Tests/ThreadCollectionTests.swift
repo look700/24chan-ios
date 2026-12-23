@@ -13,7 +13,7 @@ final class ThreadCollectionTests: XCTestCase {
         let first = ThreadCollection(id: "first", name: "Первое", threads: [thread])
         let second = ThreadCollection(id: "second", name: "Второе")
 
-        XCTAssertEqual(first.threads.map(\\.id), ["b/123"])
+        XCTAssertEqual(first.threads.map(\.id), ["b/123"])
         XCTAssertTrue(second.threads.isEmpty)
         XCTAssertNotEqual(first.id, second.id)
     }

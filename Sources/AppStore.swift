@@ -395,7 +395,7 @@ final class AppStore: ObservableObject {
         guard let index = threadCollections.firstIndex(where: { $0.id == collectionID }),
               !threads.isEmpty else { return }
         var collection = threadCollections[index]
-        var knownIDs = Set(collection.threads.map(\\.id))
+        var knownIDs = Set(collection.threads.map(\.id))
         for thread in threads where knownIDs.insert(thread.id).inserted {
             collection.threads.append(thread)
         }

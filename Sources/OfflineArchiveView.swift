@@ -12,6 +12,7 @@ private struct ArchiveIntegritySnapshot: Sendable {
     let missingThreads: Set<String>
     let missingByEntry: [String: Int]
     let missingFiles: Int
+    let unavailable: Bool
 }
 
 /// Полноценные локальные копии тредов, независимые от доступности сайта.
@@ -25,6 +26,7 @@ struct OfflineArchiveView: View {
     @State private var confirmDeleteSelected = false
     @State private var pendingDelete: OfflineArchiveEntry?
     @State private var selectedBoard: String?
+    @AppStorage("paranoia") private var paranoia = false
 
     var search: String = ""
 
@@ -67,6 +69,9 @@ struct OfflineArchiveView: View {
         archiveList
             .listStyle(.insetGrouped)
             .task(id: archive.entries) { await refreshIntegrity() }
+            .onChange(of: paranoia) { _ in
+                Task { await refreshIntegrity() }
+            }
             .toolbar {
                 if !availableBoards.isEmpty {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -138,10 +143,7 @@ struct OfflineArchiveView: View {
                     selectedIDs.removeAll()
                     editMode = .inactive
                     Task {
-                        for entry in entriesToDelete {
-                            await downloads.cancelAndWait(entry.ref)
-                        }
-                        archive.remove(entriesToDelete)
+                        await downloads.removeArchivesAndWait(entriesToDelete)
                     }
                 }
                 Button("Отмена", role: .cancel) {}
@@ -161,8 +163,7 @@ struct OfflineArchiveView: View {
                         let entry = pendingDelete
                         self.pendingDelete = nil
                         Task {
-                            await downloads.cancelAndWait(entry.ref)
-                            archive.remove(entry)
+                            await downloads.removeArchivesAndWait([entry])
                         }
                     } else {
                         pendingDelete = nil
@@ -250,6 +251,9 @@ struct OfflineArchiveView: View {
                 Spacer()
                 if integrity == nil {
                     ProgressView()
+                } else if integrity?.unavailable == true {
+                    Label("Проверка отключена", systemImage: "lock.fill")
+                        .foregroundStyle(.secondary)
                 } else if missingThreads + missingFiles == 0 {
                     Label("Всё на месте", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
@@ -311,8 +315,7 @@ struct OfflineArchiveView: View {
             if editMode == .inactive {
                 Button(role: .destructive) {
                     Task {
-                        await downloads.cancelAndWait(entry.ref)
-                        archive.remove(entry)
+                        await downloads.removeArchivesAndWait([entry])
                     }
                 } label: {
                     Label("Удалить", systemImage: "trash")
@@ -328,7 +331,11 @@ struct OfflineArchiveView: View {
                     Text(entry.title.isEmpty ? "Тред №\(entry.num)" : entry.title)
                         .lineLimit(2)
                     Spacer(minLength: 4)
-                    if integrity?.missingThreads.contains(entry.id) == true {
+                    if integrity?.unavailable == true {
+                        Image(systemName: "lock.fill")
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Проверка отключена в режиме паранойи")
+                    } else if integrity?.missingThreads.contains(entry.id) == true {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .accessibilityLabel("Нет сохранённой копии треда")
@@ -379,6 +386,17 @@ struct OfflineArchiveView: View {
 
     private func refreshIntegrity() async {
         integrity = nil
+        if PrivacyMode.isEnabled {
+            integrity = ArchiveIntegritySnapshot(
+                bytes: DiskCache.bucketSize("archiveThreads") + DiskCache.bucketSize("archiveMedia"),
+                freeBytes: DiskCache.availableCapacityBytes(),
+                missingThreads: [],
+                missingByEntry: [:],
+                missingFiles: 0,
+                unavailable: true
+            )
+            return
+        }
         let entries = archive.entries.map {
             ArchiveEntryLookup(id: $0.id, board: $0.board, num: $0.num)
         }
@@ -416,7 +434,8 @@ struct OfflineArchiveView: View {
                 freeBytes: freeBytes,
                 missingThreads: missingThreads,
                 missingByEntry: missingByEntry,
-                missingFiles: allMissingFiles.count
+                missingFiles: allMissingFiles.count,
+                unavailable: false
             )
         }
         let snapshot = await withTaskCancellationHandler {

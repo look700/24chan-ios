@@ -86,6 +86,7 @@ final class OfflineDownloadManager: ObservableObject {
     @Published private(set) var jobs: [String: OfflineDownloadJob] = [:]
     @Published private(set) var preparingIDs = Set<String>()
     private var isClearingAll = false
+    private var clearingArchiveIDs = Set<String>()
     @Published var pendingConfirmation: OfflineDownloadConfirmation?
     @Published var preparationError: String?
     private var controls: [String: ArchiveDownloadControl] = [:]
@@ -130,8 +131,9 @@ final class OfflineDownloadManager: ObservableObject {
     }
 
     func request(_ ref: ThreadRef) {
-        guard !isClearingAll, !PrivacyMode.isEnabled, !isActive(ref), !isPreparing(ref) else { return }
         let id = key(ref)
+        guard !isClearingAll, !clearingArchiveIDs.contains(id),
+              !PrivacyMode.isEnabled, !isActive(ref), !isPreparing(ref) else { return }
         let generation = UUID()
         preparationGenerations[id] = generation
         preparingIDs.insert(id)
@@ -176,8 +178,8 @@ final class OfflineDownloadManager: ObservableObject {
     func dismissPreparationError() { preparationError = nil }
 
     func start(_ ref: ThreadRef) {
-        guard !isClearingAll, !PrivacyMode.isEnabled else { return }
         let id = key(ref)
+        guard !isClearingAll, !clearingArchiveIDs.contains(id), !PrivacyMode.isEnabled else { return }
         if let existing = jobs[id] {
             guard existing.error != nil else { return }
             jobs.removeValue(forKey: id)
@@ -285,8 +287,8 @@ final class OfflineDownloadManager: ObservableObject {
         for id in Array(jobs.keys) { cancel(id) }
     }
 
-    /// Останавливает все текущие записи и дожидается их завершения перед удалением архива.
-    func cancelAllAndWait() async {
+    /// Останавливает все загрузки и удаляет архив, не открывая окно для новой записи.
+    func clearAllAndWait() async {
         guard !isClearingAll else { return }
         isClearingAll = true
         defer { isClearingAll = false }
@@ -315,11 +317,35 @@ final class OfflineDownloadManager: ObservableObject {
             jobs.removeValue(forKey: id)
         }
         persistRecoverableJobs()
+        OfflineArchiveStore.shared.removeAll()
+    }
+
+    func removeArchivesAndWait(_ entries: [OfflineArchiveEntry]) async {
+        guard !isClearingAll, !entries.isEmpty else { return }
+        let ids = Set(entries.map(\.id))
+        guard clearingArchiveIDs.isDisjoint(with: ids) else { return }
+        clearingArchiveIDs.formUnion(ids)
+        defer { clearingArchiveIDs.subtract(ids) }
+
+        for entry in entries {
+            let id = key(entry.ref)
+            if preparationGenerations.removeValue(forKey: id) != nil {
+                preparingIDs.remove(id)
+                if let task = preparationTasks.removeValue(forKey: id) {
+                    task.cancel()
+                    await task.value
+                }
+            }
+            if pendingConfirmation?.id == id { pendingConfirmation = nil }
+            preparationError = nil
+            await cancelAndWait(entry.ref)
+        }
+        OfflineArchiveStore.shared.remove(entries)
     }
 
     func retry(_ ref: ThreadRef) {
-        guard !isClearingAll else { return }
         let id = key(ref)
+        guard !isClearingAll, !clearingArchiveIDs.contains(id) else { return }
         guard jobs[id]?.error != nil else { return }
         jobs.removeValue(forKey: id)
         start(ref)
