@@ -360,6 +360,17 @@ struct ThreadView: View {
                                     systemImage: store.isBookmarkedThread(ref) ? "bookmark.fill" : "bookmark"
                                 )
                             }
+                            if !store.threadCollections.isEmpty {
+                                Menu {
+                                    ForEach(store.threadCollections) { collection in
+                                        Button(collection.name) {
+                                            store.addThreadToCollection(ref, collectionID: collection.id)
+                                        }
+                                    }
+                                } label: {
+                                    Label("Добавить в подборку", systemImage: "square.stack.3d.up")
+                                }
+                            }
                             if let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num),
                                vm.posts.contains(where: { $0.num == lastRead }) {
                                 Button {

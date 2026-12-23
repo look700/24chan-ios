@@ -90,6 +90,8 @@ final class OfflineDownloadManager: ObservableObject {
     @Published var preparationError: String?
     private var controls: [String: ArchiveDownloadControl] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
+    private var preparationTasks: [String: Task<Void, Never>] = [:]
+    private var preparationGenerations: [String: UUID] = [:]
     // Не позволяет запоздавшим callback старой загрузки менять прогресс повторной загрузки того же треда.
     private var jobGenerations: [String: UUID] = [:]
     private static let recoveryStorageKey = "offlineDownloadRecovery"
@@ -130,23 +132,37 @@ final class OfflineDownloadManager: ObservableObject {
     func request(_ ref: ThreadRef) {
         guard !isClearingAll, !PrivacyMode.isEnabled, !isActive(ref), !isPreparing(ref) else { return }
         let id = key(ref)
+        let generation = UUID()
+        preparationGenerations[id] = generation
         preparingIDs.insert(id)
         preparationError = nil
-        Task { [weak self] in
+        let task = Task { [weak self] in
             guard let self else { return }
-            defer { self.preparingIDs.remove(id) }
+            defer {
+                if self.preparationGenerations[id] == generation {
+                    self.preparationGenerations.removeValue(forKey: id)
+                    self.preparationTasks.removeValue(forKey: id)
+                    self.preparingIDs.remove(id)
+                }
+            }
             do {
                 let estimate = try await API.shared.estimateArchiveThread(board: ref.board, num: ref.num)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled,
+                      self.preparationGenerations[id] == generation,
+                      !self.isClearingAll else { return }
                 self.pendingConfirmation = OfflineDownloadConfirmation(
                     ref: ref,
                     estimate: estimate,
                     isUpdate: self.isDownloaded(ref)
                 )
             } catch {
+                guard !Task.isCancelled,
+                      self.preparationGenerations[id] == generation,
+                      !self.isClearingAll else { return }
                 self.preparationError = "Не удалось получить тред для оценки размера: \(error.localizedDescription)"
             }
         }
+        preparationTasks[id] = task
     }
 
     func confirmPendingDownload() {
@@ -276,8 +292,22 @@ final class OfflineDownloadManager: ObservableObject {
 
         let ids = Array(jobs.keys)
         let runningTasks = ids.compactMap { tasks[$0] }
+        let pendingPreparations = Array(preparationTasks.values)
+
+        // Оценки размера тоже отменяем и дожидаемся: они не должны показывать
+        // запоздавшее подтверждение уже после завершения массовой очистки.
+        for id in Array(preparationGenerations.keys) {
+            preparationGenerations.removeValue(forKey: id)
+        }
+        preparingIDs.removeAll()
+        pendingConfirmation = nil
+        preparationError = nil
+        for task in pendingPreparations { task.cancel() }
+
         for id in ids { cancel(id) }
         for task in runningTasks { await task.value }
+        for task in pendingPreparations { await task.value }
+        preparationTasks.removeAll()
 
         // Подчищаем возможные задания без активной сетевой задачи.
         for id in ids where jobs[id] != nil {

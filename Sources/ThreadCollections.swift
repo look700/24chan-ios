@@ -188,7 +188,6 @@ private struct FavoriteThreadCollectionDetailView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { showingThreadPicker = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Добавить треды в подборку")
-                    .disabled(store.bookmarkedThreads.isEmpty)
             }
         }
         .sheet(isPresented: $showingThreadPicker) {
@@ -226,7 +225,7 @@ private struct ThreadCollectionThreadPicker: View {
                         icon: "bookmark",
                         title: store.bookmarkedThreads.isEmpty ? "Нет закладок" : "Нет доступных тредов",
                         message: store.bookmarkedThreads.isEmpty
-                            ? "Сначала добавьте треды в закладки через каталог или меню треда."
+                            ? "Добавьте треды из закладок или откройте нужный тред и выберите в его меню «Добавить в подборку»."
                             : "Все закладки уже находятся в этой подборке либо не подходят под поиск."
                     )
                     .listRowBackground(Color.clear)

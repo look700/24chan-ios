@@ -124,6 +124,20 @@ struct OpenThreadsView: View {
                                         Button(folder.name) { moveSelected(to: folder.id) }
                                     }
                                 }
+                                if !store.threadCollections.isEmpty {
+                                    Divider()
+                                    Menu("Добавить в подборку") {
+                                        ForEach(store.threadCollections) { collection in
+                                            Button(collection.name) {
+                                                let selected = store.bookmarkedThreads.filter {
+                                                    selectedBookmarkIDs.contains($0.id)
+                                                }
+                                                store.addThreadsToCollection(selected, collectionID: collection.id)
+                                                finishSelection()
+                                            }
+                                        }
+                                    }
+                                }
                                 Divider()
                                 Button("Удалить выбранные", role: .destructive) {
                                     confirmDeleteSelected = true

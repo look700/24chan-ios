@@ -30,6 +30,7 @@ final class BackupTests: XCTestCase {
         XCTAssertFalse(Backup.allowed("offlineDownloadRecovery"))
         XCTAssertTrue(Backup.allowed("bookmarkFolders"))
         XCTAssertTrue(Backup.allowed("bookmarkFolderAssignments"))
+        XCTAssertTrue(Backup.allowed("threadCollections"))
     }
 
     func testRestoreRejectsOversizedFile() {
