@@ -56,7 +56,7 @@ struct RootView: View {
         }
         for tab in AppTab.allCases where !result.contains(tab) { result.append(tab) }
         let hidden = Set(hiddenTabs.split(separator: ",").map(String.init))
-        let visible = result.filter { $0 == .settings || !hidden.contains($0.rawValue) }
+        let visible = result.filter { $0 == .settings || !hidden.contains($0.rawValue) && !($0 == .history && disableHistory) }
         return visible.isEmpty ? [.settings] : visible
     }
 

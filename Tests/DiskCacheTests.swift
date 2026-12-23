@@ -13,7 +13,7 @@ final class DiskCacheTests: XCTestCase {
     }
 
     func testWriteReportsWhetherPersistentDataWasStored() {
-        let key = "disk-cache-write-test-\\(UUID().uuidString)"
+        let key = "disk-cache-write-test-\(UUID().uuidString)"
         let payload = Data("offline-write-test".utf8)
         defer { DiskCache.remove("archiveThreads", key: key) }
 
@@ -79,7 +79,7 @@ final class DiskCacheTests: XCTestCase {
     func testExplicitArchiveReadCanBeAllowedInPrivacyMode() {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "paranoia")
-        let key = "archive-privacy-test-\\(UUID().uuidString)"
+        let key = "archive-privacy-test-\(UUID().uuidString)"
         let payload = Data("saved-offline-copy".utf8)
         defer {
             if let previous { defaults.set(previous, forKey: "paranoia") }
