@@ -19,6 +19,14 @@ final class OfflineDownloadRecoveryTests: XCTestCase {
         XCTAssertEqual(restored.interruptedJob.completedResources, 0)
     }
 
+    func testIncompleteArchiveRemainsRetryableButCompleteArchiveDoesNot() {
+        XCTAssertNil(OfflineDownloadCompletion.retryMessage(missingFiles: 0))
+        XCTAssertEqual(
+            OfflineDownloadCompletion.retryMessage(missingFiles: 3),
+            "Тред сохранён, но не удалось скачать вложений: 3. Нажмите «Повторить», чтобы попробовать ещё раз."
+        )
+    }
+
     func testRecoveryRecordKeepsBoardAndThreadIdentitySeparate() {
         let first = OfflineDownloadRecoveryRecord(
             ref: ThreadRef(board: "b", num: 123, title: "One"),

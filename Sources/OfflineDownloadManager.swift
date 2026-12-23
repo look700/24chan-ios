@@ -73,6 +73,13 @@ struct OfflineDownloadRecoveryRecord: Codable, Equatable, Sendable {
     }
 }
 
+enum OfflineDownloadCompletion {
+    static func retryMessage(missingFiles: Int) -> String? {
+        guard missingFiles > 0 else { return nil }
+        return "Тред сохранён, но не удалось скачать вложений: \(missingFiles). Нажмите «Повторить», чтобы попробовать ещё раз."
+    }
+}
+
 @MainActor
 final class OfflineDownloadManager: ObservableObject {
     static let shared = OfflineDownloadManager()
@@ -170,7 +177,7 @@ final class OfflineDownloadManager: ObservableObject {
                 // Удаление офлайн-копии и запись новой версии не должны пересекаться.
                 await OfflineArchiveStore.shared.waitForPendingCleanup()
                 try Task.checkCancellation()
-                _ = try await API.shared.archiveThread(
+                let result = try await API.shared.archiveThread(
                     board: ref.board,
                     num: ref.num,
                     control: control,
@@ -186,7 +193,14 @@ final class OfflineDownloadManager: ObservableObject {
                 )
                 guard self.jobGenerations[id] == generation else { return }
                 OfflineArchiveStore.shared.add(ref)
-                self.jobs.removeValue(forKey: id)
+                if let message = OfflineDownloadCompletion.retryMessage(missingFiles: result.missingFiles) {
+                    // Тред и доступные вложения уже сохранены. Оставляем задание
+                    // восстанавливаемым, чтобы пользователь мог повторить только недостающие файлы.
+                    self.jobs[id]?.error = message
+                    self.jobs[id]?.isPaused = false
+                } else {
+                    self.jobs.removeValue(forKey: id)
+                }
                 self.controls.removeValue(forKey: id)
                 self.tasks.removeValue(forKey: id)
                 self.jobGenerations.removeValue(forKey: id)
