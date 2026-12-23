@@ -39,11 +39,17 @@ struct BranchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path: [BranchNode] = []
 
+    private func navigate(to node: BranchNode) {
+        // Не создаём бесконечную цепочку экранов при циклических цитатах:
+        // повторный переход возвращает к уже открытому узлу.
+        path = BranchNavigationPath.updated(path, initial: initial, target: node)
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
-            BranchPage(node: initial, lookup: lookup, isOffline: isOffline, push: { path.append($0) })
+            BranchPage(node: initial, lookup: lookup, isOffline: isOffline, push: navigate)
                 .navigationDestination(for: BranchNode.self) { node in
-                    BranchPage(node: node, lookup: lookup, isOffline: isOffline, push: { path.append($0) })
+                    BranchPage(node: node, lookup: lookup, isOffline: isOffline, push: navigate)
                 }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -51,6 +57,18 @@ struct BranchSheet: View {
                     }
                 }
         }
+    }
+}
+
+
+/// Чистая модель стека навигации, чтобы повторные цитаты не накапливали дубликаты экранов.
+enum BranchNavigationPath {
+    static func updated(_ current: [BranchNode], initial: BranchNode, target: BranchNode) -> [BranchNode] {
+        if target == initial { return [] }
+        if let existingIndex = current.firstIndex(of: target) {
+            return Array(current.prefix(through: existingIndex))
+        }
+        return current + [target]
     }
 }
 
@@ -63,9 +81,23 @@ struct BranchPage: View {
     @AppStorage("expandPosts") private var expandPosts = false
 
     private var replyNums: [Int] { lookup.replies[node.num] ?? [] }
-    private var quoteTargets: [Int] {
+
+    private var uniqueQuoteTargets: [Int] {
         guard let post = lookup.byNum[node.num] else { return [] }
-        return Array(post.refs.suffix(8).reversed())
+        var seen = Set<Int>()
+        return post.refs.filter { $0 != node.num && seen.insert($0).inserted }
+    }
+
+    private var availableQuoteTargets: [Int] {
+        uniqueQuoteTargets.filter { lookup.byNum[$0] != nil }
+    }
+
+    private var quoteTargets: [Int] {
+        Array(availableQuoteTargets.suffix(8).reversed())
+    }
+
+    private var unavailableQuoteCount: Int {
+        uniqueQuoteTargets.count - availableQuoteTargets.count
     }
 
     var body: some View {
@@ -79,28 +111,36 @@ struct BranchPage: View {
                     }
                     row(root, showReplies: node.mode == .post)
 
-                    if !quoteTargets.isEmpty {
+                    if !uniqueQuoteTargets.isEmpty {
                         VStack(alignment: .leading, spacing: 7) {
                             Text("Цитирует посты")
                                 .font(.caption.bold())
                                 .foregroundStyle(.secondary)
-                            ForEach(quoteTargets, id: \\.self) { number in
+                            ForEach(quoteTargets, id: \.self) { number in
                                 Button {
                                     push(BranchNode(num: number, mode: .post))
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: "arrow.turn.up.left")
-                                        Text("Перейти к № \\(number)")
+                                        Text("Перейти к № \(number)")
                                         Spacer()
-                                        if lookup.byNum[number] == nil {
-                                            Text("вне треда")
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                        }
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
                                     }
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                            }
+                            if availableQuoteTargets.count > quoteTargets.count {
+                                Text("Показаны последние \(quoteTargets.count) из \(availableQuoteTargets.count) ссылок внутри треда.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if unavailableQuoteCount > 0 {
+                                Text("\(unavailableQuoteCount) ссылок ведут за пределы этого треда и недоступны в его локальном контексте.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(12)

@@ -66,3 +66,29 @@ final class ThreadPostSearchTests: XCTestCase {
         XCTAssertTrue(ThreadPostSearch.matches(post, query: "hello"))
     }
 }
+
+
+final class BranchNavigationPathTests: XCTestCase {
+    func testReturningToInitialNodeClearsNavigationPath() {
+        let initial = BranchNode(num: 100, mode: .post)
+        let current = [BranchNode(num: 200, mode: .post), BranchNode(num: 300, mode: .replies)]
+
+        XCTAssertEqual(BranchNavigationPath.updated(current, initial: initial, target: initial), [])
+    }
+
+    func testNavigatingToExistingNodePopsInsteadOfDuplicatingIt() {
+        let initial = BranchNode(num: 100, mode: .post)
+        let first = BranchNode(num: 200, mode: .post)
+        let second = BranchNode(num: 300, mode: .replies)
+
+        XCTAssertEqual(BranchNavigationPath.updated([first, second], initial: initial, target: first), [first])
+    }
+
+    func testNewNodeIsAppendedToNavigationPath() {
+        let initial = BranchNode(num: 100, mode: .post)
+        let first = BranchNode(num: 200, mode: .post)
+        let next = BranchNode(num: 400, mode: .post)
+
+        XCTAssertEqual(BranchNavigationPath.updated([first], initial: initial, target: next), [first, next])
+    }
+}
