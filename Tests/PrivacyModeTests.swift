@@ -106,7 +106,7 @@ final class PrivacyModeTests: XCTestCase {
         let defaults = UserDefaults.standard
         let previousPrivacy = defaults.object(forKey: "paranoia")
         let previousProgress = defaults.data(forKey: "readProgress")
-        let board = "privacy-flush-test-\\(UUID().uuidString)"
+        let board = "privacy-flush-test-\(UUID().uuidString)"
 
         defer {
             if let previousPrivacy { defaults.set(previousPrivacy, forKey: "paranoia") }

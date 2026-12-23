@@ -3,22 +3,18 @@ import XCTest
 
 final class CatalogQuickFilterTests: XCTestCase {
     func testAllFilterKeepsEveryThread() {
-        XCTAssertTrue(CatalogQuickFilter.all.matches(isVisited: true, hasMedia: false, isFavorite: false))
-        XCTAssertTrue(CatalogQuickFilter.all.matches(isVisited: false, hasMedia: true, isFavorite: true))
+        XCTAssertTrue(CatalogQuickFilter.all.matches(isVisited: true, hasMedia: false))
+        XCTAssertTrue(CatalogQuickFilter.all.matches(isVisited: false, hasMedia: true))
     }
 
     func testUnreadFilterKeepsOnlyThreadsNeverOpened() {
-        XCTAssertTrue(CatalogQuickFilter.unread.matches(isVisited: false, hasMedia: false, isFavorite: false))
-        XCTAssertFalse(CatalogQuickFilter.unread.matches(isVisited: true, hasMedia: true, isFavorite: true))
+        XCTAssertTrue(CatalogQuickFilter.unread.matches(isVisited: false, hasMedia: false))
+        XCTAssertFalse(CatalogQuickFilter.unread.matches(isVisited: true, hasMedia: true))
     }
 
     func testMediaFilterRequiresAttachments() {
-        XCTAssertTrue(CatalogQuickFilter.withMedia.matches(isVisited: true, hasMedia: true, isFavorite: false))
-        XCTAssertFalse(CatalogQuickFilter.withMedia.matches(isVisited: false, hasMedia: false, isFavorite: true))
+        XCTAssertTrue(CatalogQuickFilter.withMedia.matches(isVisited: true, hasMedia: true))
+        XCTAssertFalse(CatalogQuickFilter.withMedia.matches(isVisited: false, hasMedia: false))
     }
 
-    func testFavoritesFilterKeepsOnlyFavorites() {
-        XCTAssertTrue(CatalogQuickFilter.favorites.matches(isVisited: false, hasMedia: false, isFavorite: true))
-        XCTAssertFalse(CatalogQuickFilter.favorites.matches(isVisited: true, hasMedia: true, isFavorite: false))
-    }
 }
