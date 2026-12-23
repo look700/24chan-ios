@@ -48,13 +48,13 @@ final class MediaLibraryIndex: ObservableObject {
     @Published private(set) var items: [MediaLibraryItem] = []
     @Published private(set) var isLoading = false
     @Published private(set) var indexedThreadCount = 0
+    @Published private(set) var totalThreadCount = 0
     @Published private(set) var lastUpdated: Date?
-    @Published private(set) var error: String?
 
     func refresh() async {
         guard !isLoading else { return }
         isLoading = true
-        error = nil
+        indexedThreadCount = 0
         defer { isLoading = false }
 
         let requests = SavedThreadLibrary.snapshot().records.map {
@@ -69,6 +69,7 @@ final class MediaLibraryIndex: ObservableObject {
                 isOpen: $0.isOpen
             )
         }
+        totalThreadCount = requests.count
 
         var collected: [String: MediaLibraryItem] = [:]
         var processed = 0
@@ -143,7 +144,8 @@ final class MediaLibraryIndex: ObservableObject {
             if $0.lastTimestamp != $1.lastTimestamp {
                 return $0.lastTimestamp > $1.lastTimestamp
             }
-            return $0.file.name.localizedCaseInsensitiveCompare($1.file.name) == .orderedAscending
+            let nameOrder = $0.file.name.localizedCaseInsensitiveCompare($1.file.name)
+            return nameOrder == .orderedSame ? $0.id < $1.id : nameOrder == .orderedAscending
         }
         lastUpdated = Date()
     }
@@ -215,6 +217,11 @@ struct MediaLibraryView: View {
     @State private var sheet: MediaLibrarySheet?
     @AppStorage("disableMedia") private var disableMedia = false
 
+    private func namePrecedes(_ lhs: MediaLibraryItem, _ rhs: MediaLibraryItem) -> Bool {
+        let order = lhs.file.name.localizedCaseInsensitiveCompare(rhs.file.name)
+        return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+    }
+
     private var visibleItems: [MediaLibraryItem] {
         var result = index.items.filter { item in
             filter.includes(item.file)
@@ -237,23 +244,35 @@ struct MediaLibraryView: View {
 
         switch sort {
         case .newest:
-            result.sort { $0.lastTimestamp > $1.lastTimestamp }
+            result.sort {
+                if $0.lastTimestamp != $1.lastTimestamp {
+                    return $0.lastTimestamp > $1.lastTimestamp
+                }
+                return namePrecedes($0, $1)
+            }
         case .oldest:
             result.sort {
                 let lhs = $0.lastTimestamp == 0 ? Int.max : $0.lastTimestamp
                 let rhs = $1.lastTimestamp == 0 ? Int.max : $1.lastTimestamp
-                return lhs < rhs
+                if lhs != rhs { return lhs < rhs }
+                return namePrecedes($0, $1)
             }
         case .largest:
-            result.sort { $0.file.size > $1.file.size }
+            result.sort {
+                if $0.file.size != $1.file.size { return $0.file.size > $1.file.size }
+                return namePrecedes($0, $1)
+            }
         case .name:
-            result.sort { $0.file.name.localizedCaseInsensitiveCompare($1.file.name) == .orderedAscending }
+            result.sort(by: namePrecedes)
         case .source:
             result.sort {
                 let left = $0.sources.map(\.sourcePriority).min() ?? Int.max
                 let right = $1.sources.map(\.sourcePriority).min() ?? Int.max
                 if left != right { return left < right }
-                return $0.lastTimestamp > $1.lastTimestamp
+                if $0.lastTimestamp != $1.lastTimestamp {
+                    return $0.lastTimestamp > $1.lastTimestamp
+                }
+                return namePrecedes($0, $1)
             }
         }
         return result
@@ -292,8 +311,8 @@ struct MediaLibraryView: View {
                         columns: [GridItem(.adaptive(minimum: 112), spacing: 8)],
                         spacing: 12
                     ) {
-                        ForEach(Array(displayed.enumerated()), id: \.element.id) { position, item in
-                            mediaCell(item, position: position, displayed: displayed)
+                        ForEach(displayed) { item in
+                            mediaCell(item, displayed: displayed)
                         }
                     }
                     .padding(8)
@@ -339,7 +358,7 @@ struct MediaLibraryView: View {
                 HStack {
                     if index.isLoading {
                         ProgressView().controlSize(.small)
-                        Text("Проверено тредов: \(index.indexedThreadCount)")
+                        Text("Проверено тредов: \(index.indexedThreadCount) из \(index.totalThreadCount)")
                     } else {
                         Text("Файлов: \(index.items.count)")
                         Spacer()
@@ -381,7 +400,6 @@ struct MediaLibraryView: View {
 
     private func mediaCell(
         _ item: MediaLibraryItem,
-        position: Int,
         displayed: [MediaLibraryItem]
     ) -> some View {
         Button {

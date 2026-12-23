@@ -205,6 +205,13 @@ struct CombinedCatalogView: View {
                     Spacer()
                 }
                 .listRowBackground(Color.clear)
+            } else if vm.boards.isEmpty {
+                EmptyStateView(
+                    icon: "wifi.slash",
+                    title: "Не удалось загрузить доски",
+                    message: "Проверьте соединение и нажмите кнопку обновления, чтобы повторить загрузку."
+                )
+                .listRowBackground(Color.clear)
             } else if catalogs.isEmpty {
                 EmptyStateView(
                     icon: "square.stack.3d.up",
@@ -225,7 +232,7 @@ struct CombinedCatalogView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
-                            Text("\(catalog.boardIDs.count) дос. • общий каталог")
+                            Text("Досок: \(catalog.boardIDs.count)")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
                         }
@@ -460,6 +467,17 @@ private struct CombinedCatalogFeedView: View {
         catalog.boardIDs.compactMap { id in availableBoards.first { $0.id == id } }
     }
 
+    private var unavailableBoardIDs: [String] {
+        let availableIDs = Set(availableBoards.map(\.id))
+        return Array(Set(catalog.boardIDs.filter { !availableIDs.contains($0) } + vm.failedBoards)).sorted()
+    }
+
+    private var unavailableBoardsMessage: String? {
+        guard !unavailableBoardIDs.isEmpty else { return nil }
+        let names = unavailableBoardIDs.map(displayBoard).joined(separator: ", ")
+        return "Не удалось загрузить данные с досок: \(names). Проверьте соединение и нажмите обновить. Если доски отсутствуют в списке, вернитесь назад и обновите список досок."
+    }
+
     @State private var visibleItems: [CombinedCatalogItem] = []
     @State private var filterTask: Task<Void, Never>?
     @State private var filterGeneration = 0
@@ -537,19 +555,27 @@ private struct CombinedCatalogFeedView: View {
                 ProgressView("Загрузка общего каталога…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visibleItems.isEmpty && !vm.loadingCatalogs {
-                EmptyStateView(
-                    icon: "text.magnifyingglass",
-                    title: "Тредов не найдено",
-                    message: search.isEmpty
-                        ? "В выбранных досках пока нет доступных тредов."
-                        : "Попробуйте изменить поисковый запрос."
-                )
+                if let unavailableBoardsMessage {
+                    EmptyStateView(
+                        icon: "exclamationmark.triangle",
+                        title: "Не все доски доступны",
+                        message: unavailableBoardsMessage
+                    )
+                } else {
+                    EmptyStateView(
+                        icon: "text.magnifyingglass",
+                        title: "Тредов не найдено",
+                        message: search.isEmpty
+                            ? "В выбранных досках пока нет доступных тредов."
+                            : "Попробуйте изменить поисковый запрос."
+                    )
+                }
             } else {
                 List {
-                    if !vm.failedBoards.isEmpty {
+                    if let unavailableBoardsMessage {
                         Section {
                             Label(
-                                "Не удалось загрузить: " + vm.failedBoards.map(displayBoard).joined(separator: ", "),
+                                unavailableBoardsMessage,
                                 systemImage: "exclamationmark.triangle"
                             )
                             .font(.footnote)
