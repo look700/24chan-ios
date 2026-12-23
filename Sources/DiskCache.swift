@@ -257,7 +257,10 @@ enum DiskCache {
         defer { folderLock.unlock() }
 
         do {
-            try FileManager.default.removeItem(at: directory)
+            // Отсутствующий каталог — уже очищенное состояние, а не ошибка.
+            if FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.removeItem(at: directory)
+            }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             createdFolders.insert(bucket)
             maintenanceLock.lock()

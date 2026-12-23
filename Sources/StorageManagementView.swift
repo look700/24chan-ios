@@ -13,6 +13,7 @@ struct StorageManagementView: View {
     @State private var freeBytes: Int?
     @State private var isRefreshing = false
     @State private var clearingBucket: String?
+    @State private var pendingClearBucket: StorageBucket?
     @State private var message: String?
 
     private let buckets: [StorageBucket] = [
@@ -57,7 +58,7 @@ struct StorageManagementView: View {
                                     ProgressView().controlSize(.small)
                                 } else {
                                     Button("Очистить", role: .destructive) {
-                                        clear(bucket)
+                                        pendingClearBucket = bucket
                                     }
                                     .font(.caption)
                                     .disabled(isRefreshing || clearingBucket != nil)
@@ -111,6 +112,26 @@ struct StorageManagementView: View {
         }
         .task {
             if sizes.isEmpty { refresh() }
+        }
+        .confirmationDialog(
+            "Очистить раздел «\(pendingClearBucket?.title ?? "")»?",
+            isPresented: Binding(
+                get: { pendingClearBucket != nil },
+                set: { if !$0 { pendingClearBucket = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Очистить", role: .destructive) {
+                if let bucket = pendingClearBucket {
+                    pendingClearBucket = nil
+                    clear(bucket)
+                }
+            }
+            Button("Отмена", role: .cancel) {
+                pendingClearBucket = nil
+            }
+        } message: {
+            Text("Файлы этого раздела будут удалены. Скачанные треды и их вложения не затрагиваются.")
         }
         .alert("Хранилище", isPresented: Binding(
             get: { message != nil },
