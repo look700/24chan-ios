@@ -52,4 +52,29 @@ final class SavedThreadLibraryTests: XCTestCase {
         XCTAssertFalse(record.isOpen)
         XCTAssertTrue(record.isInHistory)
     }
+    func testCollectionOnlyThreadsAppearInUnifiedLibraryWithIndependentMembership() {
+        let collections = [
+            ThreadCollection(id: "reading", name: "Читать", threads: [
+                FavThread(board: "b", num: 101, title: "Общий"),
+                FavThread(board: "b", num: 202, title: "Только чтение")
+            ]),
+            ThreadCollection(id: "research", name: "Исследовать", threads: [
+                FavThread(board: "b", num: 101, title: "Общий")
+            ])
+        ]
+        let snapshot = SavedThreadLibrary.makeSnapshot(
+            bookmarks: [], downloads: [], openThreads: [], history: [],
+            collections: collections
+        )
+        XCTAssertEqual(snapshot.records.count, 2)
+        let shared = try! XCTUnwrap(snapshot.byID["b/101"])
+        XCTAssertEqual(shared.collectionIDs, Set(["reading", "research"]))
+        XCTAssertTrue(shared.isInCollection)
+        XCTAssertFalse(shared.isBookmarked)
+        let single = try! XCTUnwrap(snapshot.byID["b/202"])
+        XCTAssertEqual(single.collectionIDs, Set(["reading"]))
+        XCTAssertTrue(single.isInCollection)
+        XCTAssertFalse(single.isBookmarked)
+    }
+
 }

@@ -39,3 +39,18 @@ final class OfflineDownloadRecoveryTests: XCTestCase {
         XCTAssertNotEqual(first.id, second.id)
     }
 }
+
+final class ArchiveThreadRefreshPolicyTests: XCTestCase {
+    func testExplicitUpdateFetchesFreshThreadEvenWhenCachesExist() {
+        XCTAssertTrue(ArchiveThreadRefreshPolicy.shouldFetchFreshThread(isUpdate: true, hasCachedThread: true, hasArchivedThread: true))
+    }
+    func testRetryingMissingMediaDoesNotForceThreadRefresh() {
+        XCTAssertFalse(ArchiveThreadRefreshPolicy.shouldFetchFreshThread(isUpdate: false, hasCachedThread: true, hasArchivedThread: true))
+    }
+    func testNewDownloadFetchesWhenNoThreadDataExists() {
+        XCTAssertTrue(ArchiveThreadRefreshPolicy.shouldFetchFreshThread(isUpdate: false, hasCachedThread: false, hasArchivedThread: false))
+    }
+    func testNewDownloadCanReuseExistingThreadCache() {
+        XCTAssertFalse(ArchiveThreadRefreshPolicy.shouldFetchFreshThread(isUpdate: false, hasCachedThread: true, hasArchivedThread: false))
+    }
+}

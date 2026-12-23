@@ -37,4 +37,32 @@ final class BackupTests: XCTestCase {
         let data = Data(repeating: 0, count: 10 * 1024 * 1024 + 1)
         XCTAssertNil(Backup.restore(data))
     }
+    func testRestoreImportsIndependentThreadCollections() throws {
+        let defaults = UserDefaults.standard
+        let previousCollections = defaults.data(forKey: "threadCollections")
+        let collections = [
+            ThreadCollection(id: "one", name: "Первая", threads: [
+                FavThread(board: "b", num: 123, title: "Тред")
+            ]),
+            ThreadCollection(id: "two", name: "Вторая", threads: [])
+        ]
+        let payload: [String: Any] = [
+            "app": "Reader2ch",
+            "format": 1,
+            "values": ["threadCollections": try JSONEncoder().encode(collections)]
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: payload, format: .xml, options: 0)
+        defer {
+            if let previousCollections {
+                defaults.set(previousCollections, forKey: "threadCollections")
+            } else {
+                defaults.removeObject(forKey: "threadCollections")
+            }
+            AppStore.shared.reload()
+            AppStore.flushPersistence()
+        }
+        XCTAssertEqual(Backup.restore(data), 1)
+        XCTAssertEqual(AppStore.shared.threadCollections, collections)
+    }
+
 }

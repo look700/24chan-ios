@@ -1,6 +1,6 @@
 import Foundation
 
-/// Stable identity shared by bookmarks, open tabs, history and offline copies.
+/// Stable identity shared by bookmarks, collections, open tabs, history and offline copies.
 struct SavedThreadIdentity: Codable, Hashable, Identifiable, Sendable {
     let board: String
     let number: Int
@@ -17,6 +17,8 @@ struct SavedThreadRecord: Hashable, Identifiable {
     let identity: SavedThreadIdentity
     var title: String
     var isBookmarked = false
+    var collectionIDs: Set<String> = []
+    var isInCollection: Bool { !collectionIDs.isEmpty }
     var isDownloaded = false
     var isOpen = false
     var isInHistory = false
@@ -41,6 +43,7 @@ enum SavedThreadLibrary {
         downloads: [OfflineArchiveEntry],
         openThreads: [OpenThreadEntry],
         history: [HistoryEntry],
+        collections: [ThreadCollection] = [],
         lastRead: [String: Int] = [:],
         scrollPositions: [String: Int] = [:]
     ) -> SavedThreadLibrarySnapshot {
@@ -83,6 +86,14 @@ enum SavedThreadLibrary {
             }
         }
 
+        for collection in collections {
+            for item in collection.threads {
+                update(board: item.board, number: item.num, title: item.title) {
+                    $0.collectionIDs.insert(collection.id)
+                }
+            }
+        }
+
         for id in order {
             guard var record = records[id] else { continue }
             record.lastReadPost = lastRead[id]
@@ -100,6 +111,7 @@ enum SavedThreadLibrary {
             downloads: OfflineArchiveStore.shared.entries,
             openThreads: OpenThreadStore.shared.threads,
             history: AppStore.shared.history,
+            collections: AppStore.shared.threadCollections,
             lastRead: progress.lastRead,
             scrollPositions: progress.scrollPositions
         )

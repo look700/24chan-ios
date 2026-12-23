@@ -12,6 +12,12 @@ enum ReactionVoteError: LocalizedError {
     }
 }
 
+enum ArchiveThreadRefreshPolicy {
+    static func shouldFetchFreshThread(isUpdate: Bool, hasCachedThread: Bool, hasArchivedThread: Bool) -> Bool {
+        isUpdate || (!hasCachedThread && !hasArchivedThread)
+    }
+}
+
 enum APIError: LocalizedError {
     case http(Int)
     case badURL
@@ -494,10 +500,15 @@ final class API {
 
     /// Получает структуру треда заранее и оценивает объём до начала скачивания.
     /// Учитываются JSON и известные размеры оригиналов; миниатюры могут немного увеличить итог.
-    func estimateArchiveThread(board: String, num: Int) async throws -> ArchiveEstimate {
+    func estimateArchiveThread(board: String, num: Int, refresh: Bool = false) async throws -> ArchiveEstimate {
         let key = cacheStorageKey(board: board, resource: String(num))
-        if DiskCache.read("threads", key: key) == nil,
-           DiskCache.read("archiveThreads", key: key) == nil {
+        let hasCachedThread = DiskCache.read("threads", key: key) != nil
+        let hasArchivedThread = DiskCache.read("archiveThreads", key: key) != nil
+        if ArchiveThreadRefreshPolicy.shouldFetchFreshThread(
+            isUpdate: refresh,
+            hasCachedThread: hasCachedThread,
+            hasArchivedThread: hasArchivedThread
+        ) {
             _ = try await thread(board: board, num: num)
         }
         guard let data = DiskCache.read("threads", key: key)

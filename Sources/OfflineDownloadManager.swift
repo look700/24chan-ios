@@ -134,6 +134,7 @@ final class OfflineDownloadManager: ObservableObject {
         let id = key(ref)
         guard !isClearingAll, !clearingArchiveIDs.contains(id),
               !PrivacyMode.isEnabled, !isActive(ref), !isPreparing(ref) else { return }
+        let isUpdate = isDownloaded(ref)
         let generation = UUID()
         preparationGenerations[id] = generation
         preparingIDs.insert(id)
@@ -149,14 +150,18 @@ final class OfflineDownloadManager: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             do {
-                let estimate = try await API.shared.estimateArchiveThread(board: ref.board, num: ref.num)
+                let estimate = try await API.shared.estimateArchiveThread(
+                    board: ref.board,
+                    num: ref.num,
+                    refresh: isUpdate
+                )
                 guard !Task.isCancelled,
                       self.preparationGenerations[id] == generation,
                       !self.isClearingAll else { return }
                 self.pendingConfirmation = OfflineDownloadConfirmation(
                     ref: ref,
                     estimate: estimate,
-                    isUpdate: self.isDownloaded(ref)
+                    isUpdate: isUpdate
                 )
             } catch {
                 guard !Task.isCancelled,
