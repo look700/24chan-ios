@@ -49,7 +49,7 @@ final class ComposeDraftStoreTests: XCTestCase {
     func testDraftIDsCannotBeMovedBetweenThreads() async throws {
         let (store, defaults, root) = try makeStore()
         defer {
-            defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "")
+            defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
         let draft = try await store.create(board: "b", thread: 10, name: "Первый")
@@ -71,7 +71,7 @@ final class ComposeDraftStoreTests: XCTestCase {
     func testDeleteAndClearAllRemoveOnlyDraftStorage() async throws {
         let (store, defaults, root) = try makeStore()
         defer {
-            defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "")
+            defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
         let first = try await store.create(board: "b", thread: 10, name: "Первый")
