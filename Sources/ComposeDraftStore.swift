@@ -68,17 +68,31 @@ actor ComposeDraftStore {
         self.storageRoot = storageRoot
     }
 
+    private func indexURL() throws -> URL {
+        try rootURL().appendingPathComponent("index.json", isDirectory: false)
+    }
+
     private func readRecords() -> [ComposeSavedDraft] {
-        guard let data = defaults.data(forKey: indexKey),
-              let records = try? JSONDecoder().decode([ComposeSavedDraft].self, from: data) else {
-            return []
+        guard let url = try? indexURL() else { return [] }
+        if let data = try? Data(contentsOf: url) {
+            return (try? JSONDecoder().decode([ComposeSavedDraft].self, from: data)) ?? []
         }
-        return records
+
+        // Миграция с ранней версии, где индекс хранился в UserDefaults.
+        // После переноса и индекс, и вложения находятся внутри исключённого
+        // из системных резервных копий каталога.
+        if let legacyData = defaults.data(forKey: indexKey),
+           let records = try? JSONDecoder().decode([ComposeSavedDraft].self, from: legacyData) {
+            try? writeRecords(records)
+            defaults.removeObject(forKey: indexKey)
+            return records
+        }
+        return []
     }
 
     private func writeRecords(_ records: [ComposeSavedDraft]) throws {
         let data = try JSONEncoder().encode(records)
-        defaults.set(data, forKey: indexKey)
+        try data.write(to: indexURL(), options: .atomic)
     }
 
     private func rootURL() throws -> URL {
@@ -143,12 +157,15 @@ actor ComposeDraftStore {
     /// между удалением записи из индекса и удалением файлов. Повреждённый
     /// индекс не трактуем как пустой: в этом случае ничего не удаляем.
     private func cleanupOrphanedFolders(keeping records: [ComposeSavedDraft]) {
-        if let data = defaults.data(forKey: indexKey),
-           (try? JSONDecoder().decode([ComposeSavedDraft].self, from: data)) == nil {
-            return
+        guard let root = try? rootURL() else { return }
+        let index = root.appendingPathComponent("index.json")
+        if FileManager.default.fileExists(atPath: index.path) {
+            guard let data = try? Data(contentsOf: index),
+                  (try? JSONDecoder().decode([ComposeSavedDraft].self, from: data)) != nil else {
+                return
+            }
         }
-        guard let root = try? rootURL(),
-              let folders = try? FileManager.default.contentsOfDirectory(
+        guard let folders = try? FileManager.default.contentsOfDirectory(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey]
               ) else { return }
