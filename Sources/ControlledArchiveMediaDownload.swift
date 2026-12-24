@@ -166,6 +166,10 @@ final class ControlledArchiveMediaDownload: NSObject, URLSessionDownloadDelegate
             lock.unlock()
             return
         }
+        guard API.isNonEmptyDownloadFile(at: location) else {
+            lock.lock(); failure = APIError.empty; lock.unlock()
+            return
+        }
         let destination = FileManager.default.temporaryDirectory
             .appendingPathComponent("reader2ch-archive-\(UUID().uuidString)")
         do {
