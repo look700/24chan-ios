@@ -30,7 +30,11 @@ struct FourChanComposeView: View {
         self.initialText = initialText
         self.onPosted = onPosted
         let reviewKey = "fourChanPostSubmissionUncertain.\(board).\(thread)"
-        _submissionNeedsReview = State(initialValue: UserDefaults.standard.bool(forKey: reviewKey))
+        let needsReview = UserDefaults.standard.bool(forKey: reviewKey)
+        _submissionNeedsReview = State(initialValue: needsReview)
+        _submissionMessage = State(initialValue: needsReview
+            ? "Предыдущая отправка не получила подтверждения. Проверьте доску или исходный тред перед повтором."
+            : nil)
 
         let saved = FourChanDraftStore.load(board: "4:\(board)", thread: thread)
         let savedText = saved?.text ?? ""

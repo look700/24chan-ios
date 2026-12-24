@@ -89,6 +89,7 @@ final class PostingSubmissionTests: XCTestCase {
     func testDraftsAndUncertainSubmissionFlagsAreExcludedFromBackup() {
         XCTAssertFalse(Backup.allowed("composeDraftLibrary"))
         XCTAssertFalse(Backup.allowed("postSubmissionUncertain.b.123"))
+        XCTAssertFalse(Backup.allowed("fourChanPostSubmissionUncertain.b.123"))
         XCTAssertFalse(Backup.allowed("draft.b.123"))
     }
 }
