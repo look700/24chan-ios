@@ -52,8 +52,7 @@ enum ComposeDraftStoreError: LocalizedError {
     }
 }
 
-/// Черновики хранятся отдельно от UserDefaults: текст — в небольшом индексе,
-/// бинарные вложения — отдельными файлами в Application Support.
+/// Индекс и бинарные вложения черновиков хранятся в отдельном каталоге Application Support.
 actor ComposeDraftStore {
     static let shared = ComposeDraftStore()
 
@@ -168,6 +167,10 @@ actor ComposeDraftStore {
                   (try? JSONDecoder().decode([ComposeSavedDraft].self, from: data)) != nil else {
                 return
             }
+        } else if let legacyData = defaults.data(forKey: indexKey),
+                  (try? JSONDecoder().decode([ComposeSavedDraft].self, from: legacyData)) != nil {
+            // Не удаляем файлы, пока старый индекс не удалось перенести.
+            return
         }
         guard let folders = try? FileManager.default.contentsOfDirectory(
                 at: root,

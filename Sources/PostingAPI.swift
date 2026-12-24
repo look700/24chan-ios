@@ -289,6 +289,7 @@ enum PostingAPI {
             throw PostSubmissionFailure.rejected("Неверный адрес сайта")
         }
 
+        cleanupAbandonedUploadBodies()
         let boundary = "----Reader2ch" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         var body = Data()
         func add(_ field: String, _ value: String) {
@@ -375,6 +376,24 @@ enum PostingAPI {
             response: response,
             expectedHost: API.shared.baseURL.host ?? ""
         )
+    }
+
+
+    /// Удаляет временные multipart-файлы, оставшиеся после аварийного
+    /// завершения приложения. Активные и недавние загрузки не затрагиваются.
+    private static func cleanupAbandonedUploadBodies() {
+        let directory = FileManager.default.temporaryDirectory
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        ) else { return }
+        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
+        for file in files where file.lastPathComponent.hasPrefix("reader2ch-post-")
+            && file.pathExtension == "body" {
+            guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  let modified, modified < cutoff else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     /// Отдельный разбор ответа позволяет тестировать все ветви подтверждения
