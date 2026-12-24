@@ -411,6 +411,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
           }, true);
         })();
         """#
+        private static let boardHosts: Set<String> = ["boards.4chan.org", "boards.4channel.org"]
         private static let postingHosts: Set<String> = ["sys.4chan.org", "sys.4channel.org"]
 
         var parent: FourChanPostingWebView
