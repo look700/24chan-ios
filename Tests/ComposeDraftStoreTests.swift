@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import Reader2ch
 
@@ -76,6 +77,7 @@ final class ComposeDraftStoreTests: XCTestCase {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
+        defaults.set("keep-me", forKey: "unrelated-setting")
         let first = try await store.create(board: "b", thread: 10, name: "Первый")
         _ = try await store.create(board: "b", thread: 10, name: "Второй")
         try await store.delete(id: first.id)
@@ -84,6 +86,7 @@ final class ComposeDraftStoreTests: XCTestCase {
 
         try await store.clearAll()
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        XCTAssertEqual(defaults.string(forKey: "unrelated-setting"), "keep-me")
         count = await store.count()
         XCTAssertEqual(count, 0)
     }
