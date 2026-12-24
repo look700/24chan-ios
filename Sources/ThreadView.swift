@@ -36,6 +36,8 @@ struct ThreadView: View {
     @AppStorage("expandThreads") private var expandThreads = false
     @State private var viewer: ViewerState?
     @State private var sheet: ThreadSheet?
+    @State private var isSavingMediaToLibrary = false
+    @State private var mediaSaveStatus: String?
     @State private var search = ""
     @State private var searchPresented = false
     @State private var searchIndex = 0
@@ -404,6 +406,16 @@ struct ThreadView: View {
                                 Label("Скачанный тред", systemImage: "checkmark.circle.fill")
                             }
 
+                            Button {
+                                saveThreadMediaToLibrary()
+                            } label: {
+                                Label(
+                                    isSavingMediaToLibrary ? "Сохраняю в медиатеку…" : "Сохранить медиа в медиатеку",
+                                    systemImage: "arrow.down.to.line"
+                                )
+                            }
+                            .disabled(vm.mediaCount == 0 || isSavingMediaToLibrary || PrivacyMode.isEnabled)
+
                             if !ref.isOffline {
                                 Button {
                                     vm.toggleDownloadAll(ref: ref)
@@ -525,7 +537,12 @@ struct ThreadView: View {
             case .branch(let node):
                 BranchSheet(initial: node, lookup: vm.lookup, isOffline: ref.isOffline)
             case .gallery:
-                GalleryView(files: vm.mediaFiles, folder: "\(ref.board)-\(ref.num)", isOffline: ref.isOffline)
+                GalleryView(
+                    files: vm.mediaFiles,
+                    folder: "\(ref.board)-\(ref.num)",
+                    isOffline: ref.isOffline,
+                    origins: galleryOrigins
+                )
             case .compose(let text):
                 ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
                     Task { await vm.load(ref) }
@@ -550,6 +567,16 @@ struct ThreadView: View {
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
                     .padding()
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let mediaSaveStatus {
+                Text(mediaSaveStatus)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.bottom, 72)
             }
         }
     }
@@ -776,22 +803,88 @@ struct ThreadView: View {
         }
     }
 
+    private var galleryOrigins: [MediaOrigin?] {
+        vm.posts.flatMap { post in
+            Array(
+                repeating: Optional(MediaOrigin(
+                    board: ref.board,
+                    threadNumber: ref.num,
+                    threadTitle: ref.title,
+                    postNumber: post.num,
+                    isDownloaded: ref.isOffline
+                )),
+                count: post.files.count
+            )
+        }
+    }
+
+    private func saveThreadMediaToLibrary() {
+        guard !isSavingMediaToLibrary, !PrivacyMode.isEnabled else { return }
+        let requests = vm.posts.flatMap { post in
+            post.files.compactMap { file -> SavedMediaRequest? in
+                guard file.kind != .other,
+                      let remoteURL = API.shared.url(file.path),
+                      let sourceURL = resolvedMediaURL(for: file.path, offline: ref.isOffline) else { return nil }
+                return SavedMediaRequest(
+                    file: file,
+                    remoteURL: remoteURL,
+                    sourceURL: sourceURL,
+                    origin: MediaOrigin(
+                        board: ref.board,
+                        threadNumber: ref.num,
+                        threadTitle: ref.title,
+                        postNumber: post.num,
+                        isDownloaded: ref.isOffline
+                    )
+                )
+            }
+        }
+        guard !requests.isEmpty else {
+            mediaSaveStatus = "Нет доступных файлов для сохранения."
+            return
+        }
+
+        isSavingMediaToLibrary = true
+        Task {
+            let result = await SavedMediaStore.shared.saveBatch(requests) { completed, total in
+                mediaSaveStatus = "Сохраняю в медиатеку \(completed) из \(total)…"
+            }
+            isSavingMediaToLibrary = false
+            var summary = "В медиатеку сохранено: \(result.saved)"
+            if result.alreadySaved > 0 { summary += ", уже было: \(result.alreadySaved)" }
+            if result.failed > 0 { summary += ", ошибок: \(result.failed)" }
+            mediaSaveStatus = summary
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if mediaSaveStatus == summary { mediaSaveStatus = nil }
+        }
+    }
+
     /// Открывает просмотрщик по всем медиа треда, начиная с нажатого файла:
     /// когда файлы поста заканчиваются, листание идёт к следующему посту.
     private func openViewer(post: Post, idx: Int, scrollTo: @escaping (Int) -> Void) {
         var all: [MediaFile] = []
         var postNumbers: [Int] = []
+        var origins: [MediaOrigin?] = []
         var start = idx
         for p in visiblePosts {
             if p.num == post.num { start = all.count + idx }
             all.append(contentsOf: p.files)
             postNumbers.append(contentsOf: repeatElement(p.num, count: p.files.count))
+            let origin = MediaOrigin(
+                board: ref.board,
+                threadNumber: ref.num,
+                threadTitle: ref.title,
+                postNumber: p.num,
+                isDownloaded: ref.isOffline
+            )
+            origins.append(contentsOf: repeatElement(Optional(origin), count: p.files.count))
         }
         viewer = ViewerState(
             files: all,
             index: start,
             isOffline: ref.isOffline,
             postNumbers: postNumbers,
+            origins: origins,
             onOpenPost: scrollTo
         )
     }

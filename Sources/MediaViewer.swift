@@ -231,6 +231,18 @@ struct MediaViewer: View {
         state.files.indices.contains(index) ? state.files[index] : nil
     }
 
+    private func mediaURL(at pageIndex: Int) -> URL? {
+        guard state.files.indices.contains(pageIndex) else { return nil }
+        if state.localURLs.indices.contains(pageIndex), let local = state.localURLs[pageIndex] {
+            return local
+        }
+        return resolvedMediaURL(for: state.files[pageIndex].path, offline: state.isOffline)
+    }
+
+    private var currentOrigin: MediaOrigin? {
+        state.origins.indices.contains(index) ? state.origins[index] : nil
+    }
+
     private var currentIsVideo: Bool {
         guard let kind = current?.kind else { return false }
         return kind == .video || kind == .vlc
@@ -262,7 +274,7 @@ struct MediaViewer: View {
                         let pageMuted = muteVideosByDefault
                             && (file.kind == .video || file.kind == .vlc)
                             && !muteOverride ? true : muted
-                        return AnyView(page(for: file, active: active, muted: pageMuted))
+                        return AnyView(page(for: file, at: pageIndex, active: active, muted: pageMuted))
                     },
                     onVerticalDrag: { dragOffset = $0 },
                     onVerticalDismiss: {
@@ -323,7 +335,7 @@ struct MediaViewer: View {
         let candidates = [index - 1, index + 1].compactMap { candidate -> URL? in
             guard state.files.indices.contains(candidate),
                   state.files[candidate].kind == .image else { return nil }
-            return resolvedMediaURL(for: state.files[candidate].path, offline: state.isOffline)
+            return mediaURL(at: candidate)
         }
         guard !candidates.isEmpty else { return }
         prefetchTask = Task {
@@ -338,6 +350,13 @@ struct MediaViewer: View {
         HStack {
             Button { onClose(true) } label: {
                 Image(systemName: "xmark.circle.fill").font(.title2)
+            }
+            if current != nil {
+                Button { Task { await saveToMedia() } } label: {
+                    Image(systemName: "arrow.down.to.line").font(.title3.weight(.semibold))
+                }
+                .accessibilityLabel("Сохранить в медиа")
+                .disabled(busy || privacyMode)
             }
             Spacer()
             if let f = current {
@@ -393,6 +412,12 @@ struct MediaViewer: View {
                     Button { Task { await share() } } label: {
                         Label("Поделиться / в Файлы", systemImage: "square.and.arrow.up")
                     }
+                    if current != nil {
+                        Button { Task { await saveToMedia() } } label: {
+                            Label("Сохранить в медиа", systemImage: "arrow.down.to.line")
+                        }
+                        .disabled(privacyMode)
+                    }
                     if let f = current, f.kind == .image || f.kind == .video || f.kind == .vlc || f.kind == .gif {
                         Button { Task { await saveToPhotos() } } label: {
                             Label("Сохранить в Фото", systemImage: "photo")
@@ -418,8 +443,8 @@ struct MediaViewer: View {
     }
 
     @ViewBuilder
-    private func page(for f: MediaFile, active: Bool, muted: Bool, muteOnStart: Bool = false) -> some View {
-        if let url = resolvedMediaURL(for: f.path, offline: state.isOffline) {
+    private func page(for f: MediaFile, at pageIndex: Int, active: Bool, muted: Bool, muteOnStart: Bool = false) -> some View {
+        if let url = mediaURL(at: pageIndex) {
             switch f.kind {
             case .image:
                 ZoomableImage(url: url, isActive: active, isZoomed: $zoomed)
@@ -459,7 +484,7 @@ struct MediaViewer: View {
 
     private func share() async {
         guard let f = current,
-              let url = resolvedMediaURL(for: f.path, offline: state.isOffline) else {
+              let url = mediaURL(at: index) else {
             errorText = "Файл недоступен в локальной копии."
             return
         }
@@ -697,7 +722,7 @@ extension MediaViewer {
 
     fileprivate func saveToPhotos() async {
         guard let f = current,
-              let url = resolvedMediaURL(for: f.path, offline: state.isOffline) else {
+              let url = mediaURL(at: index) else {
             errorText = "Файл недоступен в локальной копии."
             return
         }
@@ -706,6 +731,32 @@ extension MediaViewer {
         do {
             try await Downloader.saveToPhotos(url, kind: f.kind, fileName: f.name)
             toast = "Сохранено в Фото"
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            toast = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    fileprivate func saveToMedia() async {
+        guard let f = current,
+              let sourceURL = mediaURL(at: index),
+              let remoteURL = API.shared.url(f.path) else {
+            errorText = "Файл недоступен для сохранения."
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            let didSave = try await SavedMediaStore.shared.save(
+                SavedMediaRequest(
+                    file: f,
+                    remoteURL: remoteURL,
+                    sourceURL: sourceURL,
+                    origin: currentOrigin
+                )
+            )
+            toast = didSave ? "Добавлено в «Скачанные»" : "Уже есть в «Скачанных»"
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             toast = nil
         } catch {

@@ -193,6 +193,8 @@ struct Thumb: View {
     var isOffline: Bool = false
     /// Не запрашивает медиа из сети; разрешены память и локальные дисковые кэши.
     var localOnly: Bool = false
+    /// Для пользовательских загрузок показываем сохранённый оригинал без сети.
+    var localFileURL: URL? = nil
     @AppStorage("blurThumbs") private var blur = false
     @AppStorage("disableMedia") private var disableMedia = false
     @AppStorage("showMediaExt") private var showExt = false
@@ -219,7 +221,8 @@ struct Thumb: View {
             }
         } else {
             RemoteImage(
-                url: resolvedMediaURL(for: file.thumbnail, offline: isOffline)
+                url: ((file.kind == .image || file.kind == .gif) ? localFileURL : nil)
+                    ?? resolvedMediaURL(for: file.thumbnail, offline: isOffline)
                     ?? resolvedMediaURL(for: file.path, offline: isOffline),
                 contentMode: .fill,
                 maxPixelSize: 512,

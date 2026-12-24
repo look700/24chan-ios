@@ -19,7 +19,7 @@ enum DiskCache {
         "catalog": 30 * 1024 * 1024,
         "boards": 2 * 1024 * 1024
     ]
-    static let persistentBuckets: Set<String> = ["boards", "catalog", "threads", "archiveThreads", "archiveMedia"]
+    static let persistentBuckets: Set<String> = ["boards", "catalog", "threads", "archiveThreads", "archiveMedia", "savedMedia"]
     static let pruneInterval = 16
     private static let maintenanceLock = NSLock()
     private static let folderLock = NSLock()
@@ -94,9 +94,14 @@ enum DiskCache {
         return d
     }
 
-    private static func fileName(_ key: String) -> String {
+    private static func fileName(_ key: String, fileExtension: String? = nil) -> String {
         let digest = SHA256.hash(data: Data(key.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        let base = digest.map { String(format: "%02x", $0) }.joined()
+        let suffix = (fileExtension ?? "").lowercased().unicodeScalars.filter {
+            CharacterSet.alphanumerics.contains($0)
+        }
+        let ext = String(String.UnicodeScalarView(suffix.prefix(12)))
+        return ext.isEmpty ? base : "\(base).\(ext)"
     }
 
     static func read(_ bucket: String, key: String, allowPrivacyRead: Bool = false) -> Data? {
@@ -149,13 +154,13 @@ enum DiskCache {
     /// Переносит уже скачанный файл в кэш без загрузки всего содержимого в RAM.
     /// Временная копия создаётся в той же папке, поэтому финальное переименование атомарно.
     @discardableResult
-    static func writeFile(_ bucket: String, key: String, from sourceURL: URL) -> Bool {
+    static func writeFile(_ bucket: String, key: String, from sourceURL: URL, fileExtension: String? = nil) -> Bool {
         guard !PrivacyMode.isEnabled,
               FileManager.default.fileExists(atPath: sourceURL.path) else { return false }
 
         clearLock.lock()
         let directory = folder(bucket)
-        let destination = directory.appendingPathComponent(fileName(key))
+        let destination = directory.appendingPathComponent(fileName(key, fileExtension: fileExtension))
         let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
         var didWrite = false
         do {
@@ -199,16 +204,16 @@ enum DiskCache {
         return true
     }
 
-    static func localURL(_ bucket: String, key: String) -> URL? {
+    static func localURL(_ bucket: String, key: String, fileExtension: String? = nil) -> URL? {
         guard !PrivacyMode.isEnabled else { return nil }
-        let url = folder(bucket).appendingPathComponent(fileName(key))
+        let url = folder(bucket).appendingPathComponent(fileName(key, fileExtension: fileExtension))
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    static func remove(_ bucket: String, key: String) {
+    static func remove(_ bucket: String, key: String, fileExtension: String? = nil) {
         clearLock.lock()
         let name = fileName(key)
-        let url = folder(bucket).appendingPathComponent(name)
+        let url = folder(bucket).appendingPathComponent(fileName(key, fileExtension: fileExtension))
         try? FileManager.default.removeItem(at: url)
         // Удаляем и старую копию из Caches: иначе следующий read() может
         // импортировать её обратно после того, как пользователь удалил архив.
@@ -229,7 +234,7 @@ enum DiskCache {
         try? FileManager.default.removeItem(at: cacheRoot)
         // Явно сохранённые пользователем архивы не затрагиваем.
         if let items = try? FileManager.default.contentsOfDirectory(at: offlineRoot, includingPropertiesForKeys: nil) {
-            for item in items where !["archiveThreads", "archiveMedia"].contains(item.lastPathComponent) {
+            for item in items where !["archiveThreads", "archiveMedia", "savedMedia"].contains(item.lastPathComponent) {
                 try? FileManager.default.removeItem(at: item)
             }
         }

@@ -22,6 +22,7 @@ struct GalleryView: View {
     let files: [MediaFile]
     let folder: String
     var isOffline: Bool = false
+    var origins: [MediaOrigin?] = []
     @Environment(\.dismiss) private var dismiss
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @State private var viewer: ViewerState?
@@ -35,22 +36,39 @@ struct GalleryView: View {
 
     private var expand: Bool { expandGallery && !disableMedia }
 
-    private var visibleFiles: [MediaFile] {
+    private func includes(_ file: MediaFile) -> Bool {
         switch filter {
-        case .all: return files
-        case .images: return files.filter { $0.kind == .image || $0.kind == .gif }
-        case .video: return files.filter { $0.kind == .video || ($0.kind == .vlc && !["ogg", "opus", "flac"].contains($0.ext)) }
-        case .audio: return files.filter { $0.kind == .audio || ($0.kind == .vlc && ["ogg", "opus", "flac"].contains($0.ext)) }
-        case .other: return files.filter { $0.kind == .other }
+        case .all: return true
+        case .images: return file.kind == .image || file.kind == .gif
+        case .video: return file.kind == .video || (file.kind == .vlc && !["ogg", "opus", "flac"].contains(file.ext))
+        case .audio: return file.kind == .audio || (file.kind == .vlc && ["ogg", "opus", "flac"].contains(file.ext))
+        case .other: return file.kind == .other
         }
+    }
+
+    private var visibleIndices: [Int] {
+        files.indices.filter { includes(files[$0]) }
+    }
+
+    private var visibleFiles: [MediaFile] {
+        visibleIndices.map { files[$0] }
+    }
+
+    private var visibleOrigins: [MediaOrigin?] {
+        visibleIndices.map { origins.indices.contains($0) ? origins[$0] : nil }
     }
 
     private func tapped(_ idx: Int, _ f: MediaFile, visible: [MediaFile]) {
         if selecting {
-            guard f.kind == .image || f.kind == .gif || f.kind == .video else { return }
+            guard f.kind != .other else { return }
             if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
         } else {
-            viewer = ViewerState(files: visible, index: idx, isOffline: isOffline)
+            viewer = ViewerState(
+                files: visible,
+                index: idx,
+                isOffline: isOffline,
+                origins: visibleOrigins
+            )
         }
     }
 
@@ -78,6 +96,14 @@ struct GalleryView: View {
 
     private var savable: [MediaFile] {
         files.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }
+    }
+
+    private func selectedMedia(from list: [MediaFile]) -> [MediaFile] {
+        list.filter { selected.contains($0.id) }
+    }
+
+    private func selectedPhotoMedia(from list: [MediaFile]) -> [MediaFile] {
+        selectedMedia(from: list).filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }
     }
 
     var body: some View {
@@ -134,6 +160,12 @@ struct GalleryView: View {
                                 Label("Все в Файлы (\(savableFiles.count))", systemImage: "folder")
                             }
                             .disabled(savableFiles.isEmpty || saving)
+                            Button {
+                                Task { await saveToMedia(files.filter { $0.kind != .other }) }
+                            } label: {
+                                Label("Все в медиа (\(files.filter { $0.kind != .other }.count))", systemImage: "arrow.down.to.line")
+                            }
+                            .disabled(files.allSatisfy { $0.kind == .other } || saving || PrivacyMode.isEnabled)
                         } label: {
                             Text("Сохранить")
                         }
@@ -153,18 +185,21 @@ struct GalleryView: View {
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
-                        Button("Все") { selected = Set(displayedFiles.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }.map { $0.id }) }
+                        Button("Все") { selected = Set(displayedFiles.filter { $0.kind != .other }.map { $0.id }) }
                         Spacer()
-                        Button("В Файлы (\(selected.count))") {
+                        Button("В медиа (\(selected.count))") {
                             let picked = displayedFiles.filter { selected.contains($0.id) }
-                            Task { await saveToFiles(picked) }
+                            Task { await saveToMedia(picked) }
                         }
-                        .disabled(selected.isEmpty || saving)
-                        Button("В Фото (\(selected.count))") {
-                            let picked = displayedFiles.filter { selected.contains($0.id) }
-                            Task { await save(picked) }
+                        .disabled(selected.isEmpty || saving || PrivacyMode.isEnabled)
+                        Button("В Файлы (\(selectedPhotoMedia(from: displayedFiles).count))") {
+                            Task { await saveToFiles(selectedPhotoMedia(from: displayedFiles)) }
                         }
-                        .disabled(selected.isEmpty || saving)
+                        .disabled(selectedPhotoMedia(from: displayedFiles).isEmpty || saving)
+                        Button("В Фото (\(selectedPhotoMedia(from: displayedFiles).count))") {
+                            Task { await save(selectedPhotoMedia(from: displayedFiles)) }
+                        }
+                        .disabled(selectedPhotoMedia(from: displayedFiles).isEmpty || saving)
                     }
                 }
             }
@@ -222,6 +257,43 @@ struct GalleryView: View {
         var text = "В Фото сохранено: \(done) из \(items.count)"
         if failed > 0 { text += " (ошибок: \(failed))" }
         await flash(text)
+    }
+
+    private func saveToMedia(_ list: [MediaFile]) async {
+        let items = list.filter { $0.kind != .other }
+        guard !items.isEmpty else {
+            await flash("Нет файлов для сохранения в медиатеку.")
+            return
+        }
+        guard !PrivacyMode.isEnabled else {
+            await flash("Сохранение отключено в режиме повышенной приватности.")
+            return
+        }
+
+        saving = true
+        defer { saving = false }
+        let requests = items.compactMap { file -> SavedMediaRequest? in
+            guard let remoteURL = API.shared.url(file.path),
+                  let sourceURL = resolvedMediaURL(for: file.path, offline: isOffline) else { return nil }
+            let sourceIndex = files.firstIndex(where: { $0.id == file.id })
+            let origin = sourceIndex.flatMap { origins.indices.contains($0) ? origins[$0] : nil }
+            return SavedMediaRequest(
+                file: file,
+                remoteURL: remoteURL,
+                sourceURL: sourceURL,
+                origin: origin
+            )
+        }
+        let result = await SavedMediaStore.shared.saveBatch(requests) { completed, total in
+            status = "Сохраняю в медиа \(completed) из \(total)…"
+        }
+        selecting = false
+        selected = []
+        var message = "В медиатеку сохранено: \(result.saved)"
+        if result.alreadySaved > 0 { message += ", уже было: \(result.alreadySaved)" }
+        if result.failed > 0 { message += ", ошибок: \(result.failed)" }
+        if requests.count < items.count { message += ", недоступно: \(items.count - requests.count)" }
+        await flash(message)
     }
 
     private func saveToFiles(_ list: [MediaFile]) async {

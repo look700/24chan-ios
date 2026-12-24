@@ -135,6 +135,16 @@ struct MediaFile: Identifiable, Hashable, Decodable, Sendable {
         duration = c.str(.duration) ?? ""
     }
 
+    init(path: String, thumbnail: String = "", name: String, size: Int, width: Int = 0, height: Int = 0, duration: String = "") {
+        self.path = path
+        self.thumbnail = thumbnail
+        self.name = name
+        self.size = size
+        self.width = width
+        self.height = height
+        self.duration = duration
+    }
+
     var ext: String { (path as NSString).pathExtension.lowercased() }
 
     var kind: MediaKind {

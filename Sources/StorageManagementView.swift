@@ -22,7 +22,8 @@ struct StorageManagementView: View {
         StorageBucket(id: "catalog", title: "Каталоги", detail: "Снимки списков досок", isClearable: true),
         StorageBucket(id: "boards", title: "Данные досок", detail: "Служебные данные приложения", isClearable: true),
         StorageBucket(id: "archiveThreads", title: "Скачанные треды", detail: "Постоянные офлайн-архивы", isClearable: false),
-        StorageBucket(id: "archiveMedia", title: "Медиа офлайн-архивов", detail: "Общие вложения сохранённых тредов", isClearable: false)
+        StorageBucket(id: "archiveMedia", title: "Медиа офлайн-архивов", detail: "Общие вложения сохранённых тредов", isClearable: false),
+        StorageBucket(id: "savedMedia", title: "Скачанные медиа", detail: "Файлы, которые ты сохранил в медиатеку", isClearable: false)
     ]
 
     var body: some View {
@@ -75,7 +76,7 @@ struct StorageManagementView: View {
             } header: {
                 Text("По категориям")
             } footer: {
-                Text("Офлайн-треды и их вложения не удаляются этой очисткой. Для выборочного удаления используйте раздел скачанных тредов: он проверяет, не используется ли вложение другими архивами.")
+                Text("Офлайн-треды, их вложения и отдельно сохранённые медиа защищены от этой очистки. Для удаления используйте соответствующие разделы.")
             }
 
             Section("Управление архивами") {
@@ -131,7 +132,7 @@ struct StorageManagementView: View {
                 pendingClearBucket = nil
             }
         } message: {
-            Text("Файлы этого раздела будут удалены. Скачанные треды и их вложения не затрагиваются.")
+            Text("Файлы этого раздела будут удалены. Скачанные треды, их вложения и отдельно сохранённые медиа не затрагиваются.")
         }
         .alert("Хранилище", isPresented: Binding(
             get: { message != nil },
@@ -148,7 +149,7 @@ struct StorageManagementView: View {
         isRefreshing = true
         Task {
             let snapshot = await Task.detached(priority: .utility) {
-                let ids = ["img", "threads", "catalog", "boards", "archiveThreads", "archiveMedia"]
+                let ids = ["img", "threads", "catalog", "boards", "archiveThreads", "archiveMedia", "savedMedia"]
                 let values = Dictionary(uniqueKeysWithValues: ids.map { ($0, DiskCache.bucketSize($0)) })
                 return (values, DiskCache.totalSize(), DiskCache.availableCapacityBytes())
             }.value
