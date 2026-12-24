@@ -220,6 +220,18 @@ final class API {
         return url("/\(board)/res/\(num).html")
     }
 
+    /// Прямая ссылка на пост внутри треда: 2ch использует #номер,
+    /// а 4chan — #pномер.
+    func webURL(board: String, threadNum: Int, postNum: Int) -> URL? {
+        guard postNum > 0,
+              let threadURL = webURL(board: board, num: threadNum),
+              var components = URLComponents(url: threadURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.fragment = FourChan.isFour(board) ? "p\(postNum)" : String(postNum)
+        return components.url
+    }
+
     // MARK: 4chan
 
     func fourBoards() async -> [Board]? {

@@ -116,7 +116,8 @@ struct PostView: View {
                 if !isOffline, !board.isEmpty,
                    let url = API.shared.webURL(
                        board: board,
-                       num: threadNum > 0 ? threadNum : post.num
+                       threadNum: threadNum > 0 ? threadNum : post.num,
+                       postNum: post.num
                    ) {
                     Button {
                         UIPasteboard.general.url = url
