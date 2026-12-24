@@ -134,6 +134,7 @@ final class CatalogVM: ObservableObject {
 
 struct CatalogView: View {
     let board: Board
+    @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = CatalogVM()
     @ObservedObject private var store = AppStore.shared
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
@@ -593,7 +594,7 @@ struct CatalogView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .readableWidth()
-        .background(TabBarAutoHide())
+        .background(TabBarAutoHide(suspended: !isActiveAppTab))
     }
 
     private func gridView(threads: [CatalogThread]) -> some View {
@@ -705,7 +706,6 @@ struct CatalogView: View {
             }
             .padding(10)
             .readableWidth()
-            .background(TabBarAutoHide())
         }
     }
 

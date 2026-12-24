@@ -62,6 +62,7 @@ struct BoardsView: View {
     @State private var navigationPath = NavigationPath()
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
+    @Environment(\.isActiveAppTab) private var isActiveAppTab
     @AppStorage("source") private var source = 0
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
@@ -207,7 +208,7 @@ struct BoardsView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
-            .background(TabBarAutoHide())
+            .background(TabBarAutoHide(suspended: !isActiveAppTab))
             .navigationTitle(source == 1 ? "4chan" : "2ch.su")
             .navigationBarTitleDisplayMode(.inline)
             .compactSearch(text: $search, prompt: "Поиск доски")

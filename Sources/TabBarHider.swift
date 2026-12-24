@@ -1,7 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// Прячет нижнюю панель вкладок при прокрутке вниз и возвращает при прокрутке вверх.
+extension Notification.Name {
+    static let reader2chTabBarVisibilityChanged = Notification.Name("Reader2ch.TabBarVisibilityChanged")
+}
+
+/// Управляет общей нижней панелью при прокрутке вниз и возвращает её при прокрутке вверх.
 /// Подпишитесь на прокрутку через `.background(TabBarAutoHide())` на ScrollView-содержимом или на List.
 struct TabBarAutoHide: UIViewRepresentable {
     /// Прятать вместе с нижней панелью ещё и верхнюю (панель навигации).
@@ -27,7 +31,6 @@ struct TabBarAutoHide: UIViewRepresentable {
 
 final class TabBarHideView: UIView {
     private var observation: NSKeyValueObservation?
-    private weak var tabBar: UITabBar?
     private var lastOffset: CGFloat = 0
     private var barHidden = false
     private weak var navController: UINavigationController?
@@ -37,6 +40,9 @@ final class TabBarHideView: UIView {
         didSet {
             if isSuspended && !oldValue {
                 setBarHidden(false)
+            } else if !isSuspended && oldValue {
+                wasSuspended = true
+                ignoreUntil = Date().addingTimeInterval(0.8)
             }
         }
     }
@@ -86,9 +92,8 @@ final class TabBarHideView: UIView {
 
     private func attach() {
         guard window != nil, observation == nil else { return }
-        tabBar = findTabBarController()?.tabBar
         navController = findNavigationController()
-        guard tabBar != nil, let scroll = findScrollView() else { return }
+        guard let scroll = findScrollView() else { return }
         lastOffset = scroll.contentOffset.y
         barHidden = false
         observation = scroll.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
@@ -103,17 +108,6 @@ final class TabBarHideView: UIView {
         while let r = responder {
             if let vc = r as? UIViewController, let nav = vc.navigationController {
                 return nav
-            }
-            responder = r.next
-        }
-        return nil
-    }
-
-    private func findTabBarController() -> UITabBarController? {
-        var responder: UIResponder? = self
-        while let r = responder {
-            if let vc = r as? UIViewController, let tbc = vc.tabBarController {
-                return tbc
             }
             responder = r.next
         }
@@ -192,35 +186,33 @@ final class TabBarHideView: UIView {
     }
 
     private func setBarHidden(_ hide: Bool) {
-        guard hide != barHidden, let tabBar else { return }
+        guard hide != barHidden else { return }
         barHidden = hide
+        ignoreUntil = Date().addingTimeInterval(0.6)
         if hidesNavBar, let nav = navController {
-            ignoreUntil = Date().addingTimeInterval(0.6)
             nav.setNavigationBarHidden(hide, animated: true)
             // Со скрытой верхней панелью системный жест «назад» по умолчанию отключается
             enablePopGesture(hide)
         }
-        if hide {
-            UIView.animate(withDuration: 0.22, animations: {
-                tabBar.alpha = 0
-            }, completion: { [weak self] _ in
-                if self?.barHidden == true { tabBar.isHidden = true }
-            })
-        } else {
-            tabBar.isHidden = false
-            UIView.animate(withDuration: 0.22) {
-                tabBar.alpha = 1
-            }
-        }
+        publishVisibility(hide)
     }
 
     private func restoreTabBar() {
+        let wasHidden = barHidden
         barHidden = false
-        tabBar?.isHidden = false
-        tabBar?.alpha = 1
+        if wasHidden { publishVisibility(false) }
         if hidesNavBar {
             navController?.setNavigationBarHidden(false, animated: false)
             enablePopGesture(false)
+        }
+    }
+
+    private func publishVisibility(_ hidden: Bool) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .reader2chTabBarVisibilityChanged,
+                object: hidden
+            )
         }
     }
 

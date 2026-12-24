@@ -29,6 +29,7 @@ enum ThreadSheet: Identifiable {
 
 struct ThreadView: View {
     let ref: ThreadRef
+    @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
@@ -666,7 +667,7 @@ struct ThreadView: View {
                 .padding(.vertical, 8)
                 .readableWidth()
                 
-                .background(TabBarAutoHide(navBar: hideTopBar, suspended: scrubbing))
+                .background(TabBarAutoHide(navBar: hideTopBar, suspended: scrubbing || !isActiveAppTab))
             }
         }
     }

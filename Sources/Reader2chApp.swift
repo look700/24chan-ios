@@ -29,6 +29,7 @@ struct RootView: View {
     @AppStorage("tabOrder") private var tabOrder = AppTab.defaultOrder
     @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @State private var selectedTab: AppTab = .boards
+    @State private var tabBarHidden = false
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @Environment(\.scenePhase) private var phase
     @State private var locked = true
@@ -79,42 +80,48 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(orderedTabs) { tab in
-                    Button {
-                        selectedTab = tab
-                    } label: {
-                        VStack(spacing: 4) {
-                            ZStack(alignment: .topTrailing) {
-                                Image(systemName: tab.symbol)
-                                    .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
-                                if tab == .bookmarks && offlineDownloads.activeCount > 0 {
-                                    Text("\(offlineDownloads.activeCount)")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(4)
-                                        .background(Color.red, in: Circle())
-                                        .offset(x: 9, y: -7)
+            if !tabBarHidden {
+                HStack(spacing: 0) {
+                    ForEach(orderedTabs) { tab in
+                        Button {
+                            selectedTab = tab
+                        } label: {
+                            VStack(spacing: 4) {
+                                ZStack(alignment: .topTrailing) {
+                                    Image(systemName: tab.symbol)
+                                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                                    if tab == .bookmarks && offlineDownloads.activeCount > 0 {
+                                        Text("\(offlineDownloads.activeCount)")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(4)
+                                            .background(Color.red, in: Circle())
+                                            .offset(x: 9, y: -7)
+                                    }
                                 }
+                                Text(tab.title)
+                                    .font(.system(size: 10, weight: selectedTab == tab ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
                             }
-                            Text(tab.title)
-                                .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .regular))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                            .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .contentShape(Rectangle())
                         }
-                        .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(tab.title)
+                        .accessibilityHint("Переключить вкладку")
+                        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tab.title)
-                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                 }
+                .padding(.horizontal, 3)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .background(.ultraThinMaterial)
+                .overlay(alignment: .top) { Divider().opacity(0.6) }
             }
-            .padding(.horizontal, 3)
-            .background(.ultraThinMaterial)
-            .overlay(alignment: .top) { Divider().opacity(0.6) }
+            .animation(.easeInOut(duration: 0.22), value: tabBarHidden)
         }
         .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
         .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
@@ -170,6 +177,12 @@ struct RootView: View {
                 if selectedTab == .history { selectedTab = orderedTabs.first ?? .settings }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .reader2chTabBarVisibilityChanged)) { notification in
+            tabBarHidden = notification.object as? Bool ?? false
+        }
+        .onChange(of: selectedTab) { _ in
+            tabBarHidden = false
+        }
         .onChange(of: hiddenTabs) { _ in
             if !orderedTabs.contains(selectedTab) {
                 selectedTab = orderedTabs.first ?? .settings
@@ -209,6 +222,7 @@ private struct RetainedTabContent: View {
         Group {
             if isLoaded {
                 content
+                    .environment(\.isActiveAppTab, isSelected)
                     .opacity(isSelected ? 1 : 0)
                     .allowsHitTesting(isSelected)
                     .accessibilityHidden(!isSelected)
@@ -220,6 +234,17 @@ private struct RetainedTabContent: View {
         .onChange(of: isSelected) { selected in
             if selected { isLoaded = true }
         }
+    }
+}
+
+private struct IsActiveAppTabKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var isActiveAppTab: Bool {
+        get { self[IsActiveAppTabKey.self] }
+        set { self[IsActiveAppTabKey.self] = newValue }
     }
 }
 

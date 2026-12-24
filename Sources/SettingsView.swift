@@ -1,6 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum StorageConfirmation: Equatable {
+    case resetReadMarks
+    case deleteAllDownloads
+}
+
 private struct SettingsCategoryView: View {
     let category: SettingsCategory
     @AppStorage("theme") private var theme = 0
@@ -15,8 +20,7 @@ private struct SettingsCategoryView: View {
     @ObservedObject private var store = AppStore.shared
     @StateObject private var offlineArchive = OfflineArchiveStore.shared
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
-    @State private var confirmDeleteAllDownloads = false
-    @State private var confirmResetReadMarks = false
+    @State private var storageConfirmation: StorageConfirmation?
     @State private var isClearingDownloads = false
     @State private var info: String?
     @AppStorage("appLock") private var appLock = false
@@ -245,7 +249,7 @@ private struct SettingsCategoryView: View {
                         Label("Управление хранилищем", systemImage: "externaldrive")
                     }
                     Button(role: .destructive) {
-                        confirmDeleteAllDownloads = true
+                        storageConfirmation = .deleteAllDownloads
                     } label: {
                         if isClearingDownloads {
                             Label("Удаляю скачанные треды…", systemImage: "hourglass")
@@ -257,8 +261,10 @@ private struct SettingsCategoryView: View {
                         }
                     }
                     .disabled(isClearingDownloads || (offlineArchive.entries.isEmpty && offlineDownloads.activeCount == 0))
-                    Button("Сбросить отметки прочтения", role: .destructive) {
-                        confirmResetReadMarks = true
+                    Button {
+                        storageConfirmation = .resetReadMarks
+                    } label: {
+                        Label("Сбросить отметки прочтения", systemImage: "checkmark.circle")
                     }
                 } header: {
                     Label("Хранилище и данные", systemImage: "externaldrive")
@@ -407,27 +413,36 @@ private struct SettingsCategoryView: View {
             }
         }
         .confirmationDialog(
-            "Сбросить все отметки прочтения?",
-            isPresented: $confirmResetReadMarks,
+            storageConfirmation == .resetReadMarks
+                ? "Сбросить все отметки прочтения?"
+                : "Удалить все скачанные треды?",
+            isPresented: Binding(
+                get: { storageConfirmation != nil },
+                set: { if !$0 { storageConfirmation = nil } }
+            ),
             titleVisibility: .visible
         ) {
-            Button("Сбросить отметки", role: .destructive) {
-                ReadStore.shared.clear()
-                info = "Отметки прочтения сброшены"
+            if storageConfirmation == .resetReadMarks {
+                Button("Сбросить отметки", role: .destructive) {
+                    ReadStore.shared.clear()
+                    info = "Отметки прочтения сброшены"
+                    storageConfirmation = nil
+                }
+            } else if storageConfirmation == .deleteAllDownloads {
+                Button("Удалить все скачанные треды", role: .destructive) {
+                    deleteAllDownloads()
+                    storageConfirmation = nil
+                }
             }
-            Button("Отмена", role: .cancel) {}
-        }
-        .confirmationDialog(
-            "Удалить все скачанные треды?",
-            isPresented: $confirmDeleteAllDownloads,
-            titleVisibility: .visible
-        ) {
-            Button("Удалить все скачанные треды", role: .destructive) {
-                deleteAllDownloads()
+            Button("Отмена", role: .cancel) {
+                storageConfirmation = nil
             }
-            Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Будут удалены локальные копии всех тредов и вложения, которые больше не используются другими архивами.")
+            if storageConfirmation == .resetReadMarks {
+                Text("Будут сброшены все отметки прочтения. Скачанные треды и закладки не затрагиваются.")
+            } else {
+                Text("Будут удалены локальные копии всех тредов и вложения, которые больше не используются другими архивами.")
+            }
         }
         .alert("Готово", isPresented: Binding(
             get: { info != nil },
@@ -619,12 +634,14 @@ struct MediaLibrarySettingsView: View {
 
     private func resetSettings() {
         rememberLastSection = true
-        defaultSectionRaw = "saved"
+        let initialSection = visibleSections.first?.rawValue ?? "saved"
+        defaultSectionRaw = initialSection
         defaultSortRaw = "newest"
         gridSize = 112
         showFileNames = true
         showSourceInfo = true
-        UserDefaults.standard.set("saved", forKey: "mediaLibraryLastSection")
+        UserDefaults.standard.set(initialSection, forKey: "mediaLibraryLastSection")
+        normalizeDefaultSection()
     }
 
     var body: some View {
@@ -694,7 +711,7 @@ struct MediaLibrarySettingsView: View {
             isPresented: $showResetConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Сбросить", role: .destructive) { resetSettings() }
+            Button("Сбросить") { resetSettings() }
             Button("Отмена", role: .cancel) {}
         } message: {
             Text("Будут сброшены только параметры отображения и открытия медиатеки. Сохранённые файлы не затрагиваются.")
