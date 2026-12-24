@@ -80,7 +80,10 @@ struct FourChanComposeView: View {
                 }
 
                 if let postedNumber {
-                    Label("Опубликовано: №\(postedNumber)", systemImage: "checkmark.circle.fill")
+                    Label(
+                        thread == 0 ? "Тред создан: №\(postedNumber)" : "Ответ отправлен в тред №\(postedNumber)",
+                        systemImage: "checkmark.circle.fill"
+                    )
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
@@ -154,6 +157,9 @@ private struct FourChanPostingWebView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        private static let boardHosts: Set<String> = ["boards.4chan.org", "boards.4channel.org"]
+        private static let postingHosts: Set<String> = ["sys.4chan.org", "sys.4channel.org"]
+
         var parent: FourChanPostingWebView
         weak var webView: WKWebView?
         private var didPrefill = false
@@ -173,6 +179,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
 
         @objc private func reloadPage() {
             guard let webView else { return }
+            didPrefill = false
             parent.loadError = nil
             parent.isLoading = true
             webView.reload()
@@ -190,7 +197,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 prefillInitialText(in: webView)
             }
             guard submissionInProgress, !didReportSuccess, let url = webView.url else { return }
-            guard url.host?.lowercased() == "boards.4chan.org" else {
+            guard Self.boardHosts.contains(url.host?.lowercased() ?? "") else {
                 submissionInProgress = false
                 return
             }
@@ -305,6 +312,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             parent.isLoading = false
+            didPrefill = false
             submissionInProgress = false
             parent.loadError = "Встроенная страница 4chan была перезапущена iOS. Обновите её. Если перед сбоем вы нажали «Отправить», сначала проверьте тред, чтобы случайно не опубликовать дубликат."
         }
@@ -365,7 +373,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             if let url = navigationAction.request.url,
-               url.host?.lowercased() == "sys.4chan.org",
+               Self.postingHosts.contains(url.host?.lowercased() ?? ""),
                url.path == "/\(parent.board)/post",
                navigationAction.request.httpMethod?.uppercased() == "POST" {
                 submissionInProgress = true
