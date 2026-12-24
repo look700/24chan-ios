@@ -73,134 +73,160 @@ struct RootView: View {
     }
 
     var body: some View {
+        tabPages
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomTabBar
+                    .animation(.easeInOut(duration: 0.22), value: tabBarHidden)
+            }
+            .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
+            .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
+            .preferredColorScheme(scheme)
+            .transaction { transaction in
+                if noAnimations {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+            }
+            .alert("Доски 18+", isPresented: Binding(
+                get: { !ageChoiceMade },
+                set: { _ in }
+            )) {
+                Button("Скрыть доски 18+") {
+                    hideNSFW = true
+                    ageChoiceMade = true
+                }
+                Button("Мне есть 18, показывать") {
+                    hideNSFW = false
+                    ageChoiceMade = true
+                }
+            } message: {
+                Text("Некоторые доски содержат материалы для взрослых. Показывать их в списке досок? Выбор можно изменить в Настройки → Фильтры.")
+            }
+            .overlay {
+                if appLock && (locked || phase != .active) {
+                    LockView { Task { await unlock() } }
+                }
+            }
+            .onChange(of: phase) { handleScenePhase($0) }
+            .task {
+                if appLock { await unlock() }
+            }
+            .task {
+                enforceHistoryPreference()
+            }
+            .onChange(of: disableHistory) { handleHistoryPreference($0) }
+            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabBarVisibilityChanged)) {
+                handleTabBarVisibilityNotification($0)
+            }
+            .onChange(of: selectedTab) { _ in
+                tabBarHidden = false
+            }
+            .onChange(of: hiddenTabs) { _ in
+                ensureSelectedTabIsVisible()
+            }
+            .onChange(of: tabOrder) { _ in
+                ensureSelectedTabIsVisible()
+            }
+            .onAppear {
+                ensureSelectedTabIsVisible()
+            }
+            .task {
+                await Task.detached(priority: .background) { DiskCache.pruneAll() }.value
+            }
+    }
+
+    private var tabPages: some View {
         ZStack {
             ForEach(AppTab.allCases) { tab in
                 RetainedTabContent(isSelected: selectedTab == tab, content: tabContent(for: tab))
                     .id(tab)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !tabBarHidden {
-                HStack(spacing: 0) {
-                    ForEach(orderedTabs) { tab in
-                        Button {
-                            selectedTab = tab
-                        } label: {
-                            VStack(spacing: 4) {
-                                ZStack(alignment: .topTrailing) {
-                                    Image(systemName: tab.symbol)
-                                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
-                                    if tab == .bookmarks && offlineDownloads.activeCount > 0 {
-                                        Text("\(offlineDownloads.activeCount)")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundStyle(.white)
-                                            .padding(4)
-                                            .background(Color.red, in: Circle())
-                                            .offset(x: 9, y: -7)
-                                    }
-                                }
-                                Text(tab.title)
-                                    .font(.system(size: 10, weight: selectedTab == tab ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                            .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 54)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(tab.title)
-                        .accessibilityHint("Переключить вкладку")
-                        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var bottomTabBar: some View {
+        if !tabBarHidden {
+            HStack(spacing: 0) {
+                ForEach(orderedTabs) { tab in
+                    tabButton(for: tab)
+                }
+            }
+            .padding(.horizontal, 3)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+            .background(.ultraThinMaterial)
+            .overlay(alignment: .top) { Divider().opacity(0.6) }
+        }
+    }
+
+    private func tabButton(for tab: AppTab) -> some View {
+        Button {
+            selectedTab = tab
+        } label: {
+            VStack(spacing: 4) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: tab.symbol)
+                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                    if tab == .bookmarks && offlineDownloads.activeCount > 0 {
+                        Text("\(offlineDownloads.activeCount)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(Color.red, in: Circle())
+                            .offset(x: 9, y: -7)
                     }
                 }
-                .padding(.horizontal, 3)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
-                .background(.ultraThinMaterial)
-                .overlay(alignment: .top) { Divider().opacity(0.6) }
+                Text(tab.title)
+                    .font(.system(size: 10, weight: selectedTab == tab ? .semibold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
-            .animation(.easeInOut(duration: 0.22), value: tabBarHidden)
+            .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .contentShape(Rectangle())
         }
-        .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
-        .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
-        .preferredColorScheme(scheme)
-        .transaction { t in
-            if noAnimations {
-                t.animation = nil
-                t.disablesAnimations = true
-            }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.title)
+        .accessibilityHint("Переключить вкладку")
+        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+    }
+
+    private func handleScenePhase(_ newPhase: ScenePhase) {
+        if newPhase == .background {
+            AppStore.flushPersistence()
+            ReadStore.shared.flushAndWait()
+            if appLock { locked = true }
         }
-        .alert("Доски 18+", isPresented: Binding(
-            get: { !ageChoiceMade },
-            set: { _ in }
-        )) {
-            Button("Скрыть доски 18+") {
-                hideNSFW = true
-                ageChoiceMade = true
-            }
-            Button("Мне есть 18, показывать") {
-                hideNSFW = false
-                ageChoiceMade = true
-            }
-        } message: {
-            Text("Некоторые доски содержат материалы для взрослых. Показывать их в списке досок? Выбор можно изменить в Настройках → Фильтры.")
+        if newPhase == .active && appLock && locked {
+            Task { await unlock() }
         }
-        .overlay {
-            if appLock && (locked || phase != .active) {
-                LockView { Task { await unlock() } }
-            }
+    }
+
+    private func enforceHistoryPreference() {
+        guard disableHistory else { return }
+        AppStore.shared.history = []
+        OpenThreadStore.shared.closeAll()
+    }
+
+    private func handleHistoryPreference(_ disabled: Bool) {
+        guard disabled else { return }
+        AppStore.shared.history = []
+        OpenThreadStore.shared.closeAll()
+        if selectedTab == .history {
+            selectedTab = orderedTabs.first ?? .settings
         }
-        .onChange(of: phase) { newPhase in
-            if newPhase == .background {
-                // Сбрасываем отложенные данные до приостановки приложения.
-                AppStore.flushPersistence()
-                ReadStore.shared.flushAndWait()
-                if appLock { locked = true }
-            }
-            if newPhase == .active && appLock && locked { Task { await unlock() } }
+    }
+
+    private func ensureSelectedTabIsVisible() {
+        if !orderedTabs.contains(selectedTab) {
+            selectedTab = orderedTabs.first ?? .settings
         }
-        .task {
-            if appLock { await unlock() }
-        }
-        .task {
-            if disableHistory {
-                AppStore.shared.history = []
-                OpenThreadStore.shared.closeAll()
-            }
-        }
-        .onChange(of: disableHistory) { disabled in
-            if disabled {
-                AppStore.shared.history = []
-                OpenThreadStore.shared.closeAll()
-                if selectedTab == .history { selectedTab = orderedTabs.first ?? .settings }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .reader2chTabBarVisibilityChanged)) { notification in
-            tabBarHidden = notification.object as? Bool ?? false
-        }
-        .onChange(of: selectedTab) { _ in
-            tabBarHidden = false
-        }
-        .onChange(of: hiddenTabs) { _ in
-            if !orderedTabs.contains(selectedTab) {
-                selectedTab = orderedTabs.first ?? .settings
-            }
-        }
-        .onChange(of: tabOrder) { _ in
-            if !orderedTabs.contains(selectedTab) {
-                selectedTab = orderedTabs.first ?? .settings
-            }
-        }
-        .onAppear {
-            if !orderedTabs.contains(selectedTab) {
-                selectedTab = orderedTabs.first ?? .settings
-            }
-        }
-        .task {
-            await Task.detached(priority: .background) { DiskCache.pruneAll() }.value
-        }
+    }
+
+    private func handleTabBarVisibilityNotification(_ notification: Notification) {
+        tabBarHidden = notification.object as? Bool ?? false
     }
 
     private func unlock() async {
