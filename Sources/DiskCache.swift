@@ -197,7 +197,7 @@ enum DiskCache {
                     didWrite = true
                 } catch {
                     // Параллельная загрузка могла первой сохранить тот же URL.
-                    if FileManager.default.fileExists(atPath: destination.path) {
+                    if isNonEmptyRegularFile(at: destination) {
                         try? FileManager.default.removeItem(at: temporary)
                         didWrite = true
                     } else {
