@@ -386,6 +386,28 @@ private struct NativeVideoPage: View {
     var onTryVLC: () -> Void = {}
 
     @StateObject private var controller = NativePlaybackController()
+    @State private var controlsVisible = true
+    @State private var controlsHideTask: Task<Void, Never>?
+
+    private func revealControls() {
+        controlsHideTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
+        guard controller.isPlaying else { return }
+        controlsHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.22)) { controlsVisible = false }
+        }
+    }
+
+    private func toggleControls() {
+        if controlsVisible {
+            controlsHideTask?.cancel()
+            withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = false }
+        } else {
+            revealControls()
+        }
+    }
 
     private var controls: some View {
         PlaybackControlBar(
@@ -432,9 +454,14 @@ private struct NativeVideoPage: View {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
                 .padding(.horizontal, 24)
             }
-            controls
+            if controlsVisible || !controller.isPlaying {
+                controls
+                    .transition(.opacity)
+            }
         }
         .background(Color.black)
+        .contentShape(Rectangle())
+        .onTapGesture { toggleControls() }
         .onAppear { if isActive { controller.activate(url, muted: muted || muteOnStart, speed: speed) } }
         .onChange(of: isActive) { active in
             if active { controller.activate(url, muted: muted || muteOnStart, speed: speed) }
@@ -449,7 +476,17 @@ private struct NativeVideoPage: View {
             if isActive { controller.setMuted(enabled || muted) }
         }
         .onChange(of: speed) { controller.setSpeed($0) }
-        .onDisappear { controller.release() }
+        .onChange(of: controller.isPlaying) { playing in
+            if playing { revealControls() }
+            else {
+                controlsHideTask?.cancel()
+                withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
+            }
+        }
+        .onDisappear {
+            controlsHideTask?.cancel()
+            controller.release()
+        }
     }
 }
 

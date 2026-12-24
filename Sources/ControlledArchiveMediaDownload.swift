@@ -14,6 +14,8 @@ struct ArchiveDownloadProgress: Sendable {
     let totalResources: Int
     let bytesWritten: Int64
     let expectedBytes: Int64
+    let totalBytesWritten: Int64
+    let totalExpectedBytes: Int64
     let currentFileName: String?
 }
 

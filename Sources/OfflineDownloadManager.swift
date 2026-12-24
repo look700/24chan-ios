@@ -35,6 +35,9 @@ struct OfflineDownloadJob: Identifiable {
     var totalResources = 0
     var bytesWritten: Int64 = 0
     var expectedBytes: Int64 = 0
+    var totalBytesWritten: Int64 = 0
+    var totalExpectedBytes: Int64 = 0
+    var bytesPerSecond: Double = 0
     var currentFileName: String?
     var isPaused = false
     var isCancelling = false
@@ -102,6 +105,7 @@ final class OfflineDownloadManager: ObservableObject {
     private var preparationGenerations: [String: UUID] = [:]
     // Не позволяет запоздавшим callback старой загрузки менять прогресс повторной загрузки того же треда.
     private var jobGenerations: [String: UUID] = [:]
+    private var speedSamples: [String: (date: Date, bytes: Int64)] = [:]
     private static let recoveryStorageKey = "offlineDownloadRecovery"
 
     private init() {
@@ -207,6 +211,7 @@ final class OfflineDownloadManager: ObservableObject {
         controls[id] = control
         jobGenerations[id] = generation
         jobs[id] = OfflineDownloadJob(ref: ref, startedAt: Date())
+        speedSamples.removeValue(forKey: id)
         persistRecoverableJobs()
         let progressThrottle = ArchiveProgressThrottle()
         tasks[id] = Task { [weak self] in
@@ -374,8 +379,23 @@ final class OfflineDownloadManager: ObservableObject {
         guard jobGenerations[id] == generation, jobs[id] != nil else { return }
         jobs[id]?.completedResources = progress.completedResources
         jobs[id]?.totalResources = progress.totalResources
+        let now = Date()
+        if let previous = speedSamples[id] {
+            let elapsed = now.timeIntervalSince(previous.date)
+            if elapsed >= 0.15 {
+                let delta = max(0, progress.totalBytesWritten - previous.bytes)
+                let instantSpeed = Double(delta) / elapsed
+                let oldSpeed = jobs[id]?.bytesPerSecond ?? 0
+                jobs[id]?.bytesPerSecond = oldSpeed > 0 ? oldSpeed * 0.65 + instantSpeed * 0.35 : instantSpeed
+                speedSamples[id] = (now, progress.totalBytesWritten)
+            }
+        } else {
+            speedSamples[id] = (now, progress.totalBytesWritten)
+        }
         jobs[id]?.bytesWritten = progress.bytesWritten
         jobs[id]?.expectedBytes = progress.expectedBytes
+        jobs[id]?.totalBytesWritten = progress.totalBytesWritten
+        jobs[id]?.totalExpectedBytes = progress.totalExpectedBytes
         jobs[id]?.currentFileName = progress.currentFileName
     }
 
@@ -426,6 +446,18 @@ struct OfflineDownloadRow: View {
                     }
                 }
                 .font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(job.totalExpectedBytes > 0
+                         ? "\(DiskCache.sizeText(Int(max(0, job.totalBytesWritten)))) из \(DiskCache.sizeText(Int(max(0, job.totalExpectedBytes))))"
+                         : "Скачано \(DiskCache.sizeText(Int(max(0, job.totalBytesWritten))))")
+                    Spacer(minLength: 4)
+                    if !job.isPaused && job.bytesPerSecond > 0 {
+                        Text("\(DiskCache.sizeText(Int(job.bytesPerSecond)))/с")
+                            .monospacedDigit()
+                    }
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
             }
             HStack {
                 if job.error != nil {

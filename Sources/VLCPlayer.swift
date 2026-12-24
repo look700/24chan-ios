@@ -360,6 +360,28 @@ struct VLCPage: View {
     var muteOnStart: Bool = false
     var onZoomChanged: (Bool) -> Void = { _ in }
     @StateObject private var vc = VLCController()
+    @State private var controlsVisible = true
+    @State private var controlsHideTask: Task<Void, Never>?
+
+    private func revealControls() {
+        controlsHideTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
+        guard !isAudio && vc.isPlaying else { return }
+        controlsHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.22)) { controlsVisible = false }
+        }
+    }
+
+    private func toggleControls() {
+        if controlsVisible {
+            controlsHideTask?.cancel()
+            withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = false }
+        } else {
+            revealControls()
+        }
+    }
 
     private var playbackSurface: some View {
         Group {
@@ -371,7 +393,7 @@ struct VLCPage: View {
                 }
             }
         }
-        .onTapGesture { vc.toggle() }
+        .onTapGesture { toggleControls() }
     }
 
     private var bufferingOverlay: some View {
@@ -426,7 +448,10 @@ struct VLCPage: View {
             }
             bufferingOverlay
             failureOverlay
-            controls
+            if isAudio || controlsVisible || !vc.isPlaying {
+                controls
+                    .transition(.opacity)
+            }
         }
         .background(Color.black)
         .onAppear {
@@ -454,7 +479,17 @@ struct VLCPage: View {
         }
         .onChange(of: muted) { value in vc.muted = value }
         .onChange(of: speed) { value in if isActive { vc.setSpeed(value) } }
-        .onDisappear { vc.releaseMedia() }
+        .onChange(of: vc.isPlaying) { playing in
+            if playing { revealControls() }
+            else {
+                controlsHideTask?.cancel()
+                withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
+            }
+        }
+        .onDisappear {
+            controlsHideTask?.cancel()
+            vc.releaseMedia()
+        }
     }
 }
 

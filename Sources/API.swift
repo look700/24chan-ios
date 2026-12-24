@@ -563,6 +563,12 @@ final class API {
         var totalBytes = data.count
         var completedResources = 0
         let totalResources = resources.count
+        var expectedResourcePaths = Set<String>()
+        let expectedTotalBytes = resources.reduce(Int64(data.count)) { total, resource in
+            guard !resource.path.isEmpty, expectedResourcePaths.insert(resource.path).inserted else { return total }
+            return total + Int64(max(0, resource.expectedSizeKB)) * 1024
+        }
+        var completedMediaBytes: Int64 = 0
 
         func report(bytesWritten: Int64 = 0, expectedBytes: Int64 = 0, fileName: String? = nil) {
             progress?(ArchiveDownloadProgress(
@@ -570,6 +576,8 @@ final class API {
                 totalResources: totalResources,
                 bytesWritten: bytesWritten,
                 expectedBytes: expectedBytes,
+                totalBytesWritten: Int64(data.count) + completedMediaBytes + bytesWritten,
+                totalExpectedBytes: expectedTotalBytes,
                 currentFileName: fileName
             ))
         }
@@ -598,7 +606,9 @@ final class API {
                 continue
             }
             if let existingURL = DiskCache.localURL("archiveMedia", key: mediaKey) {
-                totalBytes += (try? existingURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                let existingBytes = (try? existingURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                totalBytes += existingBytes
+                completedMediaBytes += Int64(max(0, existingBytes))
                 completedResources += 1
                 report()
                 continue
@@ -624,11 +634,15 @@ final class API {
                             totalResources: totalResources,
                             bytesWritten: written,
                             expectedBytes: expected > 0 ? expected : Int64(max(0, resource.expectedSizeKB)) * 1024,
+                            totalBytesWritten: Int64(data.count) + completedMediaBytes + written,
+                            totalExpectedBytes: expectedTotalBytes,
                             currentFileName: mediaURL.lastPathComponent
                         ))
                     }
                 )
                 pendingMedia.append((key: mediaKey, url: temporaryURL))
+                let downloadedBytes = (try? temporaryURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                completedMediaBytes += Int64(max(0, downloadedBytes))
                 completedResources += 1
                 report()
             } catch is CancellationError {
