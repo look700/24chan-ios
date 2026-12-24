@@ -183,4 +183,14 @@ jobs:
             -scheme Reader2ch \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -derivedDataPath build-tests \
+            -resultBundlePath "$RUNNER_TEMP/Reader2ch-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reader2ch-test-results
+          path: \${{ runner.temp }}/Reader2ch-tests.xcresult
+          if-no-files-found: warn
+          retention-days: 14
