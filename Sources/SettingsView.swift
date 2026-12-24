@@ -383,6 +383,7 @@ private struct SettingsCategoryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)
         .fileExporter(
@@ -710,6 +711,7 @@ struct MediaLibrarySettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .navigationTitle("Медиатека")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { normalizeDefaultSection() }
@@ -753,6 +755,7 @@ struct HiddenWordsView: View {
                     .onDelete { store.hiddenWords.remove(atOffsets: $0) }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .navigationTitle("Скрытые слова")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -836,6 +839,7 @@ struct TabOrderSettingsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .navigationTitle("Навигация")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { EditButton() }
@@ -977,6 +981,7 @@ struct TabSectionsSettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .navigationTitle("Внутренние разделы")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
