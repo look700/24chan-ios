@@ -3,6 +3,7 @@ import UIKit
 
 extension Notification.Name {
     static let reader2chTabBarVisibilityChanged = Notification.Name("Reader2ch.TabBarVisibilityChanged")
+    static let reader2chTabReselected = Notification.Name("Reader2ch.TabReselected")
 }
 
 /// Управляет общей нижней панелью при прокрутке вниз и возвращает её при прокрутке вверх.

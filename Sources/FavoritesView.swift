@@ -1,8 +1,15 @@
 import SwiftUI
 
 private enum FavoritesSection: String, CaseIterable, Identifiable {
-    case boards, catalog
+    case boards, catalog, groups
     var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .boards: return "Доски"
+        case .catalog: return "Каталог тредов"
+        case .groups: return "Группы досок"
+        }
+    }
 }
 
 @MainActor
@@ -35,16 +42,24 @@ struct FavoritesView: View {
     @State private var section: FavoritesSection = .boards
     @State private var search = ""
     @State private var showingBoardPicker = false
+    @State private var navigationPath = NavigationPath()
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("favoritesShowBoards") private var showBoardsSection = true
     @AppStorage("favoritesShowCatalog") private var showCatalogSection = true
+    @AppStorage("favoritesShowGroups") private var showGroupsSection = true
 
     private var visibleSections: [FavoritesSection] {
-        FavoritesSection.allCases.filter { $0 == .boards ? showBoardsSection : showCatalogSection }
+        FavoritesSection.allCases.filter { item in
+            switch item {
+            case .boards: return showBoardsSection
+            case .catalog: return showCatalogSection
+            case .groups: return showGroupsSection
+            }
+        }
     }
 
     private func normalizeSection() {
-        if !showBoardsSection && !showCatalogSection {
+        if !showBoardsSection && !showCatalogSection && !showGroupsSection {
             showBoardsSection = true
         }
         if !visibleSections.contains(section) {
@@ -70,12 +85,12 @@ struct FavoritesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
                 if visibleSections.count > 1 {
                     Picker("Избранное", selection: $section) {
                         ForEach(visibleSections) { item in
-                            Text(item == .boards ? "Доски" : "Каталог тредов").tag(item)
+                            Text(item.title).tag(item)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -83,13 +98,14 @@ struct FavoritesView: View {
                     .padding(.vertical, 8)
                 }
                 Group {
-                    if section == .boards { boardsContent }
-                    else {
-                        FavoriteThreadCollectionsView()
+                    switch section {
+                    case .boards: boardsContent
+                    case .catalog: FavoriteThreadCollectionsView()
+                    case .groups: FavoriteBoardGroupsView()
                     }
                 }
             }
-            .navigationTitle(section == .boards ? "Избранное" : "Каталог тредов")
+            .navigationTitle(section.title)
             .toolbar {
                 if section == .boards {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -107,10 +123,15 @@ struct FavoritesView: View {
             }
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
             .combinedCatalogNavigationDestinations()
+            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+                guard notification.object as? String == AppTab.favorites.rawValue else { return }
+                navigationPath = NavigationPath()
+            }
             .task { await vm.load() }
             .onAppear { normalizeSection() }
             .onChange(of: showBoardsSection) { _ in normalizeSection() }
             .onChange(of: showCatalogSection) { _ in normalizeSection() }
+            .onChange(of: showGroupsSection) { _ in normalizeSection() }
         }
     }
 
@@ -157,6 +178,133 @@ struct FavoritesView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .compactSearch(text: $search, prompt: "Поиск по избранным доскам")
+    }
+}
+
+
+private struct FavoriteBoardGroupsView: View {
+    @ObservedObject private var store = AppStore.shared
+    @State private var creating = false
+    @State private var name = ""
+    var body: some View {
+        List {
+            if store.favoriteGroupNames.isEmpty {
+                EmptyStateView(icon: "folder", title: "Групп пока нет", message: "Создайте группу и распределите по ней избранные доски.")
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(store.favoriteGroupNames, id: \.self) { group in
+                NavigationLink {
+                    FavoriteBoardGroupDetailView(groupName: group)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(group)
+                            Text("\(store.favoriteBoardGroups.values.filter { $0 == group }.count) досок")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: { Image(systemName: "folder.fill").foregroundStyle(.tint) }
+                }
+                .contextMenu {
+                    Button(role: .destructive) { store.deleteFavoriteGroup(group) } label: {
+                        Label("Удалить группу", systemImage: "trash")
+                    }
+                }
+            }
+            .onDelete { offsets in
+                let names = offsets.compactMap { store.favoriteGroupNames.indices.contains($0) ? store.favoriteGroupNames[$0] : nil }
+                names.forEach(store.deleteFavoriteGroup)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { name = ""; creating = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Создать группу досок")
+            }
+        }
+        .alert("Новая группа", isPresented: $creating) {
+            TextField("Название группы", text: $name)
+            Button("Создать") { store.createFavoriteGroup(name) }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Название должно быть непустым и уникальным. Максимум 40 символов.") }
+    }
+}
+
+private struct FavoriteBoardGroupDetailView: View {
+    let groupName: String
+    @ObservedObject private var store = AppStore.shared
+    @State private var showingPicker = false
+    private var boards: [Board] {
+        store.favBoards.filter { store.favoriteBoardGroups[$0] == groupName }
+            .map { Board(id: $0, name: displayBoard($0), category: FourChan.isFour($0) ? "4chan" : "2ch") }
+    }
+    var body: some View {
+        List {
+            if boards.isEmpty {
+                EmptyStateView(icon: "folder", title: "Группа пуста", message: "Добавьте в неё доски из избранного.")
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(boards) { board in
+                NavigationLink(value: board) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("/\(FourChan.raw(board.id))/").font(.system(.subheadline, design: .monospaced).bold())
+                        Text(board.name).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .swipeActions {
+                    Button(role: .destructive) { store.assignFavoriteBoard(board.id, to: nil) } label: {
+                        Label("Убрать из группы", systemImage: "folder.badge.minus")
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(groupName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { showingPicker = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Добавить доску в группу")
+            }
+        }
+        .sheet(isPresented: $showingPicker) { FavoriteBoardGroupPicker(groupName: groupName) }
+    }
+}
+
+private struct FavoriteBoardGroupPicker: View {
+    let groupName: String
+    @ObservedObject private var store = AppStore.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(store.favBoards, id: \.self) { id in
+                    Button {
+                        store.assignFavoriteBoard(id, to: groupName)
+                        dismiss()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("/\(FourChan.raw(id))/").font(.system(.subheadline, design: .monospaced))
+                                Text(displayBoard(id)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if store.favoriteBoardGroups[id] == groupName {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("Добавить доску")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+        }
     }
 }
 

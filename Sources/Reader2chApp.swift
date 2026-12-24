@@ -28,6 +28,7 @@ struct RootView: View {
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("tabOrder") private var tabOrder = AppTab.defaultOrder
     @AppStorage("hiddenTabs") private var hiddenTabs = ""
+    @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
     @State private var selectedTab: AppTab = .boards
     @State private var tabBarHidden = false
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
@@ -166,7 +167,13 @@ struct RootView: View {
 
     private func tabButton(for tab: AppTab) -> some View {
         Button {
-            selectedTab = tab
+            if selectedTab == tab {
+                if reselectTabReturnsToRoot {
+                    NotificationCenter.default.post(name: .reader2chTabReselected, object: tab.rawValue)
+                }
+            } else {
+                selectedTab = tab
+            }
         } label: {
             VStack(spacing: 4) {
                 ZStack(alignment: .topTrailing) {
@@ -193,7 +200,7 @@ struct RootView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)
-        .accessibilityHint("Переключить вкладку")
+        .accessibilityHint(selectedTab == tab ? "Вернуться к началу раздела" : "Переключить вкладку")
         .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
     }
 

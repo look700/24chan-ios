@@ -45,6 +45,7 @@ private struct SettingsCategoryView: View {
     @AppStorage("paranoia") private var paranoia = false
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("disableAnimations") private var disableAnimations = false
+    @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
     @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @AppStorage("postName") private var postName = ""
     @AppStorage("passLoggedIn") private var passLoggedIn = false
@@ -510,6 +511,7 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
                     NavigationLink {
                         TabOrderSettingsView()
                     } label: {
@@ -865,6 +867,7 @@ struct TabSectionsSettingsView: View {
     @AppStorage("hideFavBoards") private var hideFavBoards = false
     @AppStorage("favoritesShowBoards") private var favoritesShowBoards = true
     @AppStorage("favoritesShowCatalog") private var favoritesShowCatalog = true
+    @AppStorage("favoritesShowGroups") private var favoritesShowGroups = true
     @AppStorage("threadsShowBookmarks") private var threadsShowBookmarks = true
     @AppStorage("threadsShowDownloaded") private var threadsShowDownloaded = true
     @AppStorage("historyShowHistory") private var historyShowHistory = true
@@ -882,6 +885,7 @@ struct TabSectionsSettingsView: View {
         hideFavBoards = false
         favoritesShowBoards = true
         favoritesShowCatalog = true
+        favoritesShowGroups = true
         threadsShowBookmarks = true
         threadsShowDownloaded = true
         historyShowHistory = true
@@ -911,7 +915,9 @@ struct TabSectionsSettingsView: View {
                 Toggle("Доски", isOn: $favoritesShowBoards)
                     .disabled(favoritesShowBoards && !favoritesShowCatalog)
                 Toggle("Каталог тредов", isOn: $favoritesShowCatalog)
-                    .disabled(favoritesShowCatalog && !favoritesShowBoards)
+                    .disabled(favoritesShowCatalog && !favoritesShowBoards && !favoritesShowGroups)
+                Toggle("Группы досок", isOn: $favoritesShowGroups)
+                    .disabled(favoritesShowGroups && !favoritesShowBoards && !favoritesShowCatalog)
             } header: {
                 Label("Избранное", systemImage: "star")
             }

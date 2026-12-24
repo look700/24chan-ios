@@ -503,10 +503,17 @@ struct MediaLibraryView: View {
     }
 
     var embedsInNavigationStack = true
+    @State private var navigationPath = NavigationPath()
 
     var body: some View {
         if embedsInNavigationStack {
-            NavigationStack { libraryContent }
+            NavigationStack(path: $navigationPath) {
+                libraryContent
+                    .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+                        guard notification.object as? String == AppTab.media.rawValue else { return }
+                        navigationPath = NavigationPath()
+                    }
+            }
         } else {
             libraryContent
         }

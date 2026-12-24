@@ -13,6 +13,7 @@ private enum BookmarkFolderFilter {
 struct OpenThreadsView: View {
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
+    @State private var navigationPath = NavigationPath()
     @State private var section: ThreadsSection = .bookmarks
     @State private var confirmClearBookmarks = false
     @State private var confirmDeleteSelected = false
@@ -100,7 +101,7 @@ struct OpenThreadsView: View {
     var body: some View {
         let activityByID = section == .bookmarks ? SavedThreadLibrary.snapshot().byID : [:]
         let displayedThreads = filtered(activityByID: activityByID)
-        return NavigationStack {
+        return NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
                 if visibleSections.count > 1 {
                     Picker("Раздел тредов", selection: $section) {
@@ -304,6 +305,10 @@ struct OpenThreadsView: View {
                 Text("Название должно быть непустым и уникальным.")
             }
             .appDestinations()
+            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+                guard notification.object as? String == AppTab.bookmarks.rawValue else { return }
+                navigationPath = NavigationPath()
+            }
         }
     }
 

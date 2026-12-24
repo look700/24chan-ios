@@ -46,6 +46,7 @@ struct HistoryView: View {
     }
     @State private var section: HistorySection = .history
     @State private var search = ""
+    @State private var navigationPath = NavigationPath()
 
     private var filteredHistory: [HistoryEntry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,7 +110,7 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
                 if visibleSections.count > 1 {
                     Picker("Раздел истории", selection: $section) {
@@ -144,6 +145,10 @@ struct HistoryView: View {
             .onChange(of: showHistorySection) { _ in normalizeSection() }
             .onChange(of: showMyPostsSection) { _ in normalizeSection() }
             .onChange(of: showRepliesSection) { _ in normalizeSection() }
+            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+                guard notification.object as? String == AppTab.history.rawValue else { return }
+                navigationPath = NavigationPath()
+            }
         }
     }
 }
