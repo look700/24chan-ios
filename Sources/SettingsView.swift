@@ -469,6 +469,13 @@ struct SettingsView: View {
                         Label("Автообновление, фильтры и защита", systemImage: "hand.raised")
                     }
                 }
+                Section("Медиатека") {
+                    NavigationLink {
+                        MediaLibrarySettingsView()
+                    } label: {
+                        Label("Разделы, сортировка и отображение", systemImage: "square.stack.3d.up")
+                    }
+                }
                 Section("Данные и помощь") {
                     NavigationLink {
                         SettingsCategoryView(category: .data)
@@ -481,6 +488,154 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Настройки")
+        }
+    }
+}
+
+struct MediaLibrarySettingsView: View {
+    @AppStorage("mediaLibraryShowSaved") private var showSavedSection = true
+    @AppStorage("mediaLibraryShowDownloadedThreads") private var showDownloadedThreadsSection = true
+    @AppStorage("mediaLibraryShowCache") private var showCacheSection = true
+    @AppStorage("mediaLibraryRememberLastSection") private var rememberLastSection = true
+    @AppStorage("mediaLibraryDefaultSection") private var defaultSectionRaw = "saved"
+    @AppStorage("mediaLibraryDefaultSort") private var defaultSortRaw = "newest"
+    @AppStorage("mediaLibraryGridSize") private var gridSize = 112.0
+    @AppStorage("mediaLibraryShowFileNames") private var showFileNames = true
+    @AppStorage("mediaLibraryShowSourceInfo") private var showSourceInfo = true
+    @State private var showResetConfirmation = false
+
+    private var visibleSections: [MediaLibrarySection] {
+        MediaLibrarySection.allCases.filter { section in
+            switch section {
+            case .saved: return showSavedSection
+            case .downloadedThreads: return showDownloadedThreadsSection
+            case .cache: return showCacheSection
+            }
+        }
+    }
+
+    private var defaultSectionSelection: Binding<String> {
+        Binding(
+            get: { defaultSectionRaw },
+            set: { value in
+                guard visibleSections.contains(where: { $0.rawValue == value }) else { return }
+                defaultSectionRaw = value
+            }
+        )
+    }
+
+    private var defaultSortSelection: Binding<String> {
+        Binding(get: { defaultSortRaw }, set: { defaultSortRaw = $0 })
+    }
+
+    private func normalizeDefaultSection() {
+        if !showSavedSection && !showDownloadedThreadsSection && !showCacheSection {
+            showSavedSection = true
+        }
+        guard !visibleSections.contains(where: { $0.rawValue == defaultSectionRaw }),
+              let first = visibleSections.first else { return }
+        defaultSectionRaw = first.rawValue
+    }
+
+    private func resetSettings() {
+        showSavedSection = true
+        showDownloadedThreadsSection = true
+        showCacheSection = true
+        rememberLastSection = true
+        defaultSectionRaw = "saved"
+        defaultSortRaw = "newest"
+        gridSize = 112
+        showFileNames = true
+        showSourceInfo = true
+        UserDefaults.standard.set("saved", forKey: "mediaLibraryLastSection")
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Скачанные", isOn: $showSavedSection)
+                    .disabled(showSavedSection && !showDownloadedThreadsSection && !showCacheSection)
+                Toggle("Скачанные треды", isOn: $showDownloadedThreadsSection)
+                    .disabled(showDownloadedThreadsSection && !showSavedSection && !showCacheSection)
+                Toggle("Кэш", isOn: $showCacheSection)
+                    .disabled(showCacheSection && !showSavedSection && !showDownloadedThreadsSection)
+            } header: {
+                Text("Видимость разделов")
+            } footer: {
+                Text("Скрытие раздела не удаляет файлы и не очищает данные. Хотя бы один раздел должен оставаться доступным.")
+            }
+
+            Section("Открытие медиатеки") {
+                Toggle("Запоминать последний раздел", isOn: $rememberLastSection)
+                if !rememberLastSection {
+                    Picker("Открывать по умолчанию", selection: defaultSectionSelection) {
+                        ForEach(visibleSections) { section in
+                            Text(section.title).tag(section.rawValue)
+                        }
+                    }
+                }
+                Picker("Сортировка по умолчанию", selection: defaultSortSelection) {
+                    ForEach(MediaLibrarySort.allCases) { sort in
+                        Text(sort.title).tag(sort.rawValue)
+                    }
+                }
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Размер карточек")
+                        Spacer()
+                        Text("\(Int(gridSize)) pt")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $gridSize, in: 88...160, step: 8)
+                    HStack {
+                        Text("Компактно")
+                        Spacer()
+                        Text("Крупно")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Toggle("Показывать имена файлов", isOn: $showFileNames)
+                Toggle("Показывать доску и источник", isOn: $showSourceInfo)
+            } header: {
+                Text("Отображение")
+            } footer: {
+                Text("Настройки влияют только на карточки медиатеки и не меняют отображение вложений в тредах и галерее.")
+            }
+
+            Section("Хранилище") {
+                NavigationLink {
+                    StorageManagementView()
+                } label: {
+                    Label("Управление хранилищем", systemImage: "externaldrive")
+                }
+            }
+
+            Section {
+                Button("Вернуть настройки медиатеки по умолчанию") {
+                    showResetConfirmation = true
+                }
+            }
+        }
+        .navigationTitle("Медиатека")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { normalizeDefaultSection() }
+        .onChange(of: showSavedSection) { _ in normalizeDefaultSection() }
+        .onChange(of: showDownloadedThreadsSection) { _ in normalizeDefaultSection() }
+        .onChange(of: showCacheSection) { _ in normalizeDefaultSection() }
+        .confirmationDialog(
+            "Сбросить настройки медиатеки?",
+            isPresented: $showResetConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Сбросить", role: .destructive) { resetSettings() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будут сброшены только параметры отображения и открытия медиатеки. Сохранённые файлы не затрагиваются.")
         }
     }
 }

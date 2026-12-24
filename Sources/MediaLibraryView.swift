@@ -256,7 +256,7 @@ final class MediaLibraryIndex: ObservableObject {
     }
 }
 
-private enum MediaLibrarySection: String, CaseIterable, Identifiable {
+enum MediaLibrarySection: String, CaseIterable, Identifiable {
     case saved, downloadedThreads, cache
     var id: String { rawValue }
 
@@ -295,7 +295,7 @@ private enum MediaLibraryFilter: String, CaseIterable, Identifiable {
     }
 }
 
-private enum MediaLibrarySort: String, CaseIterable, Identifiable {
+enum MediaLibrarySort: String, CaseIterable, Identifiable {
     case newest, oldest, largest, name, source
     var id: String { rawValue }
 
@@ -334,11 +334,64 @@ struct MediaLibraryView: View {
     @State private var searchText = ""
     @State private var filter: MediaLibraryFilter = .all
     @State private var selectedBoard = ""
-    @State private var sort: MediaLibrarySort = .newest
+    @AppStorage("mediaLibraryShowSaved") private var showSavedSection = true
+    @AppStorage("mediaLibraryShowDownloadedThreads") private var showDownloadedThreadsSection = true
+    @AppStorage("mediaLibraryShowCache") private var showCacheSection = true
+    @AppStorage("mediaLibraryRememberLastSection") private var rememberLastSection = true
+    @AppStorage("mediaLibraryDefaultSection") private var defaultSectionRaw = "saved"
+    @AppStorage("mediaLibraryLastSection") private var lastSectionRaw = "saved"
+    @AppStorage("mediaLibraryDefaultSort") private var defaultSortRaw = "newest"
+    @AppStorage("mediaLibraryGridSize") private var gridSize = 112.0
+    @AppStorage("mediaLibraryShowFileNames") private var showFileNames = true
+    @AppStorage("mediaLibraryShowSourceInfo") private var showSourceInfo = true
     @State private var favorites = Set(UserDefaults.standard.stringArray(forKey: "mediaLibraryFavorites") ?? [])
     @State private var sheet: MediaLibrarySheet?
     @State private var pendingRemoval: SavedMediaEntry?
     @AppStorage("disableMedia") private var disableMedia = false
+
+    private var visibleSections: [MediaLibrarySection] {
+        MediaLibrarySection.allCases.filter { section in
+            switch section {
+            case .saved: return showSavedSection
+            case .downloadedThreads: return showDownloadedThreadsSection
+            case .cache: return showCacheSection
+            }
+        }
+    }
+
+    private var sort: MediaLibrarySort {
+        MediaLibrarySort(rawValue: defaultSortRaw) ?? .newest
+    }
+
+    private var sortSelection: Binding<MediaLibrarySort> {
+        Binding(
+            get: { sort },
+            set: { defaultSortRaw = $0.rawValue }
+        )
+    }
+
+    private func normalizeVisibleSections() {
+        if !showSavedSection && !showDownloadedThreadsSection && !showCacheSection {
+            showSavedSection = true
+        }
+        if !visibleSections.contains(where: { $0.rawValue == defaultSectionRaw }) {
+            defaultSectionRaw = visibleSections.first?.rawValue ?? MediaLibrarySection.saved.rawValue
+        }
+    }
+
+    private func preferredInitialSection() -> MediaLibrarySection {
+        normalizeVisibleSections()
+        let preferred = rememberLastSection ? lastSectionRaw : defaultSectionRaw
+        return visibleSections.first(where: { $0.rawValue == preferred })
+            ?? visibleSections.first
+            ?? .saved
+    }
+
+    private func ensureVisibleSection() {
+        normalizeVisibleSections()
+        guard !visibleSections.contains(section) else { return }
+        section = preferredInitialSection()
+    }
 
     private func namePrecedes(_ lhs: MediaLibraryItem, _ rhs: MediaLibraryItem) -> Bool {
         let order = lhs.file.name.localizedCaseInsensitiveCompare(rhs.file.name)
@@ -462,7 +515,7 @@ struct MediaLibraryView: View {
     private var libraryContent: some View {
         VStack(spacing: 0) {
             Picker("Раздел медиатеки", selection: $section) {
-                ForEach(MediaLibrarySection.allCases) { item in
+                ForEach(visibleSections) { item in
                     Text(item.title).tag(item)
                 }
             }
@@ -503,7 +556,7 @@ struct MediaLibraryView: View {
             }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Menu {
-                    Picker("Сортировка", selection: $sort) {
+                    Picker("Сортировка", selection: sortSelection) {
                         ForEach(MediaLibrarySort.allCases) { option in
                             Text(option.title).tag(option)
                         }
@@ -581,10 +634,20 @@ struct MediaLibraryView: View {
         } message: {
             Text("Будет удалена только отдельная копия в медиатеке. Исходный тред и его офлайн-архив не затрагиваются.")
         }
+        .onAppear {
+            ensureVisibleSection()
+            section = preferredInitialSection()
+        }
+        .onChange(of: showSavedSection) { _ in ensureVisibleSection() }
+        .onChange(of: showDownloadedThreadsSection) { _ in ensureVisibleSection() }
+        .onChange(of: showCacheSection) { _ in ensureVisibleSection() }
         .onChange(of: section) { nextSection in
             searchText = ""
             filter = .all
             selectedBoard = ""
+            if rememberLastSection {
+                lastSectionRaw = nextSection.rawValue
+            }
             if nextSection != .saved && index.lastUpdated == nil {
                 Task { await index.refresh() }
             }
@@ -610,7 +673,7 @@ struct MediaLibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: CGFloat(gridSize)), spacing: 8)], spacing: 12) {
                         ForEach(visibleSavedItems) { entry in
                             savedMediaCell(entry, displayed: visibleSavedItems)
                         }
@@ -638,7 +701,7 @@ struct MediaLibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: CGFloat(gridSize)), spacing: 8)], spacing: 12) {
                         ForEach(visibleItems) { item in
                             mediaCell(item, displayed: visibleItems)
                         }
@@ -672,7 +735,7 @@ struct MediaLibraryView: View {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .topTrailing) {
                     savedMediaThumbnail(entry)
-                        .frame(height: 124)
+                        .frame(height: CGFloat(gridSize) * 1.1)
                         .frame(maxWidth: .infinity)
                         .clipped()
                     Image(systemName: "arrow.down.circle.fill")
@@ -688,14 +751,18 @@ struct MediaLibraryView: View {
                             .padding(6)
                     }
                 }
-                Text(entry.name)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .foregroundStyle(.primary)
-                Text(entry.board.map { "/\($0)/" } ?? "Сохранено \(entry.savedAt.formatted(date: .numeric, time: .shortened))")
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .foregroundStyle(.secondary)
+                if showFileNames {
+                    Text(entry.name)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .foregroundStyle(.primary)
+                }
+                if showSourceInfo {
+                    Text(entry.board.map { "/\($0)/" } ?? "Сохранено \(entry.savedAt.formatted(date: .numeric, time: .shortened))")
+                        .font(.caption2)
+                        .lineLimit(1)
+                        .foregroundStyle(.secondary)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -738,7 +805,7 @@ struct MediaLibraryView: View {
         if entry.file.kind == .image || entry.file.kind == .gif {
             Thumb(
                 file: entry.file,
-                size: 112,
+                size: CGFloat(gridSize),
                 localOnly: true,
                 localFileURL: entry.localURL
             )
@@ -810,12 +877,12 @@ struct MediaLibraryView: View {
                 ZStack(alignment: .topTrailing) {
                     Thumb(
                         file: item.file,
-                        size: 112,
+                        size: CGFloat(gridSize),
                         isOffline: false,
                         localOnly: true,
                         localFileURL: item.cachedURL
                     )
-                    .frame(height: 124)
+                    .frame(height: CGFloat(gridSize) * 1.1)
                     .frame(maxWidth: .infinity)
                     .clipped()
                     if favorites.contains(item.id) {
@@ -833,14 +900,18 @@ struct MediaLibraryView: View {
                             .padding(5)
                     }
                 }
-                Text(item.file.name)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .foregroundStyle(.primary)
-                Text(sourceCaption(item))
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .foregroundStyle(.secondary)
+                if showFileNames {
+                    Text(item.file.name)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .foregroundStyle(.primary)
+                }
+                if showSourceInfo {
+                    Text(sourceCaption(item))
+                        .font(.caption2)
+                        .lineLimit(1)
+                        .foregroundStyle(.secondary)
+                }
             }
             .contentShape(Rectangle())
         }
