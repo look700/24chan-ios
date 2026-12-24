@@ -102,7 +102,7 @@ actor ComposeDraftStore {
     }
 
     private func rootURL() throws -> URL {
-        let root: URL
+        var root: URL
         if let storageRoot {
             root = storageRoot
         } else {
