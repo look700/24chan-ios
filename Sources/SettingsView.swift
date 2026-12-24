@@ -487,8 +487,11 @@ private enum SettingsCategory {
 }
 
 struct SettingsView: View {
+    @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
+    @State private var navigationPath = NavigationPath()
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             List {
                 Section {
                     NavigationLink {
@@ -585,6 +588,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Настройки")
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
+            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+                guard notification.object as? String == AppTab.settings.rawValue else { return }
+                navigationPath = NavigationPath()
+            }
         }
     }
 }
