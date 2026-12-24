@@ -35,7 +35,6 @@ struct FavoritesView: View {
     @State private var section: FavoritesSection = .boards
     @State private var search = ""
     @State private var showingBoardPicker = false
-    @State private var navigationPath = NavigationPath()
     @AppStorage("hideNSFW") private var hideNSFW = false
 
     private var favoriteBoards: [Board] {
@@ -56,7 +55,7 @@ struct FavoritesView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
+        NavigationStack {
             VStack(spacing: 0) {
                 Picker("Избранное", selection: $section) {
                     Text("Доски").tag(FavoritesSection.boards)
@@ -89,6 +88,7 @@ struct FavoritesView: View {
                     .onAppear { store.visitBoard(board.id, source: FourChan.isFour(board.id) ? 1 : 0) }
             }
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
+            .combinedCatalogNavigationDestinations()
             .task { await vm.load() }
         }
     }

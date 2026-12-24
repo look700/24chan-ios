@@ -30,9 +30,7 @@ struct FavoriteThreadCollectionsView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink {
-                    CombinedCatalogView()
-                } label: {
+                NavigationLink(value: CombinedCatalogNavigationRoute.catalog) {
                     Label("Общий каталог по доскам", systemImage: "square.grid.3x3")
                 }
             }

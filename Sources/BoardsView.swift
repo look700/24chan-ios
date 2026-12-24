@@ -119,7 +119,7 @@ struct BoardsView: View {
         return NavigationStack(path: $navigationPath) {
             List {
                 Section {
-                    NavigationLink(destination: CombinedCatalogView()) {
+                    NavigationLink(value: CombinedCatalogNavigationRoute.catalog) {
                         HStack(spacing: 12) {
                             Image(systemName: "square.stack.3d.up")
                                 .font(.title3)
@@ -230,6 +230,7 @@ struct BoardsView: View {
                     .onAppear { store.visitBoard(board.id, source: source) }
             }
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
+            .combinedCatalogNavigationDestinations()
         }
     }
 

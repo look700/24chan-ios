@@ -8,10 +8,31 @@ private struct CombinedCatalogItem: Identifiable, Sendable {
     var ref: ThreadRef { ThreadRef(board: board.id, num: thread.num, title: thread.title) }
 }
 
-struct BoardThreadCatalog: Codable, Identifiable, Equatable {
+struct BoardThreadCatalog: Codable, Identifiable, Hashable {
     var id: String
     var name: String
     var boardIDs: [String]
+}
+
+/// All screens in the combined-catalog flow are pushed as values onto the
+/// owning tab's NavigationStack. This avoids mixing destination-based links
+/// with value-based thread navigation in the same stack.
+enum CombinedCatalogNavigationRoute: Hashable {
+    case catalog
+    case feed(catalog: BoardThreadCatalog, availableBoards: [Board])
+}
+
+extension View {
+    func combinedCatalogNavigationDestinations() -> some View {
+        navigationDestination(for: CombinedCatalogNavigationRoute.self) { route in
+            switch route {
+            case .catalog:
+                CombinedCatalogView()
+            case let .feed(catalog, availableBoards):
+                CombinedCatalogFeedView(catalog: catalog, availableBoards: availableBoards)
+            }
+        }
+    }
 }
 
 private enum BoardThreadCatalogPersistence {
@@ -221,9 +242,14 @@ struct CombinedCatalogView: View {
                 .listRowBackground(Color.clear)
             } else {
                 ForEach(catalogs) { catalog in
-                    NavigationLink {
-                        CombinedCatalogFeedView(catalog: catalog, availableBoards: vm.boards)
-                    } label: {
+                    NavigationLink(
+                        value: CombinedCatalogNavigationRoute.feed(
+                            catalog: catalog,
+                            availableBoards: catalog.boardIDs.compactMap { id in
+                                vm.boards.first { $0.id == id }
+                            }
+                        )
+                    ) {
                         VStack(alignment: .leading, spacing: 7) {
                             Text(catalog.name)
                                 .font(.headline)
