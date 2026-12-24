@@ -70,3 +70,33 @@ final class ArchiveThreadRefreshPolicyTests: XCTestCase {
     }
 
 }
+
+final class ArchiveDownloadAccountingTests: XCTestCase {
+    func testExpectedBytesDeduplicatesDifferentPathsResolvingToSameURL() {
+        let resources: [(path: String, expectedSizeKB: Int)] = [
+            ("/b/src/one.jpg", 100),
+            ("https://2ch.su/b/src/one.jpg", 100),
+            ("/b/src/two.jpg", 50)
+        ]
+        let total = ArchiveDownloadAccounting.expectedTotalBytes(
+            threadBytes: 512,
+            resources: resources,
+            resolveURL: { API.shared.url($0) }
+        )
+        XCTAssertEqual(total, 512 + 150 * 1024)
+    }
+
+    func testExpectedBytesIgnoresInvalidPathsAndNegativeSizes() {
+        let resources: [(path: String, expectedSizeKB: Int)] = [
+            ("", 100),
+            ("http://example.com/insecure.jpg", 200),
+            ("/b/src/valid.jpg", -10)
+        ]
+        let total = ArchiveDownloadAccounting.expectedTotalBytes(
+            threadBytes: 256,
+            resources: resources,
+            resolveURL: { API.shared.url($0) }
+        )
+        XCTAssertEqual(total, 256)
+    }
+}

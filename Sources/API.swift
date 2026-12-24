@@ -18,6 +18,22 @@ enum ArchiveThreadRefreshPolicy {
     }
 }
 
+enum ArchiveDownloadAccounting {
+    static func expectedTotalBytes(
+        threadBytes: Int,
+        resources: [(path: String, expectedSizeKB: Int)],
+        resolveURL: (String) -> URL?
+    ) -> Int64 {
+        var seen = Set<String>()
+        return resources.reduce(Int64(threadBytes)) { total, resource in
+            guard !resource.path.isEmpty,
+                  let url = resolveURL(resource.path),
+                  seen.insert(url.absoluteString).inserted else { return total }
+            return total + Int64(max(0, resource.expectedSizeKB)) * 1024
+        }
+    }
+}
+
 enum APIError: LocalizedError {
     case http(Int)
     case badURL
@@ -554,11 +570,11 @@ final class API {
         var totalBytes = data.count
         var completedResources = 0
         let totalResources = resources.count
-        var expectedResourcePaths = Set<String>()
-        let expectedTotalBytes = resources.reduce(Int64(data.count)) { total, resource in
-            guard !resource.path.isEmpty, expectedResourcePaths.insert(resource.path).inserted else { return total }
-            return total + Int64(max(0, resource.expectedSizeKB)) * 1024
-        }
+        let expectedTotalBytes = ArchiveDownloadAccounting.expectedTotalBytes(
+            threadBytes: data.count,
+            resources: resources.map { (path: $0.path, expectedSizeKB: $0.expectedSizeKB) },
+            resolveURL: { self.url($0) }
+        )
         var completedMediaBytes: Int64 = 0
 
         func report(bytesWritten: Int64 = 0, expectedBytes: Int64 = 0, fileName: String? = nil) {
