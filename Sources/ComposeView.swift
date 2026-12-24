@@ -30,6 +30,7 @@ struct ComposeView: View {
     @State private var draftRecords: [ComposeSavedDraft] = []
     @State private var draftRestoreInProgress = true
     @State private var draftSaveTask: Task<Void, Never>?
+    @State private var preparingSubmission = false
     @State private var sage = false
     @State private var opMark = false
     @State private var pickerItems: [PhotosPickerItem] = []
@@ -111,7 +112,7 @@ struct ComposeView: View {
                             }
                         }
                     }
-                    .disabled(vm.stage == .sending || draftRestoreInProgress)
+                    .disabled(vm.stage == .sending || draftRestoreInProgress || preparingSubmission)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if vm.stage == .editing {
@@ -124,26 +125,36 @@ struct ComposeView: View {
                         } label: {
                             Image(systemName: "doc.on.doc")
                         }
-                        .disabled(draftRestoreInProgress || paranoia)
+                        .disabled(draftRestoreInProgress || paranoia || preparingSubmission)
                         .accessibilityLabel("Черновики")
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if vm.stage == .editing {
                         Button("Отправить") {
-                            vm.submit(
-                                board: board,
-                                thread: thread,
-                                name: name.trimmingCharacters(in: .whitespaces),
-                                email: sage ? "sage" : "",
-                                subject: subject,
-                                comment: text,
-                                opMark: opMark && !isNew,
-                                draftID: activeDraftID
-                            )
+                            guard !preparingSubmission else { return }
+                            preparingSubmission = true
+                            Task {
+                                // Сначала фиксируем актуальный текст и вложения.
+                                // Иначе отложенное автосохранение могло бы завершиться
+                                // уже после успешной публикации и воскресить удалённый черновик.
+                                if await persistDraftImmediately() {
+                                    vm.submit(
+                                        board: board,
+                                        thread: thread,
+                                        name: name.trimmingCharacters(in: .whitespaces),
+                                        email: sage ? "sage" : "",
+                                        subject: subject,
+                                        comment: text,
+                                        opMark: opMark && !isNew,
+                                        draftID: activeDraftID
+                                    )
+                                }
+                                preparingSubmission = false
+                            }
                         }
                         .bold()
-                        .disabled(!canSend || vm.busy || vm.isImportingFiles || vm.submissionNeedsReview || vm.acceptedWithoutNumber || draftRestoreInProgress)
+                        .disabled(!canSend || vm.busy || vm.isImportingFiles || vm.submissionNeedsReview || vm.acceptedWithoutNumber || draftRestoreInProgress || preparingSubmission)
                     } else if vm.stage == .captcha {
                         Button("Назад") { vm.backToEditing() }
                     }
@@ -162,7 +173,7 @@ struct ComposeView: View {
                 }
                 vm.cancelPendingWork()
             }
-            .interactiveDismissDisabled(vm.stage == .sending || draftRestoreInProgress)
+            .interactiveDismissDisabled(vm.stage == .sending || draftRestoreInProgress || preparingSubmission)
             .sheet(item: $activeSheet) { sheet in
                 Group {
                     switch sheet {
