@@ -118,6 +118,8 @@ private struct FourChanPostingWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        // .default() — постоянное хранилище WebKit: cookies и данные сайта
+        // сохраняются между открытиями формы и повторными созданиями WKWebView.
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -230,14 +232,15 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 didReportSuccess = false
             }
 
-            if navigationAction.targetFrame == nil, let requestURL = navigationAction.request.url {
-                webView.load(URLRequest(url: requestURL))
+            if let scheme = navigationAction.request.url?.scheme?.lowercased(),
+               scheme != "https" && scheme != "http" {
                 decisionHandler(.cancel)
                 return
             }
 
-            if let scheme = navigationAction.request.url?.scheme?.lowercased(),
-               scheme != "https" && scheme != "http" {
+            if navigationAction.targetFrame == nil, navigationAction.request.url != nil {
+                // Сохраняем исходный URLRequest, включая метод и заголовки.
+                webView.load(navigationAction.request)
                 decisionHandler(.cancel)
                 return
             }
