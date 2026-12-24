@@ -24,6 +24,7 @@ struct ComposeView: View {
     @State private var importing = false
     @State private var importTask: Task<Void, Never>?
     @State private var previewing = false
+    @State private var postNoticePresented = false
     @AppStorage("stripMetadata") private var stripMetadata = true
 
     private var draftKey: String { "draft.\(board).\(thread)" }
@@ -104,7 +105,7 @@ struct ComposeView: View {
                             )
                         }
                         .bold()
-                        .disabled(!canSend || vm.busy || vm.isImportingFiles)
+                        .disabled(!canSend || vm.busy || vm.isImportingFiles || vm.submissionNeedsReview || vm.acceptedWithoutNumber)
                     } else if vm.stage == .captcha {
                         Button("Назад") { vm.backToEditing() }
                     }
@@ -122,11 +123,22 @@ struct ComposeView: View {
                     .presentationDragIndicator(.visible)
             }
             .onChange(of: vm.postedNum) { num in
-                if let n = num {
+                if let number = num {
                     UserDefaults.standard.removeObject(forKey: draftKey)
-                    onPosted(n)
+                    onPosted(number)
                     dismiss()
                 }
+            }
+            .onChange(of: vm.acceptedWithoutNumber) { accepted in
+                guard accepted else { return }
+                UserDefaults.standard.removeObject(forKey: draftKey)
+                onPosted(0)
+                postNoticePresented = true
+            }
+            .alert("Пост принят", isPresented: $postNoticePresented) {
+                Button("Понятно") { dismiss() }
+            } message: {
+                Text("Двач подтвердил отправку, но не вернул номер поста. Тред обновлён. Найдите сообщение вручную; повторно отправлять его не нужно.")
             }
             .onChange(of: text) { _ in persistDraft() }
             .onChange(of: subject) { _ in persistDraft() }
@@ -240,8 +252,16 @@ struct ComposeView: View {
             }
             if let m = vm.message {
                 Section {
-                    Text(m).font(.footnote).foregroundStyle(.red)
-                    if vm.canRetry {
+                    Text(m)
+                        .font(.footnote)
+                        .foregroundStyle(vm.submissionNeedsReview ? .orange : .red)
+                    if vm.submissionNeedsReview {
+                        Button {
+                            vm.confirmPostNotFound()
+                        } label: {
+                            Label("Проверил тред — поста нет", systemImage: "checkmark.magnifyingglass")
+                        }
+                    } else if vm.canRetry {
                         Button {
                             vm.retry()
                         } label: {

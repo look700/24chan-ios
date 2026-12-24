@@ -18,6 +18,30 @@ struct PostingError: LocalizedError {
     var errorDescription: String? { text }
 }
 
+/// Результат именно POST-запроса. Отправка не повторяется автоматически:
+/// после сетевого обрыва нельзя надёжно узнать, принял ли сайт сообщение.
+enum PostSubmissionResult {
+    case posted(Int)
+    case acceptedWithoutNumber
+}
+
+enum PostSubmissionFailure: LocalizedError {
+    case rejected(String)
+    case uncertain(String)
+
+    var mayHaveBeenAccepted: Bool {
+        if case .uncertain = self { return true }
+        return false
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .rejected(let message), .uncertain(let message):
+            return message
+        }
+    }
+}
+
 /// Содержимое черновика без вложений: безопасно сериализуется и обратно
 /// совместимо с прежним форматом, где сохранялся только текст комментария.
 struct ComposeDraft: Codable, Equatable {

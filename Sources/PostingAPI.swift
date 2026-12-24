@@ -262,10 +262,15 @@ enum PostingAPI {
 
     // MARK: Отправка
 
-    static func post(draft d: PostDraft, captchaToken: String, challenge: Int?) async throws -> Int {
+    static func post(
+        draft d: PostDraft,
+        captchaToken: String,
+        challenge: Int?
+    ) async throws -> PostSubmissionResult {
         guard let u = API.shared.url("/user/posting?nc=1") else {
-            throw PostingError(text: "Неверный адрес сайта")
+            throw PostSubmissionFailure.rejected("Неверный адрес сайта")
         }
+
         let boundary = "----Reader2ch" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         var body = Data()
         func add(_ field: String, _ value: String) {
@@ -289,29 +294,100 @@ enum PostingAPI {
         add("makaba_id", "")
         add("makaba_answer", "")
         if let c = challenge { add("2ch_challenge", String(c)) }
-        for f in d.files {
+        for file in d.files {
             body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"file[]\"; filename=\"\(f.name)\"\r\n".data(using: .utf8)!)
-            body.append("Content-Type: \(f.mime)\r\n\r\n".data(using: .utf8)!)
-            body.append(f.data)
+            body.append("Content-Disposition: form-data; name=\"file[]\"; filename=\"\(file.name)\"\r\n".data(using: .utf8)!)
+            body.append("Content-Type: \(file.mime)\r\n\r\n".data(using: .utf8)!)
+            body.append(file.data)
             body.append("\r\n".data(using: .utf8)!)
         }
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
 
-        var req = jsonRequest(u)
-        req.httpMethod = "POST"
-        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        req.setValue(API.shared.baseURL.absoluteString, forHTTPHeaderField: "Origin")
+        var request = jsonRequest(u)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(API.shared.baseURL.absoluteString, forHTTPHeaderField: "Origin")
         let refPath = d.thread == 0 ? "/\(d.board)/" : "/\(d.board)/res/\(d.thread).html"
-        req.setValue(API.shared.baseURL.absoluteString + refPath, forHTTPHeaderField: "Referer")
-        req.httpBody = body
-        req.timeoutInterval = d.files.isEmpty ? 60 : 180
+        request.setValue(API.shared.baseURL.absoluteString + refPath, forHTTPHeaderField: "Referer")
+        request.timeoutInterval = d.files.isEmpty ? 60 : 180
 
-        let obj = try await fetchJSON(req)
-        if (obj["result"] as? Int) == 1 {
-            return (obj["num"] as? Int) ?? (obj["thread"] as? Int) ?? 0
+        // Multipart-тело временно держим на диске: при отправке больших видео
+        // URLSession не должен удерживать вторую полную копию всех вложений в памяти.
+        let uploadURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reader2ch-post-\(UUID().uuidString).body")
+        do {
+            try body.write(to: uploadURL, options: .atomic)
+        } catch {
+            throw PostSubmissionFailure.rejected(
+                "Не удалось подготовить файлы к отправке: \(error.localizedDescription)"
+            )
         }
-        throw PostingError(text: errorText(obj))
+        body.removeAll(keepingCapacity: false)
+        defer { try? FileManager.default.removeItem(at: uploadURL) }
+
+        // В отличие от GET-запросов, POST здесь не имеет автоматических повторов.
+        // Любая сетевая ошибка после запуска запроса считается неопределённым
+        // результатом: сервер мог принять пост до обрыва соединения.
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.upload(for: request, fromFile: uploadURL)
+        } catch is CancellationError {
+            throw PostSubmissionFailure.uncertain(
+                "Отправка прервалась без подтверждения. Проверьте тред перед повторной публикацией."
+            )
+        } catch let error as URLError {
+            if error.code == .cancelled || Task.isCancelled {
+                throw PostSubmissionFailure.uncertain(
+                    "Отправка прервалась без подтверждения. Проверьте тред перед повторной публикацией."
+                )
+            }
+            throw PostSubmissionFailure.uncertain(
+                networkErrorMessage(for: error.code)
+                + " Неизвестно, успел ли сайт принять пост. Проверьте тред перед повтором."
+            )
+        } catch {
+            throw PostSubmissionFailure.uncertain(
+                "Не удалось получить подтверждение отправки. Проверьте тред перед повторной публикацией."
+            )
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw PostSubmissionFailure.uncertain(
+                "Сервер не подтвердил результат отправки. Проверьте тред перед повтором."
+            )
+        }
+        guard http.url?.host?.lowercased() == API.shared.baseURL.host?.lowercased() else {
+            throw PostSubmissionFailure.uncertain(
+                "Сайт перенаправил отправку на неожиданный адрес. Проверьте тред и не повторяйте публикацию вслепую."
+            )
+        }
+
+        if !(200..<300).contains(http.statusCode) {
+            let responseObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let message = responseObject.map(errorText)
+                ?? "Сервер вернул ошибку HTTP \(http.statusCode)."
+            if (400..<500).contains(http.statusCode) {
+                throw PostSubmissionFailure.rejected(message)
+            }
+            throw PostSubmissionFailure.uncertain(
+                message + " Неизвестно, успел ли сайт принять пост. Проверьте тред перед повтором."
+            )
+        }
+
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw PostSubmissionFailure.uncertain(
+                "Сервер ответил, но приложение не смогло разобрать подтверждение. Проверьте тред перед повтором."
+            )
+        }
+
+        guard (object["result"] as? Int) == 1 else {
+            throw PostSubmissionFailure.rejected(errorText(object))
+        }
+
+        let number = (object["num"] as? Int) ?? (object["thread"] as? Int) ?? 0
+        guard number > 0 else { return .acceptedWithoutNumber }
+        return .posted(number)
     }
 
     private static func errorText(_ obj: [String: Any]) -> String {

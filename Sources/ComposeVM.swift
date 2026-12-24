@@ -34,6 +34,8 @@ final class ComposeVM: ObservableObject {
 
     @Published var cooldown = 0
     @Published var canRetry = false
+    @Published private(set) var submissionNeedsReview = false
+    @Published private(set) var acceptedWithoutNumber = false
 
     private var session: PostingAPI.Session?
     private var draft: PostDraft?
@@ -179,6 +181,8 @@ final class ComposeVM: ObservableObject {
         session = nil
         step = nil
         canRetry = false
+        submissionNeedsReview = false
+        acceptedWithoutNumber = false
         cooldownTask?.cancel()
         cooldown = 0
         message = nil
@@ -258,7 +262,7 @@ final class ComposeVM: ObservableObject {
     /// Повторная отправка того же поста. Если капча ещё свежая, берём её же,
     /// если сайт её не принял, сразу показываем новую.
     func retry() {
-        guard draft != nil, cooldown == 0, !busy, stage == .editing else { return }
+        guard draft != nil, canRetry, !submissionNeedsReview, cooldown == 0, !busy, stage == .editing else { return }
         message = nil
         canRetry = false
         busy = true
@@ -276,6 +280,15 @@ final class ComposeVM: ObservableObject {
                 await self.loadCaptcha(fresh: true)
             }
         }
+    }
+
+    /// Разрешаем повтор только после того, как пользователь сам проверил тред
+    /// и убедился, что предыдущая отправка не появилась.
+    func confirmPostNotFound() {
+        guard submissionNeedsReview, !acceptedWithoutNumber, stage == .editing else { return }
+        submissionNeedsReview = false
+        canRetry = false
+        message = nil
     }
 
     private func startCooldown(_ seconds: Int) {
@@ -330,28 +343,49 @@ final class ComposeVM: ObservableObject {
         stage = .sending
         busy = true
         defer { busy = false }
+
         var solved = reuse
-        if !cached, let c = session?.challenge {
-            solved = await Task.detached { PostingAPI.solve(c) }.value
+        if !cached, let challenge = session?.challenge {
+            solved = await Task.detached { PostingAPI.solve(challenge) }.value
         }
+
         do {
-            let num = try await PostingAPI.post(draft: d, captchaToken: token, challenge: solved)
-            MyPosts.add(board: d.board, num: num, threadNum: d.thread)
+            let result = try await PostingAPI.post(draft: d, captchaToken: token, challenge: solved)
             cachedToken = nil
-            postedNum = num
-        } catch is CancellationError {
-            return
-        } catch {
-            let text = error.localizedDescription
+            canRetry = false
+            switch result {
+            case .posted(let number):
+                MyPosts.add(board: d.board, num: number, threadNum: d.thread)
+                postedNum = number
+            case .acceptedWithoutNumber:
+                // Не добавляем фиктивный номер в «Мои посты» и не разрешаем
+                // повторную отправку: сервер уже подтвердил приём сообщения.
+                acceptedWithoutNumber = true
+                message = "Двач подтвердил отправку, но не вернул номер поста. Не отправляйте сообщение повторно. Обновите тред и найдите свой пост."
+                stage = .editing
+            }
+        } catch let failure as PostSubmissionFailure {
+            let text = failure.localizedDescription
             AppLog.add("post", "\(d.board)/\(d.thread): \(text)")
             let lower = text.lowercased()
             let captchaProblem = lower.contains("капч") || lower.contains("captcha")
+
+            if failure.mayHaveBeenAccepted {
+                cachedToken = nil
+                canRetry = false
+                submissionNeedsReview = true
+                message = text
+                stage = .editing
+                return
+            }
+
             if cached && captchaProblem {
                 cachedToken = nil
                 stage = .captcha
                 await loadCaptcha(fresh: true)
                 return
             }
+
             if captchaProblem || token.isEmpty {
                 cachedToken = nil
             } else {
@@ -359,7 +393,16 @@ final class ComposeVM: ObservableObject {
             }
             message = text
             canRetry = true
-            if let secs = Self.waitSeconds(in: text) { startCooldown(secs) }
+            if let seconds = Self.waitSeconds(in: text) { startCooldown(seconds) }
+            stage = .editing
+        } catch {
+            // Неизвестная ошибка после начала POST тоже не является
+            // безопасным основанием для автоматического повтора.
+            cachedToken = nil
+            canRetry = false
+            submissionNeedsReview = true
+            message = "Не удалось подтвердить отправку: \(error.localizedDescription). Проверьте тред перед повторной публикацией."
+            AppLog.add("post", "\(d.board)/\(d.thread): \(error.localizedDescription)")
             stage = .editing
         }
     }
