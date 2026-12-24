@@ -8,6 +8,8 @@ struct ViewerState: Identifiable {
     let index: Int
     var isOffline: Bool = false
     var postNumbers: [Int] = []
+    var origins: [MediaOrigin?] = []
+    var localURLs: [URL?] = []
     var onOpenPost: ((Int) -> Void)? = nil
 }
 

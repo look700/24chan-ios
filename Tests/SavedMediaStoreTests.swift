@@ -6,30 +6,26 @@ final class SavedMediaStoreTests: XCTestCase {
         XCTAssertTrue(MediaLibraryStoragePolicy.includesCachedMedia(
             kind: .image,
             hasOriginalCache: true,
-            hasThumbnailCache: false,
             hasOfflineArchive: false
         ))
-        XCTAssertTrue(MediaLibraryStoragePolicy.includesCachedMedia(
-            kind: .image,
-            hasOriginalCache: false,
+        XCTAssertFalse(MediaLibraryStoragePolicy.includesCachedMedia(
+            kind: .gif,
+            hasOriginalCache: true,
             hasOfflineArchive: false
         ))
         XCTAssertFalse(MediaLibraryStoragePolicy.includesCachedMedia(
             kind: .image,
             hasOriginalCache: false,
-            hasThumbnailCache: false,
             hasOfflineArchive: false
         ))
         XCTAssertFalse(MediaLibraryStoragePolicy.includesCachedMedia(
             kind: .image,
             hasOriginalCache: true,
-            hasThumbnailCache: false,
             hasOfflineArchive: true
         ))
         XCTAssertFalse(MediaLibraryStoragePolicy.includesCachedMedia(
             kind: .video,
             hasOriginalCache: true,
-            hasThumbnailCache: false,
             hasOfflineArchive: false
         ))
     }

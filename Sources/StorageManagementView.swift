@@ -29,7 +29,7 @@ struct StorageManagementView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Кэш и офлайн-архивы", value: DiskCache.sizeText(totalBytes))
+                LabeledContent("Кэш и сохранённые данные", value: DiskCache.sizeText(totalBytes))
                 if let freeBytes {
                     LabeledContent("Свободно на устройстве", value: DiskCache.sizeText(freeBytes))
                 }

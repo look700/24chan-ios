@@ -18,6 +18,7 @@ private struct MediaLibraryArchiveRequest: Sendable {
 }
 
 private struct MediaLibraryScannedFile: Sendable {
+    let id: String
     let file: MediaFile
     let source: MediaLibrarySource
     let localURL: URL?
@@ -52,7 +53,7 @@ struct MediaLibraryItem: Identifiable, Sendable {
     var sources: [MediaLibrarySource]
     var lastTimestamp: Int
     var hasOfflineCopy: Bool
-    /// Локальный оригинал офлайн-архива или фактически закэшированная картинка/миниатюра.
+    /// Локальный оригинал офлайн-архива или фактически закэшированное изображение.
     var cachedURL: URL?
 }
 
@@ -123,6 +124,7 @@ final class MediaLibraryIndex: ObservableObject {
                                     isOpen: false
                                 )
                                 return MediaLibraryScannedFile(
+                                    id: url.absoluteString,
                                     file: file,
                                     source: source,
                                     localURL: DiskCache.localURL("archiveMedia", key: url.absoluteString)
@@ -140,8 +142,7 @@ final class MediaLibraryIndex: ObservableObject {
             for (_, scanned) in results {
                 processed += 1
                 for value in scanned {
-                    guard let url = API.shared.url(value.file.path) else { continue }
-                    let key = url.absoluteString
+                    let key = value.id
                     var item = downloaded[key] ?? MediaLibraryItem(
                         id: key,
                         file: value.file,
@@ -201,6 +202,7 @@ final class MediaLibraryIndex: ObservableObject {
                                     isOpen: request.isOpen
                                 )
                                 return MediaLibraryScannedFile(
+                                    id: key,
                                     file: file,
                                     source: source,
                                     localURL: localURL
@@ -218,8 +220,7 @@ final class MediaLibraryIndex: ObservableObject {
             for (_, scanned) in results {
                 processed += 1
                 for value in scanned {
-                    guard let url = API.shared.url(value.file.path) else { continue }
-                    let key = url.absoluteString
+                    let key = value.id
                     var item = cached[key] ?? MediaLibraryItem(
                         id: key,
                         file: value.file,
@@ -680,6 +681,12 @@ struct MediaLibraryView: View {
                         .shadow(radius: 2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .padding(5)
+                    if favorites.contains(entry.id) {
+                        Image(systemName: "heart.fill")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .padding(6)
+                    }
                 }
                 Text(entry.name)
                     .font(.caption)
@@ -695,6 +702,14 @@ struct MediaLibraryView: View {
         .buttonStyle(.plain)
         .disabled(entry.localURL == nil)
         .contextMenu {
+            Button {
+                toggleFavorite(id: entry.id)
+            } label: {
+                Label(
+                    favorites.contains(entry.id) ? "Убрать из избранного" : "В избранное",
+                    systemImage: favorites.contains(entry.id) ? "heart.slash" : "heart"
+                )
+            }
             Button(role: .destructive) {
                 pendingRemoval = entry
             } label: {
@@ -876,10 +891,14 @@ struct MediaLibraryView: View {
     }
 
     private func toggleFavorite(_ item: MediaLibraryItem) {
-        if favorites.contains(item.id) {
-            favorites.remove(item.id)
+        toggleFavorite(id: item.id)
+    }
+
+    private func toggleFavorite(id: String) {
+        if favorites.contains(id) {
+            favorites.remove(id)
         } else {
-            favorites.insert(item.id)
+            favorites.insert(id)
         }
         UserDefaults.standard.set(Array(favorites).sorted(), forKey: "mediaLibraryFavorites")
     }
