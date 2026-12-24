@@ -151,10 +151,17 @@ enum DiskCache {
         return true
     }
 
-    /// Переносит уже скачанный файл в кэш без загрузки всего содержимого в RAM.
-    /// Временная копия создаётся в той же папке, поэтому финальное переименование атомарно.
+    /// Сохраняет файл в кэш без загрузки всего содержимого в RAM.
+    /// По умолчанию копирует источник: он может принадлежать постоянному офлайн-архиву.
+    /// Перемещение разрешено только для временных файлов, которыми владеет вызывающий код.
     @discardableResult
-    static func writeFile(_ bucket: String, key: String, from sourceURL: URL, fileExtension: String? = nil) -> Bool {
+    static func writeFile(
+        _ bucket: String,
+        key: String,
+        from sourceURL: URL,
+        fileExtension: String? = nil,
+        moveSource: Bool = false
+    ) -> Bool {
         guard !PrivacyMode.isEnabled,
               FileManager.default.fileExists(atPath: sourceURL.path) else { return false }
 
@@ -164,11 +171,14 @@ enum DiskCache {
         let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
         var didWrite = false
         do {
-            // Сначала пробуем быстрое перемещение на том же томе; если источник
-            // находится на другом томе, используем копирование как запасной путь.
-            do {
-                try FileManager.default.moveItem(at: sourceURL, to: temporary)
-            } catch {
+            if moveSource {
+                // Временные загрузки можно переместить без лишнего копирования.
+                do {
+                    try FileManager.default.moveItem(at: sourceURL, to: temporary)
+                } catch {
+                    try FileManager.default.copyItem(at: sourceURL, to: temporary)
+                }
+            } else {
                 try FileManager.default.copyItem(at: sourceURL, to: temporary)
             }
             if FileManager.default.fileExists(atPath: destination.path) {

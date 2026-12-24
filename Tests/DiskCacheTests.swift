@@ -21,6 +21,24 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertEqual(DiskCache.read("archiveThreads", key: key), payload)
     }
 
+    func testWriteFilePreservesSourceByDefault() throws {
+        let key = "saved-media-copy-test-\(UUID().uuidString)"
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reader2ch-source-\(UUID().uuidString).tmp")
+        let payload = Data("source-must-remain-available".utf8)
+        try payload.write(to: source)
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            DiskCache.remove("savedMedia", key: key, fileExtension: "jpg")
+        }
+
+        XCTAssertTrue(DiskCache.writeFile("savedMedia", key: key, from: source, fileExtension: "jpg"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        let saved = try XCTUnwrap(DiskCache.localURL("savedMedia", key: key, fileExtension: "jpg"))
+        XCTAssertEqual(try Data(contentsOf: saved), payload)
+        XCTAssertEqual(try Data(contentsOf: source), payload)
+    }
+
     func testWriteFileStoresDownloadedFileInCache() throws {
         let key = "disk-cache-test-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory

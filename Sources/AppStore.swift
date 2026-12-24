@@ -35,6 +35,10 @@ struct BookmarkFolder: Codable, Hashable, Identifiable, Sendable {
 }
 
 enum BookmarkFolderAssignmentCleanup {
+    static func isUnique(_ name: String, among names: [String]) -> Bool {
+        !names.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
     static func validated(
         _ assignments: [String: String],
         bookmarkIDs: Set<String>,
@@ -262,7 +266,7 @@ final class AppStore: ObservableObject {
 
     func createFavoriteGroup(_ rawName: String) {
         guard let name = FavoriteBoardGroupCleanup.normalizedName(rawName),
-              !favoriteGroupNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else { return }
+              FavoriteBoardGroupCleanup.isUnique(name, among: favoriteGroupNames) else { return }
         favoriteGroupNames.append(name)
     }
 

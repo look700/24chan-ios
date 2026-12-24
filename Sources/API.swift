@@ -641,7 +641,7 @@ final class API {
         // До завершения загрузки файлы остаются во временной папке. Отмена не создаёт
         // частичную запись архива и не оставляет недокачанный новый тред в списке.
         for item in pendingMedia {
-            if DiskCache.writeFile("archiveMedia", key: item.key, from: item.url),
+            if DiskCache.writeFile("archiveMedia", key: item.key, from: item.url, moveSource: true),
                let savedURL = DiskCache.localURL("archiveMedia", key: item.key) {
                 totalBytes += (try? savedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             } else {

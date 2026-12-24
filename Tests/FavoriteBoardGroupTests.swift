@@ -12,6 +12,8 @@ final class FavoriteBoardGroupTests: XCTestCase {
         let existing = FavoriteBoardGroupCleanup.normalizedName(String(repeating: "а", count: 40))!
         let proposed = FavoriteBoardGroupCleanup.normalizedName(String(repeating: "а", count: 40) + "другая часть")!
         XCTAssertEqual(existing, proposed)
+        XCTAssertFalse(FavoriteBoardGroupCleanup.isUnique(proposed, among: [existing]))
+        XCTAssertTrue(FavoriteBoardGroupCleanup.isUnique("Другая", among: [existing]))
     }
 
     func testAssignmentsAreKeptOnlyForExistingFavoriteBoardsAndGroups() {
