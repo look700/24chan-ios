@@ -117,3 +117,27 @@ final class NetworkPolicyTests: XCTestCase {
         XCTAssertEqual(API.shared.referer(for: URL(string: "https://i.4cdn.org/g/1.jpg")!), "https://boards.4chan.org/")
     }
 }
+
+
+final class IncrementalThreadMergeTests: XCTestCase {
+    func testDeltaPostsMergeByNumberAndReplaceBoundaryPost() throws {
+        let existing = Data(#"{"threads":[{"posts":[{"num":10,"comment":"first"},{"num":11,"comment":"old boundary"}]}]}"#.utf8)
+        let delta = Data(#"{"result":1,"posts":[{"num":11,"comment":"updated boundary"},{"num":12,"comment":"new reply"}]}"#.utf8)
+        let merged = try API.mergeThreadJSON(existing: existing, delta: delta)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: merged) as? [String: Any])
+        let threads = try XCTUnwrap(root["threads"] as? [[String: Any]])
+        let posts = try XCTUnwrap(threads.first?["posts"] as? [[String: Any]])
+        XCTAssertEqual(posts.compactMap { $0["num"] as? Int }, [10, 11, 12])
+        XCTAssertEqual(posts[1]["comment"] as? String, "updated boundary")
+    }
+
+    func testEmptyDeltaPreservesCachedPosts() throws {
+        let existing = Data(#"{"threads":[{"posts":[{"num":10,"comment":"first"}]}]}"#.utf8)
+        let delta = Data(#"{"result":1,"posts":[]}"#.utf8)
+        let merged = try API.mergeThreadJSON(existing: existing, delta: delta)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: merged) as? [String: Any])
+        let threads = try XCTUnwrap(root["threads"] as? [[String: Any]])
+        let posts = try XCTUnwrap(threads.first?["posts"] as? [[String: Any]])
+        XCTAssertEqual(posts.count, 1)
+    }
+}

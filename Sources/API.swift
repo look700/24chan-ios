@@ -307,6 +307,40 @@ final class API {
         throw APIError.empty
     }
 
+    /// Условный GET для API, поддерживающего Last-Modified. При 304 тело не передаётся.
+    private func conditionalData(_ url: URL, ifModifiedSince: String?) async throws -> (data: Data?, lastModified: String?) {
+        var req = request(url)
+        if let ifModifiedSince, !PrivacyMode.isEnabled {
+            req.setValue(ifModifiedSince, forHTTPHeaderField: "If-Modified-Since")
+        }
+        for attempt in 0..<3 {
+            var retryAfter: TimeInterval?
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+                if http.statusCode == 304 {
+                    return (nil, http.value(forHTTPHeaderField: "Last-Modified") ?? ifModifiedSince)
+                }
+                if !(200..<300).contains(http.statusCode) {
+                    if http.statusCode == 429, let value = http.value(forHTTPHeaderField: "Retry-After") {
+                        retryAfter = Self.retryAfterInterval(value)
+                    }
+                    throw APIError.http(http.statusCode)
+                }
+                guard !data.isEmpty else { throw APIError.empty }
+                return (data, http.value(forHTTPHeaderField: "Last-Modified"))
+            } catch {
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+                guard attempt < 2, Self.shouldRetry(error) else {
+                    logNet(error.localizedDescription, url)
+                    throw error
+                }
+                try await Task.sleep(nanoseconds: Self.retryDelayNanoseconds(attempt: attempt, retryAfter: retryAfter))
+            }
+        }
+        throw APIError.empty
+    }
+
     /// Загружает GET-файл с той же политикой повторов, что и JSON/API-запросы.
     /// Временный файл удаляется при HTTP-ошибке, отмене и перед каждой повторной попыткой.
     func download(_ url: URL) async throws -> (URL, HTTPURLResponse) {
@@ -467,27 +501,107 @@ final class API {
         let threads: [Inner]
     }
 
-    func thread(board: String, num: Int) async throws -> [Post] {
+    /// Makaba mobile API returns posts starting at the requested post number.
+    /// Merge by post number so the boundary post can be refreshed without duplication.
+    static func mergeThreadJSON(existing: Data, delta: Data) throws -> Data {
+        guard let existingRoot = try JSONSerialization.jsonObject(with: existing) as? [String: Any],
+              let oldThreads = existingRoot["threads"] as? [[String: Any]],
+              let oldPosts = oldThreads.first?["posts"] as? [[String: Any]],
+              let deltaRoot = try JSONSerialization.jsonObject(with: delta) as? [String: Any],
+              let deltaPosts = deltaRoot["posts"] as? [[String: Any]] else {
+            throw APIError.invalidResponse
+        }
+        func postNumber(_ post: [String: Any]) -> Int? {
+            if let value = post["num"] as? Int { return value }
+            if let value = post["num"] as? String { return Int(value) }
+            if let value = post["num"] as? NSNumber { return value.intValue }
+            return nil
+        }
+        var byNumber: [Int: [String: Any]] = [:]
+        for post in oldPosts + deltaPosts {
+            if let number = postNumber(post) { byNumber[number] = post }
+        }
+        guard !byNumber.isEmpty else { throw APIError.empty }
+        let merged = byNumber.keys.sorted().compactMap { byNumber[$0] }
+        return try JSONSerialization.data(withJSONObject: ["threads": [["posts": merged]]])
+    }
+
+    func thread(board: String, num: Int, forceFullRefresh: Bool = false) async throws -> [Post] {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
         let requestID = beginCacheRequest("thread:\(cacheKey)")
         defer { finishCacheRequest(requestID, for: "thread:\(cacheKey)") }
 
         if FourChan.isFour(board) {
             guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/thread/\(num).json") else { throw APIError.badURL }
-            let raw = try await data(u)
+            let cachedData = DiskCache.read("threads", key: cacheKey)
+            let validatorKey = "threadLastModified.\(cacheKey)"
+            let validator = cachedData == nil || forceFullRefresh || PrivacyMode.isEnabled
+                ? nil
+                : UserDefaults.standard.string(forKey: validatorKey)
+            let response = try await conditionalData(u, ifModifiedSince: validator)
             try Task.checkCancellation()
-            let converted = try FourChan.threadJSON(raw, board: board)
-            let posts = try decode(ThreadResponse.self, from: converted, what: "тред \(board)/\(num)").threads.first?.posts ?? []
-            if posts.isEmpty { throw APIError.empty }
-            writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
+            if let raw = response.data {
+                let converted = try FourChan.threadJSON(raw, board: board)
+                let posts = try decode(ThreadResponse.self, from: converted, what: "тред \(board)/\(num)").threads.first?.posts ?? []
+                if posts.isEmpty { throw APIError.empty }
+                writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
+                if !PrivacyMode.isEnabled, let lastModified = response.lastModified {
+                    UserDefaults.standard.set(lastModified, forKey: validatorKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: validatorKey)
+                }
+                return posts
+            }
+            guard let cachedData,
+                  let cachedResponse = try? decode(ThreadResponse.self, from: cachedData, what: "кэш треда"),
+                  let posts = cachedResponse.threads.first?.posts, !posts.isEmpty else { throw APIError.empty }
+            if !PrivacyMode.isEnabled, let lastModified = response.lastModified {
+                UserDefaults.standard.set(lastModified, forKey: validatorKey)
+            }
             return posts
         }
-        guard let url = url("/\(board)/res/\(num).json") else { throw APIError.badURL }
-        let d = try await data(url)
+
+        let cachedData = DiskCache.read("threads", key: cacheKey)
+        let fullRefreshKey = "threadFullRefreshAt.\(cacheKey)"
+        let lastFullRefresh = UserDefaults.standard.double(forKey: fullRefreshKey)
+        let shouldRefreshFully = forceFullRefresh || cachedData == nil || lastFullRefresh <= 0
+            || Date().timeIntervalSince1970 - lastFullRefresh >= 900
+
+        if let cachedData, !shouldRefreshFully,
+           let cachedResponse = try? decode(ThreadResponse.self, from: cachedData, what: "кэш треда"),
+           let cachedPosts = cachedResponse.threads.first?.posts,
+           let lastPost = cachedPosts.last, lastPost.num > 0,
+           let deltaURL = url("/api/mobile/v2/after/\(board)/\(num)/\(lastPost.num)") {
+            do {
+                let delta = try await data(deltaURL)
+                try Task.checkCancellation()
+                let mergedData = try Self.mergeThreadJSON(existing: cachedData, delta: delta)
+                let posts = try decode(ThreadResponse.self, from: mergedData, what: "обновление треда \(board)/\(num)").threads.first?.posts ?? []
+                guard !posts.isEmpty else { throw APIError.empty }
+                writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: mergedData)
+                return posts
+            } catch {
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+                if let apiError = error as? APIError {
+                    switch apiError {
+                    case .http(404), .http(405), .invalidResponse, .empty:
+                        AppLog.add("сеть", "Инкрементальное обновление \(board)/\(num) недоступно; запрашиваем полный тред.")
+                    default:
+                        throw error
+                    }
+                } else {
+                    throw error
+                }
+            }
+        }
+
+        guard let threadURL = url("/\(board)/res/\(num).json") else { throw APIError.badURL }
+        let freshData = try await data(threadURL)
         try Task.checkCancellation()
-        let posts = try decode(ThreadResponse.self, from: d, what: "тред \(board)/\(num)").threads.first?.posts ?? []
+        let posts = try decode(ThreadResponse.self, from: freshData, what: "тред \(board)/\(num)").threads.first?.posts ?? []
         if posts.isEmpty { throw APIError.empty }
-        writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: d)
+        writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: freshData)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: fullRefreshKey)
         return posts
     }
 
@@ -514,7 +628,7 @@ final class API {
             hasCachedThread: hasCachedThread,
             hasArchivedThread: hasArchivedThread
         ) {
-            _ = try await thread(board: board, num: num)
+            _ = try await thread(board: board, num: num, forceFullRefresh: refresh)
         }
         guard let data = DiskCache.read("threads", key: key)
             ?? DiskCache.read("archiveThreads", key: key) else { throw APIError.empty }

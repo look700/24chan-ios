@@ -93,8 +93,7 @@ enum FourChan {
     }
 
     private static func convertPost(_ p: [String: Any], board: String, isOP: Bool) -> [String: Any] {
-        var name = (p["name"] as? String) ?? "Anonymous"
-        if let trip = p["trip"] as? String { name += " " + trip }
+        let name = (p["name"] as? String) ?? "Anonymous"
         var out: [String: Any] = [
             "num": intValue(p["no"]) ?? 0,
             "subject": (p["sub"] as? String) ?? "",
@@ -104,6 +103,9 @@ enum FourChan {
             "comment": convertHTML((p["com"] as? String) ?? ""),
             "op": isOP ? 1 : 0
         ]
+        for key in ["trip", "id", "country", "country_name", "capcode"] {
+            if let value = p[key] as? String, !value.isEmpty { out[key] = value }
+        }
         if let f = fileDict(p, board: board) { out["files"] = [f] }
         return out
     }

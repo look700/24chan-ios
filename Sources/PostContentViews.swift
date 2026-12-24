@@ -119,12 +119,35 @@ struct PostView: View {
                 }
             }
 
-            if let author = post.displayName {
-                Text(author)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            if post.displayName != nil || post.trip != nil || post.posterID != nil || post.countryFlagEmoji != nil || post.iconPath != nil || post.capcode != nil {
+                HStack(spacing: 6) {
+                    if !isOffline, let flagPath = post.flagPath, let flagURL = API.shared.url(flagPath) {
+                        RemoteImage(url: flagURL, contentMode: .fit, maxPixelSize: 48, allowsNetwork: true)
+                            .frame(width: 18, height: 13)
+                            .accessibilityLabel(post.countryName ?? "Флаг страны")
+                    } else if let flag = post.countryFlagEmoji {
+                        Text(flag).accessibilityLabel(post.countryName ?? "Флаг страны")
+                    }
+                    if !isOffline, post.flagPath == nil, let iconPath = post.iconPath, let iconURL = API.shared.url(iconPath) {
+                        RemoteImage(url: iconURL, contentMode: .fit, maxPixelSize: 48, allowsNetwork: true)
+                            .frame(width: 18, height: 18)
+                            .accessibilityLabel("Значок автора")
+                    }
+                    if let author = post.displayName {
+                        Text(author).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let trip = post.trip {
+                        Text(trip).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let posterID = post.posterID {
+                        Text("ID: \\(posterID)").lineLimit(1).truncationMode(.middle)
+                    }
+                    if let capcode = post.capcode {
+                        Text(capcode.replacingOccurrences(of: "_", with: " ").capitalized).fontWeight(.semibold)
+                    }
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
             }
 
             if !post.subject.isEmpty && !mediaOnly {

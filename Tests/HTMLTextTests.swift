@@ -54,3 +54,54 @@ final class PostAuthorDisplayTests: XCTestCase {
         XCTAssertEqual(try decodePost(name: "Anonymous !tripcode").displayName, "Anonymous !tripcode")
     }
 }
+
+
+final class ExtendedPostAuthorTests: XCTestCase {
+    private func decode(_ object: [String: Any]) throws -> Post {
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return try JSONDecoder().decode(Post.self, from: data)
+    }
+
+    func testTripcodeIDAndCountryMetadataAreDecoded() throws {
+        let post = try decode(["num": 123, "name": "Anonymous", "comment": "test", "trip": "!!secureTrip", "id": "AB12CD34", "country": "US", "country_name": "United States", "capcode": "admin"])
+        XCTAssertNil(post.displayName)
+        XCTAssertEqual(post.trip, "!!secureTrip")
+        XCTAssertEqual(post.posterID, "AB12CD34")
+        XCTAssertEqual(post.countryFlagEmoji, "🇺🇸")
+        XCTAssertEqual(post.countryName, "United States")
+        XCTAssertEqual(post.capcode, "admin")
+    }
+
+    func testMissingAuthorMetadataRemainsOptional() throws {
+        let post = try decode(["num": 1, "name": "Anonymous", "comment": "test"])
+        XCTAssertNil(post.trip)
+        XCTAssertNil(post.posterID)
+        XCTAssertNil(post.countryFlagEmoji)
+        XCTAssertNil(post.capcode)
+    }
+
+    func testEmbeddedIDTagIsSeparatedFromAnonymousName() throws {
+        let object: [String: Any] = ["num": 777, "name": "Аноним&nbsp;ID:&nbsp;<span id=\"id_tag_7ab0a33a\" style=\"color:rgb(116,48,218);\">Насмешливый&nbsp;Обеликс</span>", "comment": "test"]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let post = try JSONDecoder().decode(Post.self, from: data)
+        XCTAssertNil(post.displayName)
+        XCTAssertEqual(post.posterID, "Насмешливый Обеликс")
+    }
+}
+
+
+final class MakabaAuthorIconTests: XCTestCase {
+    func testCountryFlagIsExtractedFromMakabaIconHTML() throws {
+        let object: [String: Any] = [
+            "num": 778,
+            "name": "Аноним",
+            "comment": "test",
+            "icon": #"<img hspace="3" src="/flags/KR.png" border="0" />"#
+        ]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let post = try JSONDecoder().decode(Post.self, from: data)
+        XCTAssertEqual(post.flagPath, "/flags/KR.png")
+        XCTAssertEqual(post.countryCode, "KR")
+        XCTAssertEqual(post.countryFlagEmoji, "🇰🇷")
+    }
+}

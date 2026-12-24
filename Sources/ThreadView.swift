@@ -302,7 +302,7 @@ struct ThreadView: View {
                     }
                     if !ref.isOffline {
                         ToolbarItem(placement: .navigationBarLeading) {
-                            RefreshButton { await vm.load(ref) }
+                            RefreshButton { await vm.load(ref, forceFullRefresh: true) }
                         }
                     }
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -523,7 +523,7 @@ struct ThreadView: View {
                 searchDebounceTask = nil
             }
         }
-        .refreshable { await vm.load(ref) }
+        .refreshable { await vm.load(ref, forceFullRefresh: true) }
         .onDisappear {
             isScreenVisible = false
             scrubbing = false
@@ -608,7 +608,7 @@ struct ThreadView: View {
             ProgressView("Загрузка…")
         } else if vm.posts.isEmpty, let e = vm.error {
             VStack(spacing: 8) {
-                ErrorView(text: e) { Task { await vm.load(ref) } }
+                ErrorView(text: e) { Task { await vm.load(ref, forceFullRefresh: true) } }
                 if let url = API.shared.webURL(board: ref.board, num: ref.num) {
                     Link("Открыть на сайте (там может быть архив)", destination: url)
                         .font(.footnote)

@@ -179,11 +179,17 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
     let files: [MediaFile]
     let likes: Int?
     let dislikes: Int?
+    let trip: String?
+    let posterID: String?
+    let countryCode: String?
+    let countryName: String?
+    let capcode: String?
+    let iconPath: String?
+    let flagPath: String?
 
     var id: Int { num }
 
     /// Показываем только заданное имя: стандартное «Аноним» не засоряет ленту.
-    /// На 4chan tripcode уже добавляется к name конвертером API.
     var displayName: String? {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty,
@@ -194,13 +200,24 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case num, subject, name, date, timestamp, comment, files, op, likes, dislikes
+        case trip, id, posterID = "poster_id", userID = "user_id"
+        case country, countryName = "country_name", flag, flagName = "flag_name", capcode, icon
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         num = c.flexInt(.num) ?? 0
         subject = cleanHTML(c.str(.subject) ?? "")
-        name = cleanHTML(c.str(.name) ?? "")
+        let rawName = c.str(.name) ?? ""
+        let cleanedName = cleanHTML(rawName).trimmingCharacters(in: .whitespacesAndNewlines)
+        var embeddedPosterID: String?
+        if rawName.contains("id_tag_"), let range = cleanedName.range(of: "ID:", options: .caseInsensitive) {
+            let value = String(cleanedName[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            embeddedPosterID = value.isEmpty ? nil : value
+            name = String(cleanedName[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            name = cleanedName
+        }
         date = c.str(.date) ?? ""
         timestamp = c.flexInt(.timestamp) ?? 0
         let rawComment = c.str(.comment) ?? ""
@@ -211,6 +228,41 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
         files = (try? c.decode([MediaFile].self, forKey: .files)) ?? []
         likes = c.flexInt(.likes)
         dislikes = c.flexInt(.dislikes)
+        let tripValue = c.str(.trip)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        trip = tripValue.isEmpty ? nil : tripValue
+        let idValue = (c.str(.posterID) ?? c.str(.id) ?? c.str(.userID) ?? embeddedPosterID ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        posterID = idValue.isEmpty ? nil : idValue
+        let iconHTML = c.str(.icon) ?? ""
+        let iconPathValue = Self.imagePath(from: iconHTML)
+        iconPath = iconPathValue
+        flagPath = iconPathValue?.lowercased().contains("/flags/") == true ? iconPathValue : nil
+        let iconCountry = flagPath.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
+        let countryValue = (c.str(.country) ?? c.str(.flag) ?? iconCountry ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        countryCode = countryValue.isEmpty ? nil : countryValue
+        let countryLabel = (c.str(.countryName) ?? c.str(.flagName) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        countryName = countryLabel.isEmpty ? nil : countryLabel
+        let capcodeValue = c.str(.capcode)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        capcode = capcodeValue.isEmpty ? nil : capcodeValue
+    }
+
+    private static func imagePath(from html: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: #"(?i)<img[^>]*src\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']"#),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html) else { return nil }
+        let value = String(html[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.lowercased().hasPrefix("javascript:") else { return nil }
+        return value
+    }
+
+    var countryFlagEmoji: String? {
+        guard let countryCode, countryCode.count == 2,
+              countryCode.unicodeScalars.allSatisfy({ (65...90).contains(Int($0.value)) || (97...122).contains(Int($0.value)) }) else { return nil }
+        let scalars = countryCode.uppercased().unicodeScalars.compactMap { UnicodeScalar(127397 + Int($0.value)) }
+        guard scalars.count == 2 else { return nil }
+        return String(String.UnicodeScalarView(scalars))
     }
 
     var dateText: String {

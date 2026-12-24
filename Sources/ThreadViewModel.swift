@@ -69,7 +69,7 @@ final class ThreadVM: ObservableObject {
         loading = false
     }
 
-    func load(_ ref: ThreadRef) async {
+    func load(_ ref: ThreadRef, forceFullRefresh: Bool = false) async {
         // Не держим старый запрос, если пользователь уже запустил обновление ещё раз.
         threadLoadTask?.cancel()
         threadLoadTask = nil
@@ -149,7 +149,7 @@ final class ThreadVM: ObservableObject {
         }
 
         do {
-            let task = Task { try await API.shared.thread(board: ref.board, num: ref.num) }
+            let task = Task { try await API.shared.thread(board: ref.board, num: ref.num, forceFullRefresh: forceFullRefresh) }
             threadLoadTask = task
             let loaded = try await task.value
             guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
