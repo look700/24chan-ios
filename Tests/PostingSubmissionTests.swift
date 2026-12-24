@@ -92,4 +92,41 @@ final class PostingSubmissionTests: XCTestCase {
         XCTAssertFalse(Backup.allowed("fourChanPostSubmissionUncertain.b.123"))
         XCTAssertFalse(Backup.allowed("draft.b.123"))
     }
+    private func draft(
+        board: String = "b",
+        thread: Int = 123,
+        comment: String = "Текст",
+        files: [Attachment] = []
+    ) -> PostDraft {
+        PostDraft(
+            board: board,
+            thread: thread,
+            name: "",
+            email: "",
+            subject: "",
+            comment: comment,
+            files: files,
+            draftID: nil
+        )
+    }
+
+    func testPostPayloadValidationAcceptsNormalTextAndKnownAttachment() throws {
+        let file = Attachment(name: "a1b2c3d4e5.jpg", mime: "image/jpeg", data: Data([1, 2, 3]))
+        XCTAssertNoThrow(try PostingAPI.validateDraft(draft(files: [file])))
+    }
+
+    func testPostPayloadValidationRejectsInvalidBoardAndHeaderInjectionFilename() {
+        XCTAssertThrowsError(try PostingAPI.validateDraft(draft(board: "b\\r\\nX-Evil: 1")))
+        let unsafe = Attachment(name: "photo.jpg\\r\\nX-Evil: 1", mime: "image/jpeg", data: Data([1]))
+        XCTAssertThrowsError(try PostingAPI.validateDraft(draft(files: [unsafe])))
+    }
+
+    func testPostPayloadValidationRejectsUnknownMIMEAndEmptyContent() {
+        let unknown = Attachment(name: "file.bin", mime: "application/octet-stream", data: Data([1]))
+        XCTAssertThrowsError(try PostingAPI.validateDraft(draft(files: [unknown])))
+        let empty = Attachment(name: "empty.jpg", mime: "image/jpeg", data: Data())
+        XCTAssertThrowsError(try PostingAPI.validateDraft(draft(files: [empty])))
+        XCTAssertThrowsError(try PostingAPI.validateDraft(draft(comment: "  ")))
+    }
+
 }
