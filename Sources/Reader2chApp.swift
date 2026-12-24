@@ -142,6 +142,10 @@ struct RootView: View {
                     .id(tab)
             }
         }
+        // До первой активации вкладки её содержимое намеренно пустое.
+        // Явно занимаем всё доступное пространство, чтобы ZStack не схлопнулся
+        // и safeAreaInset не разместил нижнюю панель посреди экрана.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
