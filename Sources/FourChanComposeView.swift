@@ -197,7 +197,7 @@ struct FourChanComposeView: View {
                             }
                             .disabled(isSubmitting)
                         }
-                        if submissionNeedsReview {
+                        if submissionNeedsReview && !isSubmitting {
                             Section("Проверка отправки") {
                                 Button("Пост найден — закрыть черновик", role: .destructive) {
                                     UserDefaults.standard.removeObject(forKey: "fourChanPostSubmissionUncertain.\(board).\(thread)")
@@ -213,6 +213,7 @@ struct FourChanComposeView: View {
                                     submissionMessage = "Проверка завершена. Повторная отправка разблокирована."
                                     NotificationCenter.default.post(name: .fourChanPostingAllowRetry, object: nil)
                                 }
+                                .disabled(isLoading)
                                 .disabled(isLoading)
                             }
                         }
