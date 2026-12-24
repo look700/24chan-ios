@@ -190,15 +190,6 @@ final class API {
         writeCacheIfLatest(requestID, for: "boards:\(source)", category: "boards", key: source, data: data)
     }
 
-    /// Последний успешно загруженный список досок для офлайн-режима.
-    func cachedBoards(isFourChan: Bool) -> [Board]? {
-        let source = isFourChan ? "4chan" : "2ch"
-        guard let data = DiskCache.read("boards", key: source),
-              let boards = try? JSONDecoder().decode([Board].self, from: data),
-              !boards.isEmpty else { return nil }
-        return boards
-    }
-
     /// Офлайн-список досок может содержать много записей: не читаем файл
     /// и не декодируем JSON на главном потоке при сетевой ошибке.
     func cachedBoardsAsync(isFourChan: Bool) async -> [Board]? {
@@ -428,14 +419,6 @@ final class API {
         let threads = try decode(CatalogResponse.self, from: d, what: "каталог \(board)").threads
         writeCacheIfLatest(requestID, for: "catalog:\(cacheKey)", category: "catalog", key: cacheKey, data: d)
         return threads
-    }
-
-    /// Синхронный вариант для фоновых вызывающих участков.
-    func cachedCatalog(board: String, byNum: Bool) -> [CatalogThread]? {
-        let file = byNum ? "catalog_num.json" : "catalog.json"
-        let cacheKey = cacheStorageKey(board: board, resource: file)
-        guard let d = DiskCache.read("catalog", key: cacheKey) else { return nil }
-        return try? JSONDecoder().decode(CatalogResponse.self, from: d).threads
     }
 
     /// Чтение и JSON-декодирование кэшированного каталога вне главного потока.
@@ -732,17 +715,6 @@ final class API {
               let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
               let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
         return posts
-    }
-
-    /// Сохранённая копия треда: сначала ищем в постоянном архиве, затем в обычном кэше.
-    func cachedThread(board: String, num: Int) -> [Post]? {
-        cachedArchivedThread(board: board, num: num) ?? {
-            let cacheKey = cacheStorageKey(board: board, resource: String(num))
-            guard let d = DiskCache.read("threads", key: cacheKey),
-                  let decoded = try? JSONDecoder().decode(ThreadResponse.self, from: d),
-                  let posts = decoded.threads.first?.posts, !posts.isEmpty else { return nil }
-            return posts
-        }()
     }
 
     /// Офлайн-снимок треда может быть большим: читаем и декодируем его на utility-потоке.

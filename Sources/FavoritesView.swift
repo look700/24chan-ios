@@ -169,7 +169,7 @@ struct FavoritesView: View {
                     }
                     .onDelete { offsets in
                         let ids = Set(offsets.compactMap { displayedBoards.indices.contains($0) ? displayedBoards[$0].id : nil })
-                        store.favBoards.removeAll { ids.contains($0) }
+                        store.removeFavoriteBoards(ids)
                     }
                 } header: { Text("Ваши доски") }
             }

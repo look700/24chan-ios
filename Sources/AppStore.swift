@@ -48,6 +48,26 @@ enum BookmarkFolderAssignmentCleanup {
     }
 }
 
+enum FavoriteBoardGroupCleanup {
+    static func normalizedName(_ rawName: String) -> String? {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return String(trimmed.prefix(40))
+    }
+
+    static func validated(
+        _ assignments: [String: String],
+        favoriteBoardIDs: Set<String>,
+        groupNames: Set<String>
+    ) -> [String: String] {
+        assignments.filter { favoriteBoardIDs.contains($0.key) && groupNames.contains($0.value) }
+    }
+
+    static func removing(_ assignments: [String: String], boardIDs: Set<String>) -> [String: String] {
+        assignments.filter { !boardIDs.contains($0.key) }
+    }
+}
+
 struct FavThread: Codable, Hashable, Identifiable, Sendable {
     let board: String
     let num: Int
@@ -178,10 +198,19 @@ final class AppStore: ObservableObject {
         savedSearches = AppStore.load("savedSearches", [SavedSearch]())
         favoriteBoardGroups = AppStore.load("favoriteBoardGroups", [String: String]())
         favoriteGroupNames = AppStore.load("favoriteGroupNames", [String]())
+        let loadedFavoriteBoardGroups = favoriteBoardGroups
+        favoriteBoardGroups = FavoriteBoardGroupCleanup.validated(
+            favoriteBoardGroups,
+            favoriteBoardIDs: Set(favBoards),
+            groupNames: Set(favoriteGroupNames)
+        )
         isReloading = false
 
         if bookmarkFolderAssignments != loadedFolderAssignments {
             AppStore.save(bookmarkFolderAssignments, "bookmarkFolderAssignments")
+        }
+        if favoriteBoardGroups != loadedFavoriteBoardGroups {
+            AppStore.save(favoriteBoardGroups, "favoriteBoardGroups")
         }
 
         // Очередь последовательная: новая закладочная версия записывается
@@ -232,10 +261,9 @@ final class AppStore: ObservableObject {
     }
 
     func createFavoriteGroup(_ rawName: String) {
-        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty,
+        guard let name = FavoriteBoardGroupCleanup.normalizedName(rawName),
               !favoriteGroupNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else { return }
-        favoriteGroupNames.append(String(name.prefix(40)))
+        favoriteGroupNames.append(name)
     }
 
     func assignFavoriteBoard(_ board: String, to group: String?) {
@@ -258,9 +286,16 @@ final class AppStore: ObservableObject {
     func toggleFavBoard(_ id: String) {
         if let i = favBoards.firstIndex(of: id) {
             favBoards.remove(at: i)
+            favoriteBoardGroups.removeValue(forKey: id)
         } else {
             favBoards.append(id)
         }
+    }
+
+    func removeFavoriteBoards(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        favBoards.removeAll { ids.contains($0) }
+        favoriteBoardGroups = FavoriteBoardGroupCleanup.removing(favoriteBoardGroups, boardIDs: ids)
     }
 
     // Закрепления разделены по источникам: одинаковые ID досок 2ch и 4chan не конфликтуют.
