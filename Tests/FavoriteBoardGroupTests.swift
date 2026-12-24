@@ -40,6 +40,39 @@ final class FavoriteBoardGroupTests: XCTestCase {
         XCTAssertEqual(result, ["b": "Игры"])
     }
 
+    func testReloadMigratesLegacyFavoriteGroupNamesAndAssignments() throws {
+        let defaults = UserDefaults.standard
+        let keys = ["favBoards", "favoriteGroupNames", "favoriteBoardGroups"]
+        let previous = Dictionary(uniqueKeysWithValues: keys.map { ($0, defaults.data(forKey: $0)) })
+        let prefix = String(repeating: "я", count: 40)
+        defer {
+            for key in keys {
+                if let value = previous[key] ?? nil { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+            AppStore.shared.reload()
+            AppStore.flushPersistence()
+        }
+
+        defaults.set(try JSONEncoder().encode(["b", "vg"]), forKey: "favBoards")
+        defaults.set(
+            try JSONEncoder().encode([prefix + " первая", prefix + " вторая", "Игры", "игры"]),
+            forKey: "favoriteGroupNames"
+        )
+        defaults.set(
+            try JSONEncoder().encode(["b": prefix + " вторая", "vg": "игры", "missing": "Игры"]),
+            forKey: "favoriteBoardGroups"
+        )
+
+        AppStore.shared.reload()
+        AppStore.flushPersistence()
+
+        XCTAssertEqual(AppStore.shared.favoriteGroupNames, [prefix, "Игры"])
+        XCTAssertEqual(AppStore.shared.favoriteBoardGroups, ["b": prefix, "vg": "Игры"])
+        let persistedNames = try XCTUnwrap(defaults.data(forKey: "favoriteGroupNames"))
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: persistedNames), [prefix, "Игры"])
+    }
+
     func testRemovingFavoriteBoardsAlsoRemovesTheirGroupAssignments() {
         let assignments = ["b": "Игры", "vg": "Творчество", "a": "Игры"]
         XCTAssertEqual(
