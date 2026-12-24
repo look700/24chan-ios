@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 enum Backup {
     private static let skipPrefixes = [
         "Apple", "NS", "AK", "com.apple", "INNext", "PK", "WebKit", "_", "MetricKit",
-        "PayloadDecoded", "AddingEmojiKeybordHandled", "draft."
+        "PayloadDecoded", "AddingEmojiKeybordHandled", "draft.", "fourChanDraft."
     ]
     /// Эти ключи не переносим: сессию сайта и журнал.
     private static let skipKeys: Set<String> = [
