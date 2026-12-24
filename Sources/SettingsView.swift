@@ -361,7 +361,7 @@ private struct SettingsCategoryView: View {
                     TextField("Имя по умолчанию", text: $postName)
                     Toggle("Удалять EXIF и геотеги из картинок", isOn: $stripMetadata)
                     if passLoggedIn {
-                        Label("Пасскод активен", systemImage: "checkmark.seal")
+                        Label("Пасскод сохранён", systemImage: "checkmark.seal")
                         Button(passBusy ? "Проверяю сессию…" : "Проверить сессию") {
                             Task {
                                 passBusy = true

@@ -275,9 +275,8 @@ actor ComposeDraftStore {
     }
 
     func clearAll() throws {
+        let root = try rootURL()
+        try FileManager.default.removeItem(at: root)
         UserDefaults.standard.removeObject(forKey: indexKey)
-        if let root = try? rootURL() {
-            try? FileManager.default.removeItem(at: root)
-        }
     }
 }

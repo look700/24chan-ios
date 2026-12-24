@@ -200,11 +200,18 @@ enum PostingAPI {
     /// Проверяет именно серверную сессию, а не локальный флаг в настройках.
     /// При активном пасскоде сервер выдаёт режим без CAPTCHA.
     static func passSessionIsActive() async throws -> Bool {
-        switch try await begin() {
-        case .noCaptcha:
-            return true
-        case .captcha:
-            return false
+        do {
+            switch try await begin() {
+            case .noCaptcha:
+                return true
+            case .captcha:
+                return false
+            }
+        } catch {
+            if error.localizedDescription.contains("Пасскод истёк") {
+                return false
+            }
+            throw error
         }
     }
 

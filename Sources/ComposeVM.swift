@@ -407,7 +407,8 @@ final class ComposeVM: ObservableObject {
                 if let draftID = d.draftID {
                     try? await ComposeDraftStore.shared.delete(id: draftID)
                 }
-                MyPosts.add(board: d.board, num: number, threadNum: d.thread)
+                let threadNumber = d.thread == 0 ? number : d.thread
+                MyPosts.add(board: d.board, num: number, threadNum: threadNumber)
                 postedNum = number
             case .acceptedWithoutNumber:
                 // Не добавляем фиктивный номер в «Мои посты» и не разрешаем

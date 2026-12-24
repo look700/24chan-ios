@@ -259,6 +259,7 @@ struct ComposeView: View {
         if let record = records.first {
             activeDraftID = record.id
             activeDraftName = record.name
+            UserDefaults.standard.removeObject(forKey: draftKey)
             text = record.text.isEmpty || initialText.isEmpty || record.text.contains(initialText)
                 ? (record.text.isEmpty ? initialText : record.text)
                 : record.text + "\n" + initialText
@@ -397,6 +398,7 @@ struct ComposeView: View {
             draftRestoreInProgress = true
             activeDraftID = nil
             activeDraftName = "Черновик"
+            UserDefaults.standard.removeObject(forKey: draftKey)
             text = ""
             subject = ""
             sage = false
