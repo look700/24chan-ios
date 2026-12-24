@@ -22,6 +22,7 @@ struct FourChanComposeView: View {
     @State private var isSubmitting = false
     @State private var submissionNeedsReview: Bool
     @State private var showCloseWarning = false
+    @State private var draftSaveTask: Task<Void, Never>?
     @AppStorage("fourChanPostName") private var defaultName = ""
 
     init(board: String, thread: Int, initialText: String, onPosted: @escaping (Int) -> Void) {
@@ -255,7 +256,20 @@ struct FourChanComposeView: View {
         } message: {
             Text("Текст, имя и тема сохранятся. После повторного открытия файлы нужно будет выбрать заново.")
         }
+        .onChange(of: draft) { updatedDraft in
+            draftSaveTask?.cancel()
+            draftSaveTask = Task {
+                do {
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                FourChanDraftStore.save(updatedDraft, board: "4:\(board)", thread: thread)
+            }
+        }
         .onDisappear {
+            draftSaveTask?.cancel()
             FourChanDraftStore.save(draft, board: "4:\(board)", thread: thread)
         }
     }
