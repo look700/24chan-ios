@@ -118,7 +118,9 @@ actor ComposeDraftStore {
         // Черновики исключены из iCloud/iTunes backup: индекс и вложения
         // одинаково чувствительны и не должны расходиться по политикам хранения.
         do {
-            try root.setResourceValue(true, forKey: .isExcludedFromBackupKey)
+            var resourceValues = URLResourceValues()
+            resourceValues.isExcludedFromBackup = true
+            try root.setResourceValues(resourceValues)
         } catch {
             throw ComposeDraftStoreError.fileWrite(
                 "Не удалось исключить черновики из резервного копирования: \(error.localizedDescription)"
