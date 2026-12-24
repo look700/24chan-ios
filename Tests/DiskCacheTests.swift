@@ -170,9 +170,9 @@ final class DiskCacheTests: XCTestCase {
     }
 
     func testWriteFileRejectsEmptySource() throws {
-        let key = "disk-cache-empty-source-\\(UUID().uuidString)"
+        let key = "disk-cache-empty-source-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-empty-\\(UUID().uuidString).tmp")
+            .appendingPathComponent("reader2ch-empty-\(UUID().uuidString).tmp")
         XCTAssertTrue(FileManager.default.createFile(atPath: source.path, contents: Data()))
         defer {
             try? FileManager.default.removeItem(at: source)
@@ -184,9 +184,9 @@ final class DiskCacheTests: XCTestCase {
     }
 
     func testWriteFileReplacesExistingEmptyCacheEntry() throws {
-        let key = "disk-cache-empty-replace-\\(UUID().uuidString)"
+        let key = "disk-cache-empty-replace-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-valid-\\(UUID().uuidString).tmp")
+            .appendingPathComponent("reader2ch-valid-\(UUID().uuidString).tmp")
         let payload = Data("valid-media-payload".utf8)
         try payload.write(to: source)
         defer {
