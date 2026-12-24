@@ -371,12 +371,15 @@ struct MediaViewer: View {
                 }
             }
             Spacer()
-            if state.postNumbers.indices.contains(index), state.onOpenPost != nil {
+            if state.postNumbers.indices.contains(index),
+               state.postNumbers[index] > 0,
+               state.onOpenPost != nil {
                 Button {
                     let target = state.postNumbers[index]
                     onClose(true)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                        state.onOpenPost?(target)
+                        let origin = state.origins.indices.contains(index) ? state.origins[index] : nil
+                        state.onOpenPost?(target, origin)
                     }
                 } label: {
                     Image(systemName: "arrow.uturn.backward")

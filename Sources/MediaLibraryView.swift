@@ -734,13 +734,27 @@ struct MediaLibraryView: View {
             let files = displayed.map(\.file)
             let localURLs = displayed.map { $0.localURL }
             let origins = displayed.map(\.origin)
+            let postNumbers = displayed.map { $0.origin?.postNumber ?? 0 }
             let startIndex = displayed.firstIndex(where: { $0.id == entry.id }) ?? 0
             ViewerPresenter.present(
                 ViewerState(
                     files: files,
                     index: startIndex,
+                    postNumbers: postNumbers,
                     origins: origins,
-                    localURLs: localURLs
+                    localURLs: localURLs,
+                    onOpenPost: { postNumber, origin in
+                        guard let origin else { return }
+                        sheet = .thread(MediaLibraryThreadDestination(
+                            ref: ThreadRef(
+                                board: origin.board,
+                                num: origin.threadNumber,
+                                title: origin.threadTitle,
+                                targetPost: postNumber,
+                                isOffline: origin.isDownloaded
+                            )
+                        ))
+                    }
                 )
             )
         } label: {
@@ -858,7 +872,7 @@ struct MediaLibraryView: View {
                     postNumbers: postNumbers,
                     origins: origins,
                     localURLs: localURLs,
-                    onOpenPost: { postNumber in
+                    onOpenPost: { postNumber, _ in
                         sheet = .thread(MediaLibraryThreadDestination(
                             ref: ThreadRef(
                                 board: source.board,

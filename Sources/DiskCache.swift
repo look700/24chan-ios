@@ -115,14 +115,24 @@ enum DiskCache {
         guard allowPrivacyRead || !PrivacyMode.isEnabled else { return nil }
         let name = fileName(key)
         let url = folder(bucket).appendingPathComponent(name)
-        if let data = try? Data(contentsOf: url, options: .mappedIfSafe) { return data }
+        if isNonEmptyRegularFile(at: url),
+           let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+           !data.isEmpty {
+            return data
+        }
+        if isZeroByteRegularFile(at: url) { try? FileManager.default.removeItem(at: url) }
 
         // Однократно переносим старые снимки из Caches в постоянное хранилище,
         // чтобы обновление приложения не уничтожало уже накопленные офлайн-копии.
         guard persistentBuckets.contains(bucket) else { return nil }
         let legacyURL = cacheRoot.appendingPathComponent(bucket, isDirectory: true)
             .appendingPathComponent(name)
-        guard let legacyData = try? Data(contentsOf: legacyURL, options: .mappedIfSafe) else { return nil }
+        guard isNonEmptyRegularFile(at: legacyURL),
+              let legacyData = try? Data(contentsOf: legacyURL, options: .mappedIfSafe),
+              !legacyData.isEmpty else {
+            if isZeroByteRegularFile(at: legacyURL) { try? FileManager.default.removeItem(at: legacyURL) }
+            return nil
+        }
         write(bucket, key: key, data: legacyData)
         return legacyData
     }
@@ -219,6 +229,14 @@ enum DiskCache {
         maintenanceLock.unlock()
         if needsPrune { prune(bucket, maxBytes: maxBytes) }
         return true
+    }
+
+    private static func isZeroByteRegularFile(at url: URL) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let type = attributes[.type] as? FileAttributeType,
+              type == .typeRegular,
+              let size = attributes[.size] as? NSNumber else { return false }
+        return size.int64Value == 0
     }
 
     /// Файл кэша считается пригодным только если это обычный файл с содержимым.

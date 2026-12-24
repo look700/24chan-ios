@@ -201,4 +201,13 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: cached), payload)
     }
 
+
+    func testReadTreatsEmptyRegularFileAsMissing() {
+        let key = "disk-cache-empty-read-\(UUID().uuidString)"
+        XCTAssertTrue(DiskCache.write("img", key: key, data: Data()))
+        XCTAssertNil(DiskCache.read("img", key: key))
+        XCTAssertNil(DiskCache.localURL("img", key: key))
+        DiskCache.remove("img", key: key)
+    }
+
 }

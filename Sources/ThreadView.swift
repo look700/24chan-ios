@@ -906,7 +906,7 @@ struct ThreadView: View {
             isOffline: ref.isOffline,
             postNumbers: postNumbers,
             origins: origins,
-            onOpenPost: scrollTo
+            onOpenPost: { postNumber, _ in scrollTo(postNumber) }
         )
     }
 
