@@ -35,10 +35,6 @@ struct BookmarkFolder: Codable, Hashable, Identifiable, Sendable {
 }
 
 enum BookmarkFolderAssignmentCleanup {
-    static func isUnique(_ name: String, among names: [String]) -> Bool {
-        !names.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
-    }
-
     static func validated(
         _ assignments: [String: String],
         bookmarkIDs: Set<String>,
@@ -53,6 +49,10 @@ enum BookmarkFolderAssignmentCleanup {
 }
 
 enum FavoriteBoardGroupCleanup {
+    static func isUnique(_ name: String, among names: [String]) -> Bool {
+        !names.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
     static func normalizedName(_ rawName: String) -> String? {
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
