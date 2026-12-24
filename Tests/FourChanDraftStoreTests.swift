@@ -51,4 +51,20 @@ final class FourChanDraftStoreTests: XCTestCase {
         defaults.set(false, forKey: "paranoia")
         XCTAssertNil(FourChanDraftStore.load(board: board, thread: thread))
     }
+    func testSavingEmptyDraftClearsOnlyItsOwnKey() {
+        let board = "empty-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
+        let thread = 987654323
+        FourChanDraftStore.save(
+            FourChanComposeDraft(text: "Старый текст", name: "", subject: ""),
+            board: board,
+            thread: thread
+        )
+        FourChanDraftStore.save(
+            FourChanComposeDraft(text: "", name: "", subject: ""),
+            board: board,
+            thread: thread
+        )
+        XCTAssertNil(FourChanDraftStore.load(board: board, thread: thread))
+    }
+
 }
