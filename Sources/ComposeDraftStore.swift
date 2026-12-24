@@ -97,7 +97,13 @@ actor ComposeDraftStore {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: nil)
         // Черновики исключены из iCloud/iTunes backup: индекс и вложения
         // одинаково чувствительны и не должны расходиться по политикам хранения.
-        try? root.setResourceValue(true, forKey: .isExcludedFromBackupKey)
+        do {
+            try root.setResourceValue(true, forKey: .isExcludedFromBackupKey)
+        } catch {
+            throw ComposeDraftStoreError.fileWrite(
+                "Не удалось исключить черновики из резервного копирования: \(error.localizedDescription)"
+            )
+        }
         return root
     }
 
@@ -114,17 +120,45 @@ actor ComposeDraftStore {
     }
 
     func records(board: String, thread: Int) -> [ComposeSavedDraft] {
-        readRecords()
+        let records = readRecords()
+        cleanupOrphanedFolders(keeping: records)
+        return records
             .filter { $0.board == board && $0.thread == thread }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 
     func count() -> Int {
-        readRecords().count
+        let records = readRecords()
+        cleanupOrphanedFolders(keeping: records)
+        return records.count
     }
 
     func totalAttachmentBytes() -> Int {
-        readRecords().reduce(0) { $0 + $1.totalAttachmentBytes }
+        let records = readRecords()
+        cleanupOrphanedFolders(keeping: records)
+        return records.reduce(0) { $0 + $1.totalAttachmentBytes }
+    }
+
+    /// Удаляет каталоги, оставшиеся после аварийного завершения приложения
+    /// между удалением записи из индекса и удалением файлов. Повреждённый
+    /// индекс не трактуем как пустой: в этом случае ничего не удаляем.
+    private func cleanupOrphanedFolders(keeping records: [ComposeSavedDraft]) {
+        if let data = defaults.data(forKey: indexKey),
+           (try? JSONDecoder().decode([ComposeSavedDraft].self, from: data)) == nil {
+            return
+        }
+        guard let root = try? rootURL(),
+              let folders = try? FileManager.default.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey]
+              ) else { return }
+        let retainedIDs = Set(records.map(\.id))
+        for folder in folders {
+            guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey]),
+                  values.isDirectory == true,
+                  !retainedIDs.contains(folder.lastPathComponent) else { continue }
+            try? FileManager.default.removeItem(at: folder)
+        }
     }
 
     func create(board: String, thread: Int, name: String) throws -> ComposeSavedDraft {
@@ -148,6 +182,7 @@ actor ComposeDraftStore {
         attachments: [Attachment]
     ) throws -> ComposeSavedDraft {
         var records = readRecords()
+        cleanupOrphanedFolders(keeping: records)
         let identifier = id ?? UUID().uuidString
         let existing = records.first(where: { $0.id == identifier })
         if let existing, (existing.board != board || existing.thread != thread) {

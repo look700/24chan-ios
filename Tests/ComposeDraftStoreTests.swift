@@ -85,4 +85,19 @@ final class ComposeDraftStoreTests: XCTestCase {
         XCTAssertEqual(count, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
+    func testOrphanedDraftFoldersAreCleanedWithoutTouchingIndexedDrafts() async throws {
+        let (store, defaults, root, suite) = try makeStore()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let orphan = root.appendingPathComponent("orphan-folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: orphan.appendingPathComponent("orphan.bin"))
+
+        let count = await store.count()
+        XCTAssertEqual(count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+    }
+
 }
