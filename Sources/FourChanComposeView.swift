@@ -14,6 +14,7 @@ struct FourChanComposeView: View {
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var postedNumber: Int?
+    @AppStorage("fourChanPostName") private var defaultName = ""
 
     private var pageURL: URL? {
         let path = thread == 0
@@ -33,6 +34,7 @@ struct FourChanComposeView: View {
                         url: pageURL,
                         board: board,
                         initialText: initialText,
+                        defaultName: defaultName,
                         isLoading: $isLoading,
                         loadError: $loadError,
                         onPosted: { number in
@@ -114,6 +116,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
     let url: URL
     let board: String
     let initialText: String
+    let defaultName: String
     @Binding var isLoading: Bool
     @Binding var loadError: String?
     let onPosted: (Int) -> Void
@@ -186,13 +189,18 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 didPrefill = true
                 prefillInitialText(in: webView)
             }
-            guard submissionInProgress, !didReportSuccess,
-                  let url = webView.url,
-                  url.host?.lowercased() == "boards.4chan.org" else { return }
+            guard submissionInProgress, !didReportSuccess, let url = webView.url else { return }
+            guard url.host?.lowercased() == "boards.4chan.org" else {
+                submissionInProgress = false
+                return
+            }
 
             let parts = url.path.split(separator: "/")
             guard parts.count >= 3, parts[0] == Substring(parent.board), parts[1] == "thread",
-                  let number = Int(parts[2]) else { return }
+                  let number = Int(parts[2]) else {
+                submissionInProgress = false
+                return
+            }
 
             didReportSuccess = true
             submissionInProgress = false
@@ -200,21 +208,43 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         }
 
         private func prefillInitialText(in webView: WKWebView) {
-            guard !parent.initialText.isEmpty,
-                  let data = try? JSONSerialization.data(withJSONObject: [parent.initialText]),
+            let name = parent.defaultName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !parent.initialText.isEmpty || !name.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: [parent.initialText, name]),
                   let encoded = String(data: data, encoding: .utf8) else { return }
             let script = """
             (() => {
               const values = \(encoded);
+              const initialText = values[0];
+              const defaultName = values[1];
               const apply = () => {
-                const field = document.querySelector('textarea[name="com"], textarea#com');
-                if (!field || field.dataset.reader2chPrefilled === '1') return Boolean(field);
-                field.value = values[0];
-                field.dataset.reader2chPrefilled = '1';
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-                field.dispatchEvent(new Event('change', { bubbles: true }));
-                field.focus();
-                return true;
+                let complete = true;
+                if (initialText) {
+                  const field = document.querySelector('textarea[name="com"], textarea#com');
+                  if (!field) {
+                    complete = false;
+                  } else if (field.dataset.reader2chPrefilled !== '1') {
+                    field.value = initialText;
+                    field.dataset.reader2chPrefilled = '1';
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                    field.dispatchEvent(new Event('change', { bubbles: true }));
+                    field.focus();
+                  }
+                }
+                if (defaultName) {
+                  const nameField = document.querySelector('input[name="name"]');
+                  if (!nameField) {
+                    complete = false;
+                  } else {
+                    const currentName = nameField.value.trim().toLowerCase();
+                    if (!currentName || currentName === 'anonymous') {
+                      nameField.value = defaultName;
+                      nameField.dispatchEvent(new Event('input', { bubbles: true }));
+                      nameField.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                  }
+                }
+                return complete;
               };
               if (apply()) return;
               const observer = new MutationObserver(() => {
@@ -239,7 +269,27 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             parent.isLoading = false
             let nsError = error as NSError
             guard nsError.code != NSURLErrorCancelled else { return }
-            parent.loadError = error.localizedDescription
+            submissionInProgress = false
+
+            guard let urlError = error as? URLError else {
+                parent.loadError = "Не удалось загрузить страницу 4chan: \(error.localizedDescription)"
+                return
+            }
+            switch urlError.code {
+            case .notConnectedToInternet:
+                parent.loadError = "Нет подключения к интернету. Проверьте сеть и повторите попытку."
+            case .timedOut:
+                parent.loadError = "4chan не ответил вовремя. Попробуйте обновить страницу."
+            case .cannotFindHost, .dnsLookupFailed:
+                parent.loadError = "Не удалось найти сервер 4chan. Проверьте подключение или DNS."
+            case .cannotConnectToHost, .networkConnectionLost, .cannotLoadFromNetwork:
+                parent.loadError = "Не удалось подключиться к 4chan. Проверьте сеть и повторите попытку."
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+                 .serverCertificateNotYetValid:
+                parent.loadError = "Не удалось установить защищённое соединение с 4chan."
+            default:
+                parent.loadError = "Ошибка загрузки 4chan: \(urlError.localizedDescription)"
+            }
         }
 
         /// Окна, запрошенные страницей (включая CAPTCHA), открываем в той же сессии.
@@ -255,7 +305,8 @@ private struct FourChanPostingWebView: UIViewRepresentable {
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             parent.isLoading = false
-            parent.loadError = "Встроенная страница 4chan была перезапущена iOS. Обновите её, чтобы продолжить; сохранённая сессия останется доступна."
+            submissionInProgress = false
+            parent.loadError = "Встроенная страница 4chan была перезапущена iOS. Обновите её. Если перед сбоем вы нажали «Отправить», сначала проверьте тред, чтобы случайно не опубликовать дубликат."
         }
 
         private func topPresenter(for webView: WKWebView) -> UIViewController? {
