@@ -33,15 +33,12 @@ private struct SettingsCategoryView: View {
     @AppStorage("videoInline") private var videoInline = false
     @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
-    @AppStorage("hideFavBoards") private var hideFavBoards = false
     @AppStorage("slowConnection") private var slowConnection = false
     @AppStorage("hideTopBar") private var hideTopBar = true
     @AppStorage("paranoia") private var paranoia = false
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("disableAnimations") private var disableAnimations = false
     @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
-    @State private var cacheSize = 0
-    @State private var clearingCache = false
     @AppStorage("postName") private var postName = ""
     @AppStorage("passLoggedIn") private var passLoggedIn = false
     @State private var passcode = ""
@@ -99,14 +96,6 @@ private struct SettingsCategoryView: View {
                     Stepper("Колонок в сетке: \(catalogColumns)", value: $catalogColumns, in: 2...4)
                 }
 
-                Section("Нижняя панель") {
-                    NavigationLink {
-                        TabOrderSettingsView()
-                    } label: {
-                        Label("Порядок вкладок", systemImage: "arrow.left.arrow.right")
-                    }
-                }
-
                 Section {
                     Toggle("Раскрывать картинки в тредах", isOn: $expandThreads)
                     Toggle("Раскрывать картинки в ветках ответов", isOn: $expandPosts)
@@ -125,10 +114,6 @@ private struct SettingsCategoryView: View {
                     Text("Медиа")
                 } footer: {
                     Text("Раскрытые картинки грузят полные файлы, это расходует трафик. В ленте играют только mp4/mov, остальные форматы открываются в просмотрщике. При включённой настройке каждое новое видео запускается без звука; его можно включить вручную в плеере.")
-                }
-
-                Section("Избранные доски") {
-                    Toggle("Не показывать избранные доски вверху списка", isOn: $hideFavBoards)
                 }
 
                 }
@@ -218,28 +203,6 @@ private struct SettingsCategoryView: View {
                     } label: {
                         Label("Управление хранилищем", systemImage: "externaldrive")
                     }
-                    Button {
-                        guard !clearingCache else { return }
-                        clearingCache = true
-                        Task { @MainActor in
-                            let remainingSize = await Task.detached(priority: .utility) {
-                                ImageCache.shared.removeAllObjects()
-                                URLCache.shared.removeAllCachedResponses()
-                                DiskCache.clear()
-                                return DiskCache.clearableSize()
-                            }.value
-                            cacheSize = remainingSize
-                            clearingCache = false
-                            info = "Временный кэш очищен. Офлайн-архивы сохранены."
-                        }
-                    } label: {
-                        if clearingCache {
-                            Label("Очищаю кэш…", systemImage: "hourglass")
-                        } else {
-                            Text("Очистить кэш (\(DiskCache.sizeText(cacheSize)))")
-                        }
-                    }
-                    .disabled(clearingCache)
                     Button(role: .destructive) {
                         confirmDeleteAllDownloads = true
                     } label: {
@@ -253,16 +216,6 @@ private struct SettingsCategoryView: View {
                         }
                     }
                     .disabled(isClearingDownloads || (offlineArchive.entries.isEmpty && offlineDownloads.activeCount == 0))
-                    if !disableHistory {
-                        Button("Очистить историю") {
-                            store.history = []
-                            info = "История очищена"
-                        }
-                    } else {
-                        Text("История отключена и не сохраняется.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                     Button("Сбросить отметки прочтения", role: .destructive) {
                         ReadStore.shared.clear()
                         info = "Отметки прочтения сброшены"
@@ -400,12 +353,6 @@ private struct SettingsCategoryView: View {
                     info = "Не удалось открыть файл: \(e.localizedDescription)"
                 }
             }
-            .onAppear {
-                Task {
-                    let size = await Task.detached { DiskCache.clearableSize() }.value
-                    cacheSize = size
-                }
-            }
             .confirmationDialog(
                 "Удалить все скачанные треды?",
                 isPresented: $confirmDeleteAllDownloads,
@@ -455,6 +402,20 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Навигация") {
+                    NavigationLink {
+                        TabOrderSettingsView()
+                    } label: {
+                        Label("Нижняя панель и разделы", systemImage: "square.grid.2x2")
+                    }
+                }
+                Section("Медиатека") {
+                    NavigationLink {
+                        MediaLibrarySettingsView()
+                    } label: {
+                        Label("Отображение и поведение", systemImage: "photo.on.rectangle.angled")
+                    }
+                }
                 Section("Интерфейс") {
                     NavigationLink {
                         SettingsCategoryView(category: .appearance)
@@ -467,13 +428,6 @@ struct SettingsView: View {
                         SettingsCategoryView(category: .privacy)
                     } label: {
                         Label("Автообновление, фильтры и защита", systemImage: "hand.raised")
-                    }
-                }
-                Section("Медиатека") {
-                    NavigationLink {
-                        MediaLibrarySettingsView()
-                    } label: {
-                        Label("Разделы, сортировка и отображение", systemImage: "square.stack.3d.up")
                     }
                 }
                 Section("Данные и помощь") {
@@ -514,6 +468,15 @@ struct MediaLibrarySettingsView: View {
         }
     }
 
+    private func normalizeDefaultSection() {
+        if !showSavedSection && !showDownloadedThreadsSection && !showCacheSection {
+            showSavedSection = true
+        }
+        guard !visibleSections.contains(where: { $0.rawValue == defaultSectionRaw }),
+              let first = visibleSections.first else { return }
+        defaultSectionRaw = first.rawValue
+    }
+
     private var defaultSectionSelection: Binding<String> {
         Binding(
             get: { defaultSectionRaw },
@@ -526,15 +489,6 @@ struct MediaLibrarySettingsView: View {
 
     private var defaultSortSelection: Binding<String> {
         Binding(get: { defaultSortRaw }, set: { defaultSortRaw = $0 })
-    }
-
-    private func normalizeDefaultSection() {
-        if !showSavedSection && !showDownloadedThreadsSection && !showCacheSection {
-            showSavedSection = true
-        }
-        guard !visibleSections.contains(where: { $0.rawValue == defaultSectionRaw }),
-              let first = visibleSections.first else { return }
-        defaultSectionRaw = first.rawValue
     }
 
     private func resetSettings() {
@@ -552,19 +506,6 @@ struct MediaLibrarySettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Скачанные", isOn: $showSavedSection)
-                    .disabled(showSavedSection && !showDownloadedThreadsSection && !showCacheSection)
-                Toggle("Скачанные треды", isOn: $showDownloadedThreadsSection)
-                    .disabled(showDownloadedThreadsSection && !showSavedSection && !showCacheSection)
-                Toggle("Кэш", isOn: $showCacheSection)
-                    .disabled(showCacheSection && !showSavedSection && !showDownloadedThreadsSection)
-            } header: {
-                Text("Видимость разделов")
-            } footer: {
-                Text("Скрытие раздела не удаляет файлы и не очищает данные. Хотя бы один раздел должен оставаться доступным.")
-            }
-
             Section("Открытие медиатеки") {
                 Toggle("Запоминать последний раздел", isOn: $rememberLastSection)
                 if !rememberLastSection {
@@ -605,14 +546,6 @@ struct MediaLibrarySettingsView: View {
                 Text("Отображение")
             } footer: {
                 Text("Настройки влияют только на карточки медиатеки и не меняют отображение вложений в тредах и галерее.")
-            }
-
-            Section("Хранилище") {
-                NavigationLink {
-                    StorageManagementView()
-                } label: {
-                    Label("Управление хранилищем", systemImage: "externaldrive")
-                }
             }
 
             Section {
@@ -687,6 +620,10 @@ struct TabOrderSettingsView: View {
         Set(hiddenTabs.split(separator: ",").map(String.init))
     }
 
+    private func isVisible(_ tab: AppTab) -> Bool {
+        tab == .settings || (!hidden.contains(tab.rawValue) && !(tab == .history && disableHistory))
+    }
+
     var body: some View {
         List {
             Section {
@@ -703,10 +640,10 @@ struct TabOrderSettingsView: View {
                                 .foregroundStyle(.secondary)
                         } else {
                             Toggle("Показывать вкладку \(tab.title)", isOn: Binding(
-                                get: { !hidden.contains(tab.rawValue) && !(tab == .history && disableHistory) },
-                                set: { isVisible in
+                                get: { isVisible(tab) },
+                                set: { value in
                                     var updated = hidden
-                                    if isVisible { updated.remove(tab.rawValue) }
+                                    if value { updated.remove(tab.rawValue) }
                                     else { updated.insert(tab.rawValue) }
                                     hiddenTabs = updated.sorted().joined(separator: ",")
                                 }
@@ -718,11 +655,23 @@ struct TabOrderSettingsView: View {
                     .opacity(tab == .history && disableHistory ? 0.45 : 1)
                 }
                 .onMove(perform: move)
+            } header: {
+                Label("Вкладки", systemImage: "square.grid.2x2")
             } footer: {
-                Text("Отключите переключатель, чтобы убрать вкладку с нижней панели. Настройки всегда остаются доступны. Нажмите «Изменить» и перетащите строки, чтобы поменять порядок вкладок. История также зависит от настройки «Не вести историю».")
+                Text("Все включённые вкладки помещаются на нижнюю панель без пункта «Ещё». Настройки всегда доступны. Порядок меняется перетаскиванием строк.")
+            }
+
+            Section {
+                NavigationLink {
+                    TabSectionsSettingsView()
+                } label: {
+                    Label("Внутренние разделы вкладок", systemImage: "rectangle.3.group")
+                }
+            } footer: {
+                Text("Здесь можно отдельно скрыть ненужные подразделы внутри «Досок», «Избранного», «Тредов», «Истории» и «Медиа».")
             }
         }
-        .navigationTitle("Нижняя панель")
+        .navigationTitle("Навигация")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { EditButton() }
         .onAppear { restoreOrder() }
@@ -731,14 +680,94 @@ struct TabOrderSettingsView: View {
     private func restoreOrder() {
         let saved = storedOrder.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
         var result: [AppTab] = []
-        for tab in saved + AppTab.allCases where !result.contains(tab) {
-            result.append(tab)
-        }
+        for tab in saved + AppTab.allCases where !result.contains(tab) { result.append(tab) }
         order = result
     }
 
     private func move(from source: IndexSet, to destination: Int) {
         order.move(fromOffsets: source, toOffset: destination)
         storedOrder = order.map(\.rawValue).joined(separator: ",")
+    }
+}
+
+struct TabSectionsSettingsView: View {
+    @AppStorage("boardsShowRecent") private var boardsShowRecent = true
+    @AppStorage("boardsShowPinned") private var boardsShowPinned = true
+    @AppStorage("hideFavBoards") private var hideFavBoards = false
+    @AppStorage("favoritesShowBoards") private var favoritesShowBoards = true
+    @AppStorage("favoritesShowCatalog") private var favoritesShowCatalog = true
+    @AppStorage("threadsShowBookmarks") private var threadsShowBookmarks = true
+    @AppStorage("threadsShowDownloaded") private var threadsShowDownloaded = true
+    @AppStorage("historyShowHistory") private var historyShowHistory = true
+    @AppStorage("historyShowMyPosts") private var historyShowMyPosts = true
+    @AppStorage("historyShowReplies") private var historyShowReplies = true
+    @AppStorage("mediaLibraryShowSaved") private var mediaShowSaved = true
+    @AppStorage("mediaLibraryShowDownloadedThreads") private var mediaShowDownloaded = true
+    @AppStorage("mediaLibraryShowCache") private var mediaShowCache = true
+    @AppStorage("disableHistory") private var disableHistory = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Недавние доски", isOn: $boardsShowRecent)
+                Toggle("Закреплённые доски", isOn: $boardsShowPinned)
+                Toggle("Избранные доски", isOn: Binding(
+                    get: { !hideFavBoards },
+                    set: { hideFavBoards = !$0 }
+                ))
+            } header: {
+                Label("Доски", systemImage: "square.grid.2x2")
+            } footer: {
+                Text("Список категорий досок остаётся основным содержимым вкладки.")
+            }
+
+            Section {
+                Toggle("Доски", isOn: $favoritesShowBoards)
+                    .disabled(favoritesShowBoards && !favoritesShowCatalog)
+                Toggle("Каталог тредов", isOn: $favoritesShowCatalog)
+                    .disabled(favoritesShowCatalog && !favoritesShowBoards)
+            } header: {
+                Label("Избранное", systemImage: "star")
+            }
+
+            Section {
+                Toggle("Закладки", isOn: $threadsShowBookmarks)
+                    .disabled(threadsShowBookmarks && !threadsShowDownloaded)
+                Toggle("Скачанные", isOn: $threadsShowDownloaded)
+                    .disabled(threadsShowDownloaded && !threadsShowBookmarks)
+            } header: {
+                Label("Треды", systemImage: "text.book.closed")
+            }
+
+            Section {
+                Toggle("История просмотров", isOn: $historyShowHistory)
+                    .disabled(historyShowHistory && !historyShowMyPosts && !historyShowReplies)
+                Toggle("Мои посты", isOn: $historyShowMyPosts)
+                    .disabled(historyShowMyPosts && !historyShowHistory && !historyShowReplies)
+                Toggle("Ответы", isOn: $historyShowReplies)
+                    .disabled(historyShowReplies && !historyShowHistory && !historyShowMyPosts)
+            } header: {
+                Label("История", systemImage: "clock")
+            } footer: {
+                Text(disableHistory
+                    ? "Сбор истории просмотров выключен глобальной настройкой приватности. Раздел можно оставить скрытым или включить снова."
+                    : "Отключение истории просмотров здесь скрывает только подраздел; настройка приватности отдельно управляет сбором истории.")
+            }
+
+            Section {
+                Toggle("Скачанные", isOn: $mediaShowSaved)
+                    .disabled(mediaShowSaved && !mediaShowDownloaded && !mediaShowCache)
+                Toggle("Скачанные треды", isOn: $mediaShowDownloaded)
+                    .disabled(mediaShowDownloaded && !mediaShowSaved && !mediaShowCache)
+                Toggle("Кэш", isOn: $mediaShowCache)
+                    .disabled(mediaShowCache && !mediaShowSaved && !mediaShowDownloaded)
+            } header: {
+                Label("Медиа", systemImage: "photo.on.rectangle")
+            } footer: {
+                Text("Скрытие разделов не удаляет файлы и не очищает данные.")
+            }
+        }
+        .navigationTitle("Внутренние разделы")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

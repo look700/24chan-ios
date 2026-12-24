@@ -65,6 +65,8 @@ struct BoardsView: View {
     @AppStorage("source") private var source = 0
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("hideFavBoards") private var hideFavBoards = false
+    @AppStorage("boardsShowRecent") private var showRecentBoards = true
+    @AppStorage("boardsShowPinned") private var showPinnedBoards = true
 
     private var visible: [Board] {
         (source == 1 ? vm.fourBoards : vm.boards).filter {
@@ -173,7 +175,7 @@ struct BoardsView: View {
                          : "Не удалось загрузить список досок 4chan. Потяните вниз, чтобы повторить.")
                         .foregroundStyle(.secondary)
                 }
-                if search.isEmpty && !recentBoards.isEmpty {
+                if showRecentBoards && search.isEmpty && !recentBoards.isEmpty {
                     Section {
                         ForEach(recentBoards) { boardRow($0) }
                     } header: {
@@ -185,7 +187,7 @@ struct BoardsView: View {
                         }
                     }
                 }
-                if search.isEmpty && !pinnedBoards.isEmpty {
+                if showPinnedBoards && search.isEmpty && !pinnedBoards.isEmpty {
                     Section("Закреплённые") {
                         ForEach(pinnedBoards) { boardRow($0) }
                             .onMove(perform: movePinned)

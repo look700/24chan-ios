@@ -60,32 +60,63 @@ struct RootView: View {
         return visible.isEmpty ? [.settings] : visible
     }
 
-    @ViewBuilder
-    private func tabContent(for tab: AppTab) -> some View {
+    private func tabContent(for tab: AppTab) -> AnyView {
         switch tab {
-        case .boards: BoardsView()
-        case .favorites: FavoritesView()
-        case .bookmarks: OpenThreadsView()
-        case .media: MediaLibraryView()
-        case .history: HistoryView()
-        case .settings: SettingsView()
+        case .boards: return AnyView(BoardsView())
+        case .favorites: return AnyView(FavoritesView())
+        case .bookmarks: return AnyView(OpenThreadsView())
+        case .media: return AnyView(MediaLibraryView())
+        case .history: return AnyView(HistoryView())
+        case .settings: return AnyView(SettingsView())
         }
     }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            ForEach(orderedTabs) { tab in
-                tabContent(for: tab)
-                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                    .badge(tab == .bookmarks && offlineDownloads.activeCount > 0
-                        ? Text("\(offlineDownloads.activeCount)")
-                        : nil)
-                    .tag(tab)
+        ZStack {
+            ForEach(AppTab.allCases) { tab in
+                RetainedTabContent(isSelected: selectedTab == tab, content: tabContent(for: tab))
+                    .id(tab)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(orderedTabs) { tab in
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        VStack(spacing: 4) {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: tab.symbol)
+                                    .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                                if tab == .bookmarks && offlineDownloads.activeCount > 0 {
+                                    Text("\(offlineDownloads.activeCount)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(4)
+                                        .background(Color.red, in: Circle())
+                                        .offset(x: 9, y: -7)
+                                }
+                            }
+                            Text(tab.title)
+                                .font(.system(size: 9, weight: selectedTab == tab ? .semibold : .regular))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 3)
+            .background(.ultraThinMaterial)
+            .overlay(alignment: .top) { Divider().opacity(0.6) }
+        }
         .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
-        .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
         .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
         .preferredColorScheme(scheme)
         .transaction { t in
@@ -144,6 +175,11 @@ struct RootView: View {
                 selectedTab = orderedTabs.first ?? .settings
             }
         }
+        .onChange(of: tabOrder) { _ in
+            if !orderedTabs.contains(selectedTab) {
+                selectedTab = orderedTabs.first ?? .settings
+            }
+        }
         .onAppear {
             if !orderedTabs.contains(selectedTab) {
                 selectedTab = orderedTabs.first ?? .settings
@@ -164,6 +200,28 @@ struct RootView: View {
     }
 }
 
+private struct RetainedTabContent: View {
+    let isSelected: Bool
+    let content: AnyView
+    @State private var isLoaded = false
+
+    var body: some View {
+        Group {
+            if isLoaded {
+                content
+                    .opacity(isSelected ? 1 : 0)
+                    .allowsHitTesting(isSelected)
+                    .accessibilityHidden(!isSelected)
+            }
+        }
+        .onAppear {
+            if isSelected { isLoaded = true }
+        }
+        .onChange(of: isSelected) { selected in
+            if selected { isLoaded = true }
+        }
+    }
+}
 
 enum AppTab: String, CaseIterable, Identifiable {
     case boards, favorites, media, bookmarks, history, settings

@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum ThreadsSection: String {
+private enum ThreadsSection: String, CaseIterable {
     case bookmarks
     case downloaded
 }
@@ -25,6 +25,23 @@ struct OpenThreadsView: View {
     @State private var folderToRename: BookmarkFolder?
     @State private var renamedFolderName = ""
     @AppStorage("openThreadSort") private var sortMode = 0
+    @AppStorage("threadsShowBookmarks") private var showBookmarksSection = true
+    @AppStorage("threadsShowDownloaded") private var showDownloadedSection = true
+
+    private var visibleSections: [ThreadsSection] {
+        ThreadsSection.allCases.filter { section in
+            section == .bookmarks ? showBookmarksSection : showDownloadedSection
+        }
+    }
+
+    private func normalizeSection() {
+        if !showBookmarksSection && !showDownloadedSection {
+            showBookmarksSection = true
+        }
+        if !visibleSections.contains(section) {
+            section = visibleSections.first ?? .bookmarks
+        }
+    }
 
     private func filtered(activityByID: [String: SavedThreadRecord]) -> [FavThread] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,13 +102,16 @@ struct OpenThreadsView: View {
         let displayedThreads = filtered(activityByID: activityByID)
         return NavigationStack {
             VStack(spacing: 0) {
-                Picker("Раздел тредов", selection: $section) {
-                    Text("Закладки").tag(ThreadsSection.bookmarks)
-                    Text("Скачанные").tag(ThreadsSection.downloaded)
+                if visibleSections.count > 1 {
+                    Picker("Раздел тредов", selection: $section) {
+                        ForEach(visibleSections, id: \.self) { item in
+                            Text(item == .bookmarks ? "Закладки" : "Скачанные").tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
 
                 Group {
                     if section == .bookmarks {
@@ -210,6 +230,9 @@ struct OpenThreadsView: View {
                     }
                 }
             }
+            .onAppear { normalizeSection() }
+            .onChange(of: showBookmarksSection) { _ in normalizeSection() }
+            .onChange(of: showDownloadedSection) { _ in normalizeSection() }
             .onChange(of: section) { _ in finishSelection() }
             .onChange(of: search) { _ in finishSelection() }
             .onChange(of: selectedFolderFilter) { _ in finishSelection() }

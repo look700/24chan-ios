@@ -514,15 +514,17 @@ struct MediaLibraryView: View {
 
     private var libraryContent: some View {
         VStack(spacing: 0) {
-            Picker("Раздел медиатеки", selection: $section) {
-                ForEach(visibleSections) { item in
-                    Text(item.title).tag(item)
+            if visibleSections.count > 1 {
+                Picker("Раздел медиатеки", selection: $section) {
+                    ForEach(visibleSections) { item in
+                        Text(item.title).tag(item)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
 
             if section == .saved {
                 savedContent

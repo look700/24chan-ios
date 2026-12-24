@@ -22,6 +22,28 @@ private enum HistorySection: String, CaseIterable, Identifiable {
 struct HistoryView: View {
     @ObservedObject private var store = AppStore.shared
     @AppStorage("disableHistory") private var disableHistory = false
+    @AppStorage("historyShowHistory") private var showHistorySection = true
+    @AppStorage("historyShowMyPosts") private var showMyPostsSection = true
+    @AppStorage("historyShowReplies") private var showRepliesSection = true
+
+    private var visibleSections: [HistorySection] {
+        HistorySection.allCases.filter { item in
+            switch item {
+            case .history: return showHistorySection
+            case .myPosts: return showMyPostsSection
+            case .replies: return showRepliesSection
+            }
+        }
+    }
+
+    private func normalizeSection() {
+        if !showHistorySection && !showMyPostsSection && !showRepliesSection {
+            showHistorySection = true
+        }
+        if !visibleSections.contains(section) {
+            section = visibleSections.first ?? .history
+        }
+    }
     @State private var section: HistorySection = .history
     @State private var search = ""
 
@@ -89,14 +111,16 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Раздел истории", selection: $section) {
-                    ForEach(HistorySection.allCases) { item in
-                        Text(item.title).tag(item)
+                if visibleSections.count > 1 {
+                    Picker("Раздел истории", selection: $section) {
+                        ForEach(visibleSections) { item in
+                            Text(item.title).tag(item)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
 
                 Group {
                     switch section {
@@ -116,6 +140,10 @@ struct HistoryView: View {
                 }
             }
             .appDestinations()
+            .onAppear { normalizeSection() }
+            .onChange(of: showHistorySection) { _ in normalizeSection() }
+            .onChange(of: showMyPostsSection) { _ in normalizeSection() }
+            .onChange(of: showRepliesSection) { _ in normalizeSection() }
         }
     }
 }

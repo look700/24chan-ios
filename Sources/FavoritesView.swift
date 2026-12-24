@@ -36,6 +36,21 @@ struct FavoritesView: View {
     @State private var search = ""
     @State private var showingBoardPicker = false
     @AppStorage("hideNSFW") private var hideNSFW = false
+    @AppStorage("favoritesShowBoards") private var showBoardsSection = true
+    @AppStorage("favoritesShowCatalog") private var showCatalogSection = true
+
+    private var visibleSections: [FavoritesSection] {
+        FavoritesSection.allCases.filter { $0 == .boards ? showBoardsSection : showCatalogSection }
+    }
+
+    private func normalizeSection() {
+        if !showBoardsSection && !showCatalogSection {
+            showBoardsSection = true
+        }
+        if !visibleSections.contains(section) {
+            section = visibleSections.first ?? .boards
+        }
+    }
 
     private var favoriteBoards: [Board] {
         store.favBoards.compactMap { id in
@@ -57,13 +72,16 @@ struct FavoritesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Избранное", selection: $section) {
-                    Text("Доски").tag(FavoritesSection.boards)
-                    Text("Каталог тредов").tag(FavoritesSection.catalog)
+                if visibleSections.count > 1 {
+                    Picker("Избранное", selection: $section) {
+                        ForEach(visibleSections) { item in
+                            Text(item == .boards ? "Доски" : "Каталог тредов").tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
                 Group {
                     if section == .boards { boardsContent }
                     else {
@@ -90,6 +108,9 @@ struct FavoritesView: View {
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
             .combinedCatalogNavigationDestinations()
             .task { await vm.load() }
+            .onAppear { normalizeSection() }
+            .onChange(of: showBoardsSection) { _ in normalizeSection() }
+            .onChange(of: showCatalogSection) { _ in normalizeSection() }
         }
     }
 
