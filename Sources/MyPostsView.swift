@@ -39,7 +39,7 @@ struct MyPostsView: View {
                             Image(systemName: "person.crop.rectangle.fill")
                                 .foregroundStyle(.tint)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("/\(displayBoard(entry.board))/ · № \(entry.num)")
+                                Text("\(displayBoard(entry.board)) · № \(entry.num)")
                                     .font(.body.monospaced())
                                     .foregroundStyle(.primary)
                                 Text("Открыть тред на своём посте")
@@ -122,7 +122,7 @@ struct MyPostRepliesView: View {
                     )) {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
-                                Text("/\(displayBoard(entry.board))/")
+                                Text("\(displayBoard(entry.board))")
                                     .font(.caption.monospaced().bold())
                                     .foregroundStyle(.tint)
                                 Spacer()

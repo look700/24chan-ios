@@ -5,6 +5,8 @@ private enum StorageConfirmation: Equatable {
     case resetReadMarks
     case deleteAllDownloads
     case clearFourChanSession
+    case clearFourChanDrafts
+    case clearFourChanBoardNames
 }
 
 private struct SettingsCategoryView: View {
@@ -51,6 +53,8 @@ private struct SettingsCategoryView: View {
     @AppStorage("postName") private var postName = ""
     @AppStorage("fourChanPostName") private var fourChanPostName = ""
     @State private var isClearingFourChanSession = false
+    @State private var fourChanHasWebsiteData: Bool?
+    @State private var isCheckingFourChanSession = false
     @AppStorage("passLoggedIn") private var passLoggedIn = false
     @State private var passcode = ""
     @State private var passBusy = false
@@ -395,14 +399,39 @@ private struct SettingsCategoryView: View {
                         }
                     }
                     .disabled(isClearingFourChanSession)
-                    Text("Форма, CAPTCHA и вложения работают через официальный сайт внутри приложения. Cookies сохраняются между открытиями. Имя подставляется только в пустое поле или вместо Anonymous.")
+                    if let fourChanHasWebsiteData {
+                        Label(
+                            fourChanHasWebsiteData ? "Локальные данные сайта сохранены" : "Локальных данных сайта пока нет",
+                            systemImage: fourChanHasWebsiteData ? "checkmark.circle" : "circle"
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    } else if isCheckingFourChanSession {
+                        Label("Проверяю данные сайта…", systemImage: "hourglass")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Проверить состояние сессии") { refreshFourChanSessionStatus() }
+                        .disabled(isCheckingFourChanSession)
+                    Button {
+                        storageConfirmation = .clearFourChanDrafts
+                    } label: {
+                        Label("Удалить черновики 4chan", systemImage: "trash")
+                    }
+                    Button {
+                        storageConfirmation = .clearFourChanBoardNames
+                    } label: {
+                        Label("Сбросить имена для досок", systemImage: "person.crop.circle.badge.xmark")
+                    }
+                    Text("Форма, CAPTCHA и вложения работают через официальный сайт внутри приложения. Cookies сохраняются между открытиями. Имя подставляется только в пустое поле или вместо Anonymous. Введённое имя запоминается отдельно для каждой доски. Текст, тема и имя черновика сохраняются отдельно для каждой доски и треда; вложения и CAPTCHA не сохраняются.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } header: {
                     Label("4chan", systemImage: "globe")
                 } footer: {
-                    Text("Для нового треда 4chan требует изображение. Если вы впервые публикуете, сайт может попросить подождать 15 минут после получения CAPTCHA. Очистка сессии удаляет cookies и локальные данные 4chan; после неё потребуется заново принять условия сайта.")
+                    Text("Для нового треда 4chan требует изображение. Если вы впервые публикуете, сайт может попросить подождать 15 минут после получения CAPTCHA. Статус выше показывает только наличие локальных данных сайта, а не подтверждает активность 4chan Pass. Режим паранойи отключает сохранение черновиков. Очистка сессии удаляет cookies и локальные данные 4chan; после неё потребуется заново принять условия сайта.")
                 }
+                .onAppear { refreshFourChanSessionStatus() }
             }
         }
         .scrollContentBackground(.hidden)
@@ -443,7 +472,11 @@ private struct SettingsCategoryView: View {
                 ? "Сбросить все отметки прочтения?"
                 : (storageConfirmation == .deleteAllDownloads
                     ? "Удалить все скачанные треды?"
-                    : "Очистить сессию 4chan?"),
+                    : (storageConfirmation == .clearFourChanSession
+                        ? "Очистить сессию 4chan?"
+                        : (storageConfirmation == .clearFourChanDrafts
+                            ? "Удалить черновики 4chan?"
+                            : "Сбросить имена досок 4chan?"))),
             isPresented: Binding(
                 get: { storageConfirmation != nil },
                 set: { if !$0 { storageConfirmation = nil } }
@@ -467,8 +500,21 @@ private struct SettingsCategoryView: View {
                     isClearingFourChanSession = true
                     FourChanSessionStore.clear {
                         isClearingFourChanSession = false
+                        fourChanHasWebsiteData = false
                         info = "Сессия 4chan очищена. При следующем открытии сайта потребуется заново принять условия и пройти CAPTCHA."
                     }
+                }
+            } else if storageConfirmation == .clearFourChanDrafts {
+                Button("Удалить черновики 4chan", role: .destructive) {
+                    FourChanDraftStore.clearAll()
+                    storageConfirmation = nil
+                    info = "Черновики 4chan удалены. Черновики 2ch не затронуты."
+                }
+            } else if storageConfirmation == .clearFourChanBoardNames {
+                Button("Сбросить имена досок", role: .destructive) {
+                    FourChanBoardNameStore.clearAll()
+                    storageConfirmation = nil
+                    info = "Имена для досок 4chan сброшены. Общее имя по умолчанию не изменено."
                 }
             }
             Button("Отмена", role: .cancel) {
@@ -479,8 +525,12 @@ private struct SettingsCategoryView: View {
                 Text("Будут сброшены все отметки прочтения. Скачанные треды и закладки не затрагиваются.")
             } else if storageConfirmation == .deleteAllDownloads {
                 Text("Будут удалены локальные копии всех тредов и вложения, которые больше не используются другими архивами.")
-            } else {
+            } else if storageConfirmation == .clearFourChanSession {
                 Text("Будут удалены только cookies и локальные данные доменов 4chan.org и 4channel.org. Данные других сайтов не затрагиваются.")
+            } else if storageConfirmation == .clearFourChanDrafts {
+                Text("Будут удалены только черновики публикаций 4chan. Черновики 2ch, избранное, история и сессии сайтов не затрагиваются.")
+            } else {
+                Text("Будут сброшены только имена, запомненные отдельно для досок 4chan. Общее имя по умолчанию останется прежним.")
             }
         }
         .alert("Готово", isPresented: Binding(
@@ -490,6 +540,15 @@ private struct SettingsCategoryView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(info ?? "")
+        }
+    }
+
+    private func refreshFourChanSessionStatus() {
+        guard !isCheckingFourChanSession else { return }
+        isCheckingFourChanSession = true
+        FourChanSessionStore.hasWebsiteData { hasData in
+            fourChanHasWebsiteData = hasData
+            isCheckingFourChanSession = false
         }
     }
 

@@ -14,7 +14,33 @@ struct FourChanComposeView: View {
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var postedNumber: Int?
+    @State private var draft: FourChanComposeDraft
+    @State private var attachmentNames: [String] = []
+    @State private var characterCount = 0
+    @State private var characterLimit: Int?
+    @State private var submissionMessage: String?
+    @State private var isSubmitting = false
+    @State private var showCloseWarning = false
     @AppStorage("fourChanPostName") private var defaultName = ""
+
+    init(board: String, thread: Int, initialText: String, onPosted: @escaping (Int) -> Void) {
+        self.board = board
+        self.thread = thread
+        self.initialText = initialText
+        self.onPosted = onPosted
+
+        let saved = FourChanDraftStore.load(board: "4:\(board)", thread: thread)
+        let savedText = saved?.text ?? ""
+        let savedBoardName = FourChanBoardNameStore.load(board: "4:\(board)")
+        let restoredText = savedText.isEmpty
+            ? initialText
+            : (initialText.isEmpty ? savedText : savedText + "\n" + initialText)
+        _draft = State(initialValue: FourChanComposeDraft(
+            text: restoredText,
+            name: saved?.name ?? savedBoardName ?? "",
+            subject: saved?.subject ?? ""
+        ))
+    }
 
     private var pageURL: URL? {
         let path = thread == 0
@@ -33,13 +59,25 @@ struct FourChanComposeView: View {
                     FourChanPostingWebView(
                         url: pageURL,
                         board: board,
-                        initialText: initialText,
+                        draft: $draft,
                         defaultName: defaultName,
+                        attachmentNames: $attachmentNames,
+                        characterCount: $characterCount,
+                        characterLimit: $characterLimit,
+                        isSubmitting: $isSubmitting,
+                        submissionMessage: $submissionMessage,
                         isLoading: $isLoading,
                         loadError: $loadError,
-                        onPosted: { number in
-                            postedNumber = number
-                            onPosted(number)
+                        onPosted: { threadNumber, postNumber in
+                            postedNumber = threadNumber
+                            isSubmitting = false
+                            submissionMessage = "Сайт подтвердил публикацию."
+                            draft = FourChanComposeDraft(text: "", name: "", subject: "")
+                            FourChanDraftStore.clear(board: "4:\(board)", thread: thread)
+                            if let postNumber {
+                                MyPosts.add(board: "4:\(board)", num: postNumber, threadNum: threadNumber)
+                            }
+                            onPosted(threadNumber)
                         }
                     )
                     .ignoresSafeArea(edges: .bottom)
@@ -84,45 +122,125 @@ struct FourChanComposeView: View {
                         thread == 0 ? "Тред создан: №\(postedNumber)" : "Ответ отправлен в тред №\(postedNumber)",
                         systemImage: "checkmark.circle.fill"
                     )
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, isLoading ? 58 : 12)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                } else if isSubmitting {
+                    Label("Отправляю на 4chan…", systemImage: "paperplane")
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
                         .background(.regularMaterial, in: Capsule())
                         .padding(.top, isLoading ? 58 : 12)
-                        .frame(maxWidth: .infinity, alignment: .center)
+                } else if let submissionMessage {
+                    Text(submissionMessage)
+                        .font(.footnote.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.top, isLoading ? 58 : 12)
+                        .padding(.horizontal)
                 }
             }
             .navigationTitle(thread == 0 ? "Новый тред /\(board)/" : "Ответ в /\(board)/")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Закрыть") { dismiss() }
+                    Button("Закрыть") {
+                        if attachmentNames.isEmpty {
+                            dismiss()
+                        } else {
+                            showCloseWarning = true
+                        }
+                    }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        NotificationCenter.default.post(name: .fourChanPostingReload, object: nil)
+                    Menu {
+                        Text("Текст: \(characterCount)\(characterLimit.map { " / \($0)" } ?? "")")
+                        if attachmentNames.isEmpty {
+                            Text("Вложения не выбраны")
+                        } else {
+                            Section("Выбранные вложения") {
+                                ForEach(attachmentNames.indices, id: \.self) { index in
+                                    Text(attachmentNames[index])
+                                }
+                            }
+                        }
+                        if thread > 0 {
+                            Button {
+                                NotificationCenter.default.post(name: .fourChanPostingOpenOriginalThread, object: nil)
+                            } label: {
+                                Label("Проверить исходный тред", systemImage: "arrow.uturn.backward")
+                            }
+                            .disabled(isSubmitting)
+                        }
+                        Button {
+                            NotificationCenter.default.post(name: .fourChanPostingQuoteSelection, object: nil)
+                        } label: {
+                            Label("Оформить выделение как гринтекст", systemImage: "text.quote")
+                        }
+                        .disabled(isSubmitting)
+                        if let postedNumber,
+                           let url = FourChan.webURL(board: "4:\(board)", num: postedNumber) {
+                            Button {
+                                UIPasteboard.general.string = url.absoluteString
+                            } label: {
+                                Label("Копировать ссылку на тред", systemImage: "link")
+                            }
+                        }
+                        Button {
+                            NotificationCenter.default.post(name: .fourChanPostingReload, object: nil)
+                        } label: {
+                            Label("Обновить страницу", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(isSubmitting)
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("Обновить страницу")
+                    .accessibilityLabel("Действия публикации")
                 }
             }
+        }
+        .interactiveDismissDisabled(isSubmitting || !attachmentNames.isEmpty)
+        .confirmationDialog(
+            "Выбранные файлы не сохраняются в черновике",
+            isPresented: $showCloseWarning,
+            titleVisibility: .visible
+        ) {
+            Button("Закрыть и убрать вложения", role: .destructive) { dismiss() }
+            Button("Продолжить редактирование", role: .cancel) {}
+        } message: {
+            Text("Текст, имя и тема сохранятся. После повторного открытия файлы нужно будет выбрать заново.")
+        }
+        .onDisappear {
+            FourChanDraftStore.save(draft, board: "4:\(board)", thread: thread)
         }
     }
 }
 
 private extension Notification.Name {
     static let fourChanPostingReload = Notification.Name("FourChanPostingReload")
+    static let fourChanPostingQuoteSelection = Notification.Name("FourChanPostingQuoteSelection")
+    static let fourChanPostingOpenOriginalThread = Notification.Name("FourChanPostingOpenOriginalThread")
 }
 
 private struct FourChanPostingWebView: UIViewRepresentable {
     let url: URL
     let board: String
-    let initialText: String
+    @Binding var draft: FourChanComposeDraft
     let defaultName: String
+    @Binding var attachmentNames: [String]
+    @Binding var characterCount: Int
+    @Binding var characterLimit: Int?
+    @Binding var isSubmitting: Bool
+    @Binding var submissionMessage: String?
     @Binding var isLoading: Bool
     @Binding var loadError: String?
-    let onPosted: (Int) -> Void
+    let onPosted: (Int, Int?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -132,6 +250,14 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         // сохраняются между открытиями формы и повторными созданиями WKWebView.
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let contentController = WKUserContentController()
+        contentController.add(context.coordinator, name: "reader2chFourChan")
+        contentController.addUserScript(WKUserScript(
+            source: Coordinator.draftObserverScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        ))
+        configuration.userContentController = contentController
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
         // На iOS не переопределяем runOpenPanel: WKWebView сохраняет
@@ -152,11 +278,44 @@ private struct FourChanPostingWebView: UIViewRepresentable {
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         NotificationCenter.default.removeObserver(coordinator)
         webView.stopLoading()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "reader2chFourChan")
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        static let draftObserverScript = #"""
+        (() => {
+          if (window.__reader2chFourChanObserver) return;
+          window.__reader2chFourChanObserver = true;
+          const selectors = 'textarea[name="com"], textarea#com, input[name="name"], input[name="sub"]';
+          const report = () => {
+            const comment = document.querySelector('textarea[name="com"], textarea#com');
+            const name = document.querySelector('input[name="name"]');
+            const subject = document.querySelector('input[name="sub"]');
+            const files = Array.from(document.querySelectorAll('input[type="file"]'))
+              .flatMap(input => Array.from(input.files || []).map(file => ({
+                name: file.name,
+                size: file.size
+              })));
+            const maxLength = comment && comment.maxLength > 0 ? comment.maxLength : null;
+            window.webkit.messageHandlers.reader2chFourChan.postMessage({
+              text: comment ? comment.value : '',
+              name: name ? name.value : '',
+              subject: subject ? subject.value : '',
+              files,
+              count: comment ? comment.value.length : 0,
+              maxLength
+            });
+          };
+          document.addEventListener('input', event => {
+            if (event.target && event.target.matches(selectors)) report();
+          }, true);
+          document.addEventListener('change', event => {
+            if (event.target && (event.target.matches(selectors) || event.target.matches('input[type="file"]'))) report();
+          }, true);
+        })();
+        """#
         private static let boardHosts: Set<String> = ["boards.4chan.org", "boards.4channel.org"]
         private static let postingHosts: Set<String> = ["sys.4chan.org", "sys.4channel.org"]
 
@@ -175,6 +334,18 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 name: .fourChanPostingReload,
                 object: nil
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(quoteSelection),
+                name: .fourChanPostingQuoteSelection,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(openOriginalThread),
+                name: .fourChanPostingOpenOriginalThread,
+                object: nil
+            )
         }
 
         @objc private func reloadPage() {
@@ -183,6 +354,59 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             parent.loadError = nil
             parent.isLoading = true
             webView.reload()
+        }
+
+        @objc private func openOriginalThread() {
+            guard parent.thread > 0,
+                  let url = URL(string: "https://boards.4chan.org/\(parent.board)/thread/\(parent.thread)") else { return }
+            submissionInProgress = false
+            parent.isSubmitting = false
+            parent.isLoading = true
+            parent.submissionMessage = nil
+            webView?.load(URLRequest(url: url))
+        }
+
+        @objc private func quoteSelection() {
+            let script = #"""
+            (() => {
+              const field = document.querySelector('textarea[name="com"], textarea#com');
+              if (!field) return;
+              const start = field.selectionStart ?? field.value.length;
+              const end = field.selectionEnd ?? start;
+              const selected = field.value.slice(start, end);
+              const quoted = selected
+                ? selected.split(/\r?\n/).map(line => line.startsWith('>') ? line : '>' + line).join('\n')
+                : '>';
+              field.setRangeText(quoted, start, end, 'select');
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              field.focus();
+            })();
+            """#
+            webView?.evaluateJavaScript(script)
+        }
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard Self.boardHosts.contains(message.frameInfo.securityOrigin.host.lowercased()),
+                  let payload = message.body as? [String: Any] else { return }
+
+            let text = payload["text"] as? String ?? ""
+            let name = payload["name"] as? String ?? ""
+            let subject = payload["subject"] as? String ?? ""
+            let nextDraft = FourChanComposeDraft(text: text, name: name, subject: subject)
+            parent.draft = nextDraft
+            FourChanDraftStore.save(nextDraft, board: "4:\(parent.board)", thread: parent.thread)
+            FourChanBoardNameStore.save(name, board: "4:\(parent.board)")
+
+            let files = payload["files"] as? [[String: Any]] ?? []
+            parent.attachmentNames = files.map { file in
+                let name = file["name"] as? String ?? "Файл"
+                let size = file["size"] as? Int ?? 0
+                let sizeText = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+                return size > 0 ? "\(name) · \(sizeText)" : name
+            }
+            parent.characterCount = payload["count"] as? Int ?? text.count
+            parent.characterLimit = payload["maxLength"] as? Int
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -197,46 +421,53 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 prefillInitialText(in: webView)
             }
             guard submissionInProgress, !didReportSuccess, let url = webView.url else { return }
-            guard Self.boardHosts.contains(url.host?.lowercased() ?? "") else {
-                submissionInProgress = false
-                return
+            if Self.boardHosts.contains(url.host?.lowercased() ?? "") {
+                let parts = url.path.split(separator: "/")
+                if parts.count >= 3, parts[0] == Substring(parent.board), parts[1] == "thread",
+                   let threadNumber = Int(parts[2]) {
+                    didReportSuccess = true
+                    submissionInProgress = false
+                    parent.isSubmitting = false
+                    parent.submissionMessage = "Публикация подтверждена сайтом."
+                    let postNumber = Self.postNumber(from: url.fragment)
+                    parent.onPosted(threadNumber, postNumber ?? (parent.thread == 0 ? threadNumber : nil))
+                    return
+                }
             }
 
-            let parts = url.path.split(separator: "/")
-            guard parts.count >= 3, parts[0] == Substring(parent.board), parts[1] == "thread",
-                  let number = Int(parts[2]) else {
-                submissionInProgress = false
-                return
+            webView.evaluateJavaScript("document.body ? document.body.innerText : ''") { [weak self] value, _ in
+                guard let self, self.submissionInProgress else { return }
+                self.finishSubmissionFailure(value as? String ?? "")
             }
-
-            didReportSuccess = true
-            submissionInProgress = false
-            parent.onPosted(number)
         }
 
         private func prefillInitialText(in webView: WKWebView) {
-            let name = parent.defaultName.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !parent.initialText.isEmpty || !name.isEmpty,
-                  let data = try? JSONSerialization.data(withJSONObject: [parent.initialText, name]),
+            let name = parent.draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let subject = parent.draft.subject
+            let text = parent.draft.text
+            let fallbackName = name.isEmpty
+                ? parent.defaultName.trimmingCharacters(in: .whitespacesAndNewlines)
+                : name
+            guard !text.isEmpty || !fallbackName.isEmpty || !subject.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: [text, fallbackName, subject]),
                   let encoded = String(data: data, encoding: .utf8) else { return }
             let script = """
             (() => {
               const values = \(encoded);
               const initialText = values[0];
               const defaultName = values[1];
+              const initialSubject = values[2];
               const apply = () => {
                 let complete = true;
-                if (initialText) {
-                  const field = document.querySelector('textarea[name="com"], textarea#com');
-                  if (!field) {
-                    complete = false;
-                  } else if (field.dataset.reader2chPrefilled !== '1') {
-                    field.value = initialText;
-                    field.dataset.reader2chPrefilled = '1';
-                    field.dispatchEvent(new Event('input', { bubbles: true }));
-                    field.dispatchEvent(new Event('change', { bubbles: true }));
-                    field.focus();
-                  }
+                const field = document.querySelector('textarea[name="com"], textarea#com');
+                if (!field) {
+                  complete = false;
+                } else if (field.dataset.reader2chPrefilled !== '1') {
+                  if (!field.value.trim() && initialText) field.value = initialText;
+                  field.dataset.reader2chPrefilled = '1';
+                  field.dispatchEvent(new Event('input', { bubbles: true }));
+                  field.dispatchEvent(new Event('change', { bubbles: true }));
+                  if (initialText) field.focus();
                 }
                 if (defaultName) {
                   const nameField = document.querySelector('input[name="name"]');
@@ -249,6 +480,16 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                       nameField.dispatchEvent(new Event('input', { bubbles: true }));
                       nameField.dispatchEvent(new Event('change', { bubbles: true }));
                     }
+                  }
+                }
+                if (initialSubject) {
+                  const subjectField = document.querySelector('input[name="sub"]');
+                  if (!subjectField) {
+                    complete = false;
+                  } else if (!subjectField.value.trim()) {
+                    subjectField.value = initialSubject;
+                    subjectField.dispatchEvent(new Event('input', { bubbles: true }));
+                    subjectField.dispatchEvent(new Event('change', { bubbles: true }));
                   }
                 }
                 return complete;
@@ -264,6 +505,28 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             webView.evaluateJavaScript(script)
         }
 
+        private static func postNumber(from fragment: String?) -> Int? {
+            guard let fragment, !fragment.isEmpty else { return nil }
+            let value = (fragment.hasPrefix("p") || fragment.hasPrefix("q"))
+                ? String(fragment.dropFirst())
+                : fragment
+            return Int(value)
+        }
+
+        private func finishSubmissionFailure(_ responseText: String) {
+            submissionInProgress = false
+            parent.isSubmitting = false
+            let lines = responseText
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let summary = String(lines.suffix(4).joined(separator: " · ").prefix(400))
+            parent.submissionMessage = summary.isEmpty
+                ? "4chan не подтвердил публикацию. Не отправляйте пост повторно, пока не проверите исходный тред."
+                : "Ответ сайта: \(summary)"
+            AppLog.add("4chan-post", "Сайт не подтвердил отправку; повторная отправка не выполнялась.")
+        }
+
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             finishWith(error)
         }
@@ -275,8 +538,23 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         private func finishWith(_ error: Error) {
             parent.isLoading = false
             let nsError = error as NSError
-            guard nsError.code != NSURLErrorCancelled else { return }
+            if nsError.code == NSURLErrorCancelled {
+                if submissionInProgress {
+                    submissionInProgress = false
+                    parent.isSubmitting = false
+                    parent.submissionMessage = "Отправка была прервана. Результат неизвестен — сначала проверьте тред, не отправляйте повторно."
+                    AppLog.add("4chan-post", "Навигация отменена во время отправки; результат неизвестен.")
+                }
+                return
+            }
+            let wasSubmitting = submissionInProgress
             submissionInProgress = false
+            if wasSubmitting {
+                parent.isSubmitting = false
+                parent.submissionMessage = "Соединение прервалось после отправки. Не нажимайте «Отправить» повторно, пока не проверите тред: сервер мог принять пост."
+                AppLog.add("4chan-post", "Сетевое соединение прервалось после начала отправки; результат неизвестен.")
+                return
+            }
 
             guard let urlError = error as? URLError else {
                 parent.loadError = "Не удалось загрузить страницу 4chan: \(error.localizedDescription)"
@@ -303,18 +581,22 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction,
                      windowFeatures: WKWindowFeatures) -> WKWebView? {
-            guard let url = navigationAction.request.url,
-                  let scheme = url.scheme?.lowercased(),
-                  scheme == "https" || scheme == "http" else { return nil }
-            webView.load(navigationAction.request)
+            // Переход target=_blank уже перенаправляется в основной WKWebView
+            // в decidePolicyFor. Здесь не загружаем его второй раз.
             return nil
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             parent.isLoading = false
             didPrefill = false
+            let wasSubmitting = submissionInProgress
             submissionInProgress = false
-            parent.loadError = "Встроенная страница 4chan была перезапущена iOS. Обновите её. Если перед сбоем вы нажали «Отправить», сначала проверьте тред, чтобы случайно не опубликовать дубликат."
+            if wasSubmitting {
+                parent.isSubmitting = false
+                parent.submissionMessage = "Страница перезапустилась во время отправки. Результат неизвестен — сначала проверьте тред, не отправляйте повторно."
+            } else {
+                parent.loadError = "Встроенная страница 4chan была перезапущена iOS. Обновите её."
+            }
         }
 
         private func topPresenter(for webView: WKWebView) -> UIViewController? {
@@ -378,6 +660,8 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                navigationAction.request.httpMethod?.uppercased() == "POST" {
                 submissionInProgress = true
                 didReportSuccess = false
+                parent.isSubmitting = true
+                parent.submissionMessage = nil
             }
 
             if let scheme = navigationAction.request.url?.scheme?.lowercased(),
