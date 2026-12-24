@@ -107,6 +107,14 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertEqual(DiskCache.read("archiveMedia", key: key), payload)
     }
 
+    func testClearableOfflineSizeExcludesSavedMediaAndExplicitArchives() {
+        XCTAssertTrue(DiskCache.isClearableOfflineBucket("threads"))
+        XCTAssertTrue(DiskCache.isClearableOfflineBucket("catalog"))
+        XCTAssertFalse(DiskCache.isClearableOfflineBucket("savedMedia"))
+        XCTAssertFalse(DiskCache.isClearableOfflineBucket("archiveThreads"))
+        XCTAssertFalse(DiskCache.isClearableOfflineBucket("archiveMedia"))
+    }
+
     func testPersistentOfflineStorageRemainsExcludedFromBackupAfterClear() {
         DiskCache.clear()
         XCTAssertTrue(DiskCache.persistentStorageExcludedFromBackup)

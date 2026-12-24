@@ -20,6 +20,11 @@ enum DiskCache {
         "boards": 2 * 1024 * 1024
     ]
     static let persistentBuckets: Set<String> = ["boards", "catalog", "threads", "archiveThreads", "archiveMedia", "savedMedia"]
+    private static let protectedOfflineBuckets: Set<String> = ["archiveThreads", "archiveMedia", "savedMedia"]
+
+    static func isClearableOfflineBucket(_ bucket: String) -> Bool {
+        !protectedOfflineBuckets.contains(bucket)
+    }
     static let pruneInterval = 16
     private static let maintenanceLock = NSLock()
     private static let folderLock = NSLock()
@@ -244,7 +249,7 @@ enum DiskCache {
         try? FileManager.default.removeItem(at: cacheRoot)
         // Явно сохранённые пользователем архивы не затрагиваем.
         if let items = try? FileManager.default.contentsOfDirectory(at: offlineRoot, includingPropertiesForKeys: nil) {
-            for item in items where !["archiveThreads", "archiveMedia", "savedMedia"].contains(item.lastPathComponent) {
+            for item in items where isClearableOfflineBucket(item.lastPathComponent) {
                 try? FileManager.default.removeItem(at: item)
             }
         }
@@ -323,7 +328,7 @@ enum DiskCache {
         var roots = [cacheRoot]
         if let items = try? fm.contentsOfDirectory(at: offlineRoot, includingPropertiesForKeys: nil) {
             roots.append(contentsOf: items.filter {
-                !["archiveThreads", "archiveMedia"].contains($0.lastPathComponent)
+                isClearableOfflineBucket($0.lastPathComponent)
             })
         }
         return roots.reduce(into: 0) { total, root in
