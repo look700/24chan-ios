@@ -47,7 +47,7 @@ final class ComposeDraftStoreTests: XCTestCase {
     }
 
     func testDraftIDsCannotBeMovedBetweenThreads() async throws {
-        let (store, defaults, root) = try makeStore()
+        let (store, defaults, root, suite) = try makeStore()
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
@@ -69,7 +69,7 @@ final class ComposeDraftStoreTests: XCTestCase {
     }
 
     func testDeleteAndClearAllRemoveOnlyDraftStorage() async throws {
-        let (store, defaults, root) = try makeStore()
+        let (store, defaults, root, suite) = try makeStore()
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
@@ -85,6 +85,7 @@ final class ComposeDraftStoreTests: XCTestCase {
         XCTAssertEqual(count, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
+
     func testOrphanedDraftFoldersAreCleanedWithoutTouchingIndexedDrafts() async throws {
         let (store, defaults, root, suite) = try makeStore()
         defer {
