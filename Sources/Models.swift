@@ -182,6 +182,16 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
 
     var id: Int { num }
 
+    /// Показываем только заданное имя: стандартное «Аноним» не засоряет ленту.
+    /// На 4chan tripcode уже добавляется к name конвертером API.
+    var displayName: String? {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty,
+              value.caseInsensitiveCompare("anonymous") != .orderedSame,
+              value.caseInsensitiveCompare("аноним") != .orderedSame else { return nil }
+        return value
+    }
+
     enum CodingKeys: String, CodingKey {
         case num, subject, name, date, timestamp, comment, files, op, likes, dislikes
     }

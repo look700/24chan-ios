@@ -119,6 +119,14 @@ struct PostView: View {
                 }
             }
 
+            if let author = post.displayName {
+                Text(author)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
             if !post.subject.isEmpty && !mediaOnly {
                 Text(post.subject).font(.headline)
             }
@@ -224,6 +232,8 @@ struct PostView: View {
         .padding(density == 0 ? 7 : (density == 2 ? 14 : 10))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .onChange(of: post.html) { _ in revealed = false }
+        .onChange(of: post.files) { _ in inlineIdx = nil }
         
     }
 }
@@ -261,6 +271,8 @@ private struct PostReactions: View {
             }
         }
         .padding(.top, 2)
+        .onChange(of: post.likes) { value in likes = max(0, value ?? 0) }
+        .onChange(of: post.dislikes) { value in dislikes = max(0, value ?? 0) }
     }
 
     private func reactionButton(count: Int, symbol: String, side: String, tint: Color) -> some View {

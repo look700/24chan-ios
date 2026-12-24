@@ -654,7 +654,7 @@ struct ThreadView: View {
                             filtered: showFilteredPosts && filteredPostIDs.contains(post.num),
                             onAllowPost: { store.addFilterException(post, board: ref.board) },
                         )
-                        .id(post.num)
+                        .id("\(ref.board)/\(ref.num)/\(ref.isOffline)/\(post.num)")
                         .onAppear {
                             vm.markSeen(post.num, ref: ref)
                             if !scrubbing {

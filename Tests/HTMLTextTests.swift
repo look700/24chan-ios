@@ -32,3 +32,25 @@ final class HTMLTextTests: XCTestCase {
         XCTAssertEqual(rendered.runs.first?.link, URL(string: "https://example.com"))
     }
 }
+
+final class PostAuthorDisplayTests: XCTestCase {
+    private func decodePost(name: String) throws -> Post {
+        let object: [String: Any] = ["num": 123, "name": name, "comment": "test"]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return try JSONDecoder().decode(Post.self, from: data)
+    }
+
+    func testCustomAuthorNameIsDisplayed() throws {
+        XCTAssertEqual(try decodePost(name: "Alice").displayName, "Alice")
+    }
+
+    func testAnonymousDefaultsAreHidden() throws {
+        XCTAssertNil(try decodePost(name: "").displayName)
+        XCTAssertNil(try decodePost(name: "Anonymous").displayName)
+        XCTAssertNil(try decodePost(name: "Аноним").displayName)
+    }
+
+    func testTripcodeAttachedToAnonymousNameRemainsVisible() throws {
+        XCTAssertEqual(try decodePost(name: "Anonymous !tripcode").displayName, "Anonymous !tripcode")
+    }
+}
