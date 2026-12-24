@@ -370,22 +370,42 @@ enum PostingAPI {
             )
         }
 
+        return try parseSubmissionResponse(
+            data: data,
+            response: response,
+            expectedHost: API.shared.baseURL.host ?? ""
+        )
+    }
+
+    /// Отдельный разбор ответа позволяет тестировать все ветви подтверждения
+    /// без реальных публикаций и не смешивать сетевой транспорт с бизнес-логикой.
+    static func parseSubmissionResponse(
+        data: Data,
+        response: URLResponse,
+        expectedHost: String
+    ) throws -> PostSubmissionResult {
         guard let http = response as? HTTPURLResponse else {
             throw PostSubmissionFailure.uncertain(
                 "Сервер не подтвердил результат отправки. Проверьте тред перед повтором."
             )
         }
-        guard http.url?.host?.lowercased() == API.shared.baseURL.host?.lowercased() else {
+        guard let actualHost = http.url?.host?.lowercased(),
+              !expectedHost.isEmpty,
+              actualHost == expectedHost.lowercased() else {
             throw PostSubmissionFailure.uncertain(
                 "Сайт перенаправил отправку на неожиданный адрес. Проверьте тред и не повторяйте публикацию вслепую."
             )
         }
 
         let responseObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        if let object = responseObject, (object["result"] as? Int) == 1 {
-            let rawNumber = object["num"] ?? object["thread"]
-            let number = (rawNumber as? Int) ?? (rawNumber as? String).flatMap(Int.init) ?? 0
-            return number > 0 ? .posted(number) : .acceptedWithoutNumber
+        if let object = responseObject {
+            let resultIsSuccess = (object["result"] as? Int) == 1
+                || (object["result"] as? String) == "1"
+            if resultIsSuccess {
+                let rawNumber = object["num"] ?? object["thread"]
+                let number = (rawNumber as? Int) ?? (rawNumber as? String).flatMap(Int.init) ?? 0
+                return number > 0 ? .posted(number) : .acceptedWithoutNumber
+            }
         }
 
         if !(200..<300).contains(http.statusCode) {
