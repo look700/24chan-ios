@@ -168,7 +168,7 @@ enum DiskCache {
         moveSource: Bool = false
     ) -> Bool {
         guard !PrivacyMode.isEnabled,
-              FileManager.default.fileExists(atPath: sourceURL.path) else { return false }
+              isNonEmptyRegularFile(at: sourceURL) else { return false }
 
         clearLock.lock()
         let directory = folder(bucket)
@@ -186,10 +186,12 @@ enum DiskCache {
             } else {
                 try FileManager.default.copyItem(at: sourceURL, to: temporary)
             }
-            if FileManager.default.fileExists(atPath: destination.path) {
+            if isNonEmptyRegularFile(at: destination) {
                 try? FileManager.default.removeItem(at: temporary)
                 didWrite = true
             } else {
+                // Старый нулевой или повреждённый файл не должен блокировать замену.
+                try? FileManager.default.removeItem(at: destination)
                 do {
                     try FileManager.default.moveItem(at: temporary, to: destination)
                     didWrite = true
@@ -219,10 +221,19 @@ enum DiskCache {
         return true
     }
 
+    /// Файл кэша считается пригодным только если это обычный файл с содержимым.
+    static func isNonEmptyRegularFile(at url: URL) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let type = attributes[.type] as? FileAttributeType,
+              type == .typeRegular,
+              let size = attributes[.size] as? NSNumber else { return false }
+        return size.int64Value > 0
+    }
+
     static func localURL(_ bucket: String, key: String, fileExtension: String? = nil) -> URL? {
         guard !PrivacyMode.isEnabled else { return nil }
         let url = folder(bucket).appendingPathComponent(fileName(key, fileExtension: fileExtension))
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        return isNonEmptyRegularFile(at: url) ? url : nil
     }
 
     static func remove(_ bucket: String, key: String, fileExtension: String? = nil) {

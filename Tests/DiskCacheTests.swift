@@ -168,4 +168,37 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertTrue(DiskCache.persistentBuckets.contains("threads"))
         XCTAssertFalse(DiskCache.persistentBuckets.contains("img"))
     }
+
+    func testWriteFileRejectsEmptySource() throws {
+        let key = "disk-cache-empty-source-\\(UUID().uuidString)"
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reader2ch-empty-\\(UUID().uuidString).tmp")
+        XCTAssertTrue(FileManager.default.createFile(atPath: source.path, contents: Data()))
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            DiskCache.remove("img", key: key)
+        }
+
+        XCTAssertFalse(DiskCache.writeFile("img", key: key, from: source))
+        XCTAssertNil(DiskCache.localURL("img", key: key))
+    }
+
+    func testWriteFileReplacesExistingEmptyCacheEntry() throws {
+        let key = "disk-cache-empty-replace-\\(UUID().uuidString)"
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reader2ch-valid-\\(UUID().uuidString).tmp")
+        let payload = Data("valid-media-payload".utf8)
+        try payload.write(to: source)
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            DiskCache.remove("img", key: key)
+        }
+
+        XCTAssertTrue(DiskCache.write("img", key: key, data: Data()))
+        XCTAssertNil(DiskCache.localURL("img", key: key))
+        XCTAssertTrue(DiskCache.writeFile("img", key: key, from: source))
+        let cached = try XCTUnwrap(DiskCache.localURL("img", key: key))
+        XCTAssertEqual(try Data(contentsOf: cached), payload)
+    }
+
 }
