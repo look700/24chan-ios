@@ -464,8 +464,16 @@ struct CatalogView: View {
     var body: some View {
         catalogNavigationContent
             .sheet(isPresented: $composing) {
-                ComposeView(board: board.id, thread: 0, initialText: "") { _ in
-                    Task { await reload() }
+                Group {
+                    if FourChan.isFour(board.id) {
+                        FourChanComposeView(board: FourChan.raw(board.id), thread: 0) { _ in
+                            Task { await reload() }
+                        }
+                    } else {
+                        ComposeView(board: board.id, thread: 0, initialText: "") { _ in
+                            Task { await reload() }
+                        }
+                    }
                 }
                 .presentationDragIndicator(.visible)
             }

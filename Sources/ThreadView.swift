@@ -563,8 +563,16 @@ struct ThreadView: View {
                         origins: galleryOrigins
                     )
                 case .compose(let text):
-                    ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
-                        Task { await vm.load(ref) }
+                    Group {
+                        if FourChan.isFour(ref.board) {
+                            FourChanComposeView(board: FourChan.raw(ref.board), thread: ref.num) { _ in
+                                Task { await vm.load(ref, forceFullRefresh: true) }
+                            }
+                        } else {
+                            ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
+                                Task { await vm.load(ref) }
+                            }
+                        }
                     }
                 }
             }
@@ -659,8 +667,8 @@ struct ThreadView: View {
                             }) },
                             onReplies: { sheet = .branch(BranchNode(num: post.num, mode: .replies)) },
                             onLink: { sheet = .branch(BranchNode(num: $0, mode: .post)) },
-                            onReply: FourChan.isFour(ref.board) || ref.isOffline ? nil : { sheet = .compose(">>\(post.num)\n") },
-                            onReplyWithQuote: FourChan.isFour(ref.board) || ref.isOffline ? nil : { sheet = .compose(quotedReply(for: post)) },
+                            onReply: ref.isOffline ? nil : { sheet = .compose(">>\(post.num)\n") },
+                            onReplyWithQuote: ref.isOffline ? nil : { sheet = .compose(quotedReply(for: post)) },
                             translated: FourChan.isFour(ref.board) && showTranslation ? translations[post.num] : nil,
                             mine: MyPosts.contains(board: ref.board, num: post.num),
                             toMine: post.refs.contains { MyPosts.contains(board: ref.board, num: $0) },
