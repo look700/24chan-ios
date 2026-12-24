@@ -280,11 +280,53 @@ enum PostingAPI {
 
     // MARK: Отправка
 
+    static func validateDraft(_ draft: PostDraft) throws {
+        guard !draft.board.isEmpty,
+              draft.board.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              draft.thread >= 0 else {
+            throw PostSubmissionFailure.rejected("Некорректная доска или номер треда.")
+        }
+        guard draft.comment.count <= ComposeVM.maxChars else {
+            throw PostSubmissionFailure.rejected("Текст превышает лимит в \(ComposeVM.maxChars) символов.")
+        }
+        guard !draft.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !draft.files.isEmpty else {
+            throw PostSubmissionFailure.rejected("Добавьте текст или вложение перед отправкой.")
+        }
+        guard draft.files.count <= AttachmentLimits.maxFiles else {
+            throw PostSubmissionFailure.rejected("Максимум файлов: \(AttachmentLimits.maxFiles).")
+        }
+
+        let allowedMIMEs: Set<String> = [
+            "image/jpeg", "image/png", "image/gif", "image/webp",
+            "video/mp4", "video/webm", "video/x-matroska", "video/quicktime",
+            "audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav"
+        ]
+        let safeNameCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-")
+        var totalBytes = 0
+        for file in draft.files {
+            guard !file.name.isEmpty,
+                  file.name.unicodeScalars.allSatisfy({ safeNameCharacters.contains($0) }),
+                  !file.name.hasPrefix("."),
+                  !file.name.contains(".."),
+                  allowedMIMEs.contains(file.mime),
+                  file.data.count > 0 else {
+                throw PostSubmissionFailure.rejected("Одно из вложений имеет недопустимое имя, формат или пустое содержимое.")
+            }
+            let (sum, overflow) = totalBytes.addingReportingOverflow(file.data.count)
+            guard !overflow, sum <= AttachmentLimits.maxBytes else {
+                throw PostSubmissionFailure.rejected("Общий размер вложений не должен превышать 40 МБ.")
+            }
+            totalBytes = sum
+        }
+    }
+
     static func post(
         draft d: PostDraft,
         captchaToken: String,
         challenge: Int?
     ) async throws -> PostSubmissionResult {
+        try validateDraft(d)
         guard let u = API.shared.url("/user/posting?nc=1") else {
             throw PostSubmissionFailure.rejected("Неверный адрес сайта")
         }
