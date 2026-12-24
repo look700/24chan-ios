@@ -269,6 +269,51 @@ enum DiskCache {
         clearLock.unlock()
     }
 
+    static func hasFiles(in bucket: String) -> Bool {
+        clearLock.lock()
+        defer { clearLock.unlock() }
+        let directories = [
+            folder(bucket),
+            cacheRoot.appendingPathComponent(bucket, isDirectory: true)
+        ]
+        return directories.contains { directory in
+            guard let files = try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil
+            ) else { return false }
+            return !files.isEmpty
+        }
+    }
+
+    /// Удаляет только файлы archiveMedia, на которые больше не ссылаются
+    /// проверенные архивы. Вызывающая сторона обязана дождаться завершения загрузок.
+    static func removeUnreferencedFiles(
+        _ bucket: String,
+        keeping keys: Set<String>,
+        retainedArchivesReadable: Bool
+    ) {
+        guard bucket == "archiveMedia", retainedArchivesReadable else { return }
+        let retainedNames = Set(keys.map { fileName($0) })
+        clearLock.lock()
+        defer { clearLock.unlock() }
+
+        let directories = [
+            folder(bucket),
+            cacheRoot.appendingPathComponent(bucket, isDirectory: true)
+        ]
+        for directory in directories {
+            guard let files = try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil
+            ) else { continue }
+            let existingNames = Set(files.map(\.lastPathComponent))
+            let unusedNames = existingNames.subtracting(retainedNames)
+            for name in unusedNames {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            }
+        }
+    }
+
     static func clear() {
         clearLock.lock()
         defer { clearLock.unlock() }

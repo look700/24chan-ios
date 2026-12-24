@@ -53,6 +53,48 @@ final class OfflineArchiveStore: ObservableObject {
         }
     }
 
+    /// Полная сверка выполняется только после завершения всех загрузок:
+    /// незавершённые файлы могут понадобиться для восстановления скачивания.
+    func cleanupOrphanedArchiveMedia() {
+        let archives = entries.map { (board: $0.board, num: $0.num) }
+        let previousCleanup = cleanupTask
+        cleanupGeneration &+= 1
+        cleanupTask = Task.detached(priority: .utility) {
+            await previousCleanup?.value
+            // Если метаданные списка потеряны, но файлы archiveThreads ещё есть,
+            // нельзя считать все медиа бесхозными.
+            if archives.isEmpty, DiskCache.hasFiles(in: "archiveThreads") { return }
+            var retainedMediaKeys = Set<String>()
+            var retainedArchivesReadable = true
+            for archive in archives {
+                guard let posts = API.shared.cachedArchivedThread(
+                    board: archive.board,
+                    num: archive.num,
+                    allowPrivacyRead: true
+                ) else {
+                    retainedArchivesReadable = false
+                    break
+                }
+                for file in posts.flatMap({ $0.files }) {
+                    for path in [file.path, file.thumbnail] where !path.isEmpty {
+                        guard let url = API.shared.url(path) else {
+                            retainedArchivesReadable = false
+                            break
+                        }
+                        retainedMediaKeys.insert(url.absoluteString)
+                    }
+                    if !retainedArchivesReadable { break }
+                }
+                if !retainedArchivesReadable { break }
+            }
+            DiskCache.removeUnreferencedFiles(
+                "archiveMedia",
+                keeping: retainedMediaKeys,
+                retainedArchivesReadable: retainedArchivesReadable
+            )
+        }
+    }
+
     func add(_ ref: ThreadRef) {
         entries.removeAll { $0.id == "\(ref.board)/\(ref.num)" }
         entries.insert(

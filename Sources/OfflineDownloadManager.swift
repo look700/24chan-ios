@@ -132,6 +132,11 @@ final class OfflineDownloadManager: ObservableObject {
         UserDefaults.standard.set(data, forKey: Self.recoveryStorageKey)
     }
 
+    private func cleanupArchiveMediaIfIdle() {
+        guard jobs.isEmpty, preparingIDs.isEmpty, clearingArchiveIDs.isEmpty, !isClearingAll else { return }
+        OfflineArchiveStore.shared.cleanupOrphanedArchiveMedia()
+    }
+
     var activeCount: Int { jobs.values.filter { $0.error == nil }.count }
 
     func isActive(_ ref: ThreadRef) -> Bool {
@@ -248,6 +253,7 @@ final class OfflineDownloadManager: ObservableObject {
                 self.tasks.removeValue(forKey: id)
                 self.jobGenerations.removeValue(forKey: id)
                 self.persistRecoverableJobs()
+                self.cleanupArchiveMediaIfIdle()
             } catch is CancellationError {
                 guard self.jobGenerations[id] == generation else { return }
                 self.jobs.removeValue(forKey: id)
@@ -255,6 +261,7 @@ final class OfflineDownloadManager: ObservableObject {
                 self.tasks.removeValue(forKey: id)
                 self.jobGenerations.removeValue(forKey: id)
                 self.persistRecoverableJobs()
+                self.cleanupArchiveMediaIfIdle()
             } catch {
                 guard self.jobGenerations[id] == generation else { return }
                 self.jobs[id]?.error = error.localizedDescription
@@ -284,6 +291,7 @@ final class OfflineDownloadManager: ObservableObject {
         guard jobs[id]?.error == nil else {
             jobs.removeValue(forKey: id)
             persistRecoverableJobs()
+            cleanupArchiveMediaIfIdle()
             return
         }
         jobs[id]?.isCancelling = true
@@ -341,6 +349,8 @@ final class OfflineDownloadManager: ObservableObject {
         }
         persistRecoverableJobs()
         await OfflineArchiveStore.shared.removeAllAndWait()
+        isClearingAll = false
+        cleanupArchiveMediaIfIdle()
     }
 
     func removeArchivesAndWait(_ entries: [OfflineArchiveEntry]) async {
@@ -365,6 +375,8 @@ final class OfflineDownloadManager: ObservableObject {
         }
         OfflineArchiveStore.shared.remove(entries)
         await OfflineArchiveStore.shared.waitForPendingCleanup()
+        clearingArchiveIDs.subtract(ids)
+        cleanupArchiveMediaIfIdle()
     }
 
     func retry(_ ref: ThreadRef) {

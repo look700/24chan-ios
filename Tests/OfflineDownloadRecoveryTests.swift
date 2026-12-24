@@ -100,3 +100,23 @@ final class ArchiveDownloadAccountingTests: XCTestCase {
         XCTAssertEqual(total, 256)
     }
 }
+
+
+final class OfflineArchiveCleanupTests: XCTestCase {
+    func testCleanupKeepsMediaSharedWithAnotherArchive() {
+        let unused = OfflineArchiveCleanup.unusedMediaKeys(
+            owned: ["old-only", "shared"],
+            retained: ["shared"]
+        )
+        XCTAssertEqual(unused, ["old-only"])
+    }
+
+    func testCleanupPreservesAllMediaWhenRetainedArchiveCannotBeRead() {
+        let unused = OfflineArchiveCleanup.unusedMediaKeys(
+            owned: ["old-only", "shared"],
+            retained: [],
+            retainedArchivesReadable: false
+        )
+        XCTAssertTrue(unused.isEmpty)
+    }
+}
