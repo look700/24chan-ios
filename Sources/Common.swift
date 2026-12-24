@@ -1,6 +1,7 @@
 import SwiftUI
 import ImageIO
 import UIKit
+import AVFoundation
 
 // MARK: - Загрузка картинок с кэшем
 
@@ -145,6 +146,117 @@ struct RemoteImage: View {
     }
 }
 
+/// Генерирует постер из уже скачанного видео. Не скачивает видео целиком ради миниатюры.
+struct LocalVideoThumbnail: View {
+    let url: URL
+    var fallbackURL: URL? = nil
+    var allowsNetwork = false
+
+    @State private var image: UIImage?
+    @State private var generationFailed = false
+
+    var body: some View {
+        ZStack {
+            Color.gray.opacity(0.15)
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else if generationFailed, let fallbackURL {
+                RemoteImage(
+                    url: fallbackURL,
+                    contentMode: .fill,
+                    maxPixelSize: 512,
+                    allowsNetwork: allowsNetwork
+                )
+            } else {
+                Image(systemName: "play.rectangle")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .clipped()
+        .task(id: url) {
+            await generateThumbnail()
+        }
+    }
+
+    private func generateThumbnail() async {
+        image = ImageCache.image(for: url, maxPixelSize: 512)
+        generationFailed = false
+        if image != nil { return }
+        guard !PrivacyMode.isEnabled, url.isFileURL else {
+            generationFailed = true
+            return
+        }
+
+        if let cachedData = DiskCache.read("img", key: url.absoluteString),
+           let cached = ImageCache.decode(cachedData, maxPixelSize: 512) {
+            ImageCache.store(cached, for: url, maxPixelSize: 512)
+            image = cached
+            return
+        }
+
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 512, height: 512)
+
+        // Асинхронный API AVFoundation не блокирует главный поток при построении постера.
+        // Для очень коротких роликов после отметки 1 с пробуем первый кадр.
+        let times = [
+            CMTime(seconds: 1, preferredTimescale: 600),
+            CMTime.zero
+        ]
+        var generated: UIImage?
+        for time in times {
+            guard !Task.isCancelled else { return }
+            if let frame = try? await generator.image(at: time) {
+                generated = UIImage(cgImage: frame.image)
+                break
+            }
+        }
+
+        guard !Task.isCancelled else { return }
+        if let generated {
+            ImageCache.store(generated, for: url, maxPixelSize: 512)
+            if let data = generated.jpegData(compressionQuality: 0.78) {
+                DiskCache.write("img", key: url.absoluteString, data: data)
+            }
+            image = generated
+        } else {
+            generationFailed = true
+        }
+    }
+}
+
+/// Понятная заглушка для аудио и форматов, для которых нельзя получить постер.
+struct MediaFileThumbnailFallback: View {
+    let file: MediaFile
+
+    private var symbol: String {
+        switch file.kind {
+        case .audio: return "waveform"
+        case .other: return "doc"
+        case .image, .gif: return "photo"
+        case .video, .vlc: return "play.rectangle"
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Color.gray.opacity(0.15)
+            VStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.title2)
+                Text(file.ext.uppercased())
+                    .font(.caption2.bold())
+            }
+            .foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// Общий визуальный стиль загрузки для изображений и видеоплееров.
 struct MediaLoadingPlaceholder: View {
     let title: String
@@ -211,23 +323,45 @@ struct Thumb: View {
     @ViewBuilder
     private var content: some View {
         if disableMedia {
-            ZStack {
-                Color.gray.opacity(0.15)
-                VStack(spacing: 2) {
-                    Image(systemName: file.kind == .image ? "photo" : "play.rectangle")
-                    Text(file.ext.uppercased()).font(.caption2)
-                }
-                .foregroundStyle(.secondary)
-            }
+            MediaFileThumbnailFallback(file: file)
         } else {
-            RemoteImage(
-                url: ((file.kind == .image || file.kind == .gif) ? localFileURL : nil)
-                    ?? resolvedMediaURL(for: file.thumbnail, offline: isOffline)
-                    ?? resolvedMediaURL(for: file.path, offline: isOffline),
-                contentMode: .fill,
-                maxPixelSize: 512,
-                allowsNetwork: !localOnly
-            )
+            switch file.kind {
+            case .video, .vlc:
+                let thumbnailURL = file.thumbnail.isEmpty
+                    ? nil
+                    : resolvedMediaURL(for: file.thumbnail, offline: isOffline)
+                let archivedVideoURL = resolvedMediaURL(for: file.path, offline: isOffline)
+                let localVideoURL = localFileURL?.isFileURL == true
+                    ? localFileURL
+                    : archivedVideoURL.flatMap { $0.isFileURL ? $0 : nil }
+                if let localVideoURL {
+                    LocalVideoThumbnail(
+                        url: localVideoURL,
+                        fallbackURL: thumbnailURL,
+                        allowsNetwork: !localOnly
+                    )
+                } else if let thumbnailURL {
+                    RemoteImage(
+                        url: thumbnailURL,
+                        contentMode: .fill,
+                        maxPixelSize: 512,
+                        allowsNetwork: !localOnly
+                    )
+                } else {
+                    MediaFileThumbnailFallback(file: file)
+                }
+            case .audio, .other:
+                MediaFileThumbnailFallback(file: file)
+            case .image, .gif:
+                RemoteImage(
+                    url: localFileURL
+                        ?? resolvedMediaURL(for: file.thumbnail, offline: isOffline)
+                        ?? resolvedMediaURL(for: file.path, offline: isOffline),
+                    contentMode: .fill,
+                    maxPixelSize: 512,
+                    allowsNetwork: !localOnly
+                )
+            }
         }
     }
 

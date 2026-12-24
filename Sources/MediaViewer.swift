@@ -308,7 +308,10 @@ struct MediaViewer: View {
             muteOverride = false
         }
         .onDisappear { prefetchTask?.cancel() }
-        .sheet(item: $shareItem) { ActivityView(url: $0.url) }
+        .sheet(item: $shareItem) {
+            ActivityView(url: $0.url)
+                .presentationDragIndicator(.visible)
+        }
         .overlay(alignment: .bottom) {
             if let t = toast {
                 Text(t)

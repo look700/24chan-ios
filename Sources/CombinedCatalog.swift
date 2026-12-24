@@ -330,6 +330,7 @@ struct CombinedCatalogView: View {
                 catalogs.append(catalog)
                 BoardThreadCatalogPersistence.save(catalogs)
             }
+            .presentationDragIndicator(.visible)
         }
         .alert("Переименовать каталог", isPresented: Binding(
             get: { renamingCatalog != nil },

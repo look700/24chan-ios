@@ -116,6 +116,7 @@ struct FavoritesView: View {
             }
             .sheet(isPresented: $showingBoardPicker) {
                 FavoritesBoardPicker(boards: vm.boards, loading: vm.loading)
+                    .presentationDragIndicator(.visible)
             }
             .navigationDestination(for: Board.self) { board in
                 CatalogView(board: board)
@@ -271,7 +272,10 @@ private struct FavoriteBoardGroupDetailView: View {
                     .accessibilityLabel("Добавить доску в группу")
             }
         }
-        .sheet(isPresented: $showingPicker) { FavoriteBoardGroupPicker(groupName: groupName) }
+        .sheet(isPresented: $showingPicker) {
+            FavoriteBoardGroupPicker(groupName: groupName)
+                .presentationDragIndicator(.visible)
+        }
     }
 }
 

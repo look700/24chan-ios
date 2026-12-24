@@ -29,6 +29,8 @@ enum ThreadSheet: Identifiable {
 
 struct ThreadView: View {
     let ref: ThreadRef
+    var showsCloseButton = false
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
@@ -290,6 +292,14 @@ struct ThreadView: View {
                     }
                 }
                 .toolbar {
+                    if showsCloseButton {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button { dismiss() } label: {
+                                Image(systemName: "xmark")
+                            }
+                            .accessibilityLabel("Закрыть тред")
+                        }
+                    }
                     if !ref.isOffline {
                         ToolbarItem(placement: .navigationBarLeading) {
                             RefreshButton { await vm.load(ref) }
@@ -541,21 +551,24 @@ struct ThreadView: View {
                 }
             }
         .sheet(item: $sheet) { s in
-            switch s {
-            case .branch(let node):
-                BranchSheet(initial: node, lookup: vm.lookup, isOffline: ref.isOffline)
-            case .gallery:
-                GalleryView(
-                    files: vm.mediaFiles,
-                    folder: "\(ref.board)-\(ref.num)",
-                    isOffline: ref.isOffline,
-                    origins: galleryOrigins
-                )
-            case .compose(let text):
-                ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
-                    Task { await vm.load(ref) }
+            Group {
+                switch s {
+                case .branch(let node):
+                    BranchSheet(initial: node, lookup: vm.lookup, isOffline: ref.isOffline)
+                case .gallery:
+                    GalleryView(
+                        files: vm.mediaFiles,
+                        folder: "\(ref.board)-\(ref.num)",
+                        isOffline: ref.isOffline,
+                        origins: galleryOrigins
+                    )
+                case .compose(let text):
+                    ComposeView(board: ref.board, thread: ref.num, initialText: text) { _ in
+                        Task { await vm.load(ref) }
+                    }
                 }
             }
+            .presentationDragIndicator(.visible)
         }
         .overlay(alignment: .bottom) {
             if let t = transNote {

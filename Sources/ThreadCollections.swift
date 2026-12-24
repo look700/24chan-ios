@@ -202,6 +202,7 @@ private struct FavoriteThreadCollectionDetailView: View {
         }
         .sheet(isPresented: $showingThreadPicker) {
             ThreadCollectionThreadPicker(collectionID: collectionID)
+                .presentationDragIndicator(.visible)
         }
     }
 }

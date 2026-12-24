@@ -467,6 +467,7 @@ struct CatalogView: View {
                 ComposeView(board: board.id, thread: 0, initialText: "") { _ in
                     Task { await reload() }
                 }
+                .presentationDragIndicator(.visible)
             }
             .toolbar { toolbarItems }
             .confirmationDialog(

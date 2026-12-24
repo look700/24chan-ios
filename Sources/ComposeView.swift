@@ -119,6 +119,7 @@ struct ComposeView: View {
             .interactiveDismissDisabled(vm.stage == .sending)
             .sheet(isPresented: $previewing) {
                 PostPreviewView(subject: isNew ? subject : "", text: text, files: vm.files)
+                    .presentationDragIndicator(.visible)
             }
             .onChange(of: vm.postedNum) { num in
                 if let n = num {

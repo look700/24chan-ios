@@ -605,25 +605,28 @@ struct MediaLibraryView: View {
             .background(.bar)
         }
         .sheet(item: $sheet) { destination in
-            switch destination {
-            case .thread(let thread):
-                ThreadView(ref: thread.ref)
-            case .detail(let item):
-                MediaLibraryDetailSheet(item: item) { source in
-                    sheet = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        sheet = .thread(MediaLibraryThreadDestination(
-                            ref: ThreadRef(
-                                board: source.board,
-                                num: source.threadNumber,
-                                title: source.threadTitle,
-                                targetPost: source.postNumber,
-                                isOffline: source.isDownloaded
-                            )
-                        ))
+            Group {
+                switch destination {
+                case .thread(let thread):
+                    MediaLibraryThreadSheet(ref: thread.ref)
+                case .detail(let item):
+                    MediaLibraryDetailSheet(item: item) { source in
+                        sheet = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            sheet = .thread(MediaLibraryThreadDestination(
+                                ref: ThreadRef(
+                                    board: source.board,
+                                    num: source.threadNumber,
+                                    title: source.threadTitle,
+                                    targetPost: source.postNumber,
+                                    isOffline: source.isDownloaded
+                                )
+                            ))
+                        }
                     }
                 }
             }
+            .presentationDragIndicator(.visible)
         }
         .confirmationDialog(
             "Удалить файл из скачанных медиа?",
@@ -811,25 +814,12 @@ struct MediaLibraryView: View {
 
     @ViewBuilder
     private func savedMediaThumbnail(_ entry: SavedMediaEntry) -> some View {
-        if entry.file.kind == .image || entry.file.kind == .gif {
-            Thumb(
-                file: entry.file,
-                size: CGFloat(gridSize),
-                localOnly: true,
-                localFileURL: entry.localURL
-            )
-        } else {
-            ZStack {
-                Color.gray.opacity(0.15)
-                VStack(spacing: 6) {
-                    Image(systemName: entry.file.kind == .audio ? "waveform" : "play.rectangle")
-                        .font(.title2)
-                    Text(entry.file.ext.uppercased())
-                        .font(.caption2.bold())
-                }
-                .foregroundStyle(.secondary)
-            }
-        }
+        Thumb(
+            file: entry.file,
+            size: CGFloat(gridSize),
+            localOnly: true,
+            localFileURL: entry.localURL
+        )
     }
 
     private func mediaCell(
@@ -981,6 +971,18 @@ struct MediaLibraryView: View {
             favorites.insert(id)
         }
         UserDefaults.standard.set(Array(favorites).sorted(), forKey: "mediaLibraryFavorites")
+    }
+}
+
+private struct MediaLibraryThreadSheet: View {
+    let ref: ThreadRef
+
+    var body: some View {
+        NavigationStack {
+            ThreadView(ref: ref, showsCloseButton: true)
+                .appDestinations()
+        }
+        .presentationDetents([.large])
     }
 }
 
