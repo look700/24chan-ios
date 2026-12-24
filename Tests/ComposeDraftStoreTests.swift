@@ -83,9 +83,9 @@ final class ComposeDraftStoreTests: XCTestCase {
         XCTAssertEqual(count, 1)
 
         try await store.clearAll()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
         count = await store.count()
         XCTAssertEqual(count, 0)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
 
     func testOrphanedDraftFoldersAreCleanedWithoutTouchingIndexedDrafts() async throws {
