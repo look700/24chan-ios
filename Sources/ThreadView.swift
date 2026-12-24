@@ -57,6 +57,7 @@ struct ThreadView: View {
     @State private var pendingTranslationThread: String?
     @State private var transNote: String?
     @State private var scrubbing = false
+    @State private var isScreenVisible = false
     @State private var scrubIndex = 0
     @State private var searchDebounceTask: Task<Void, Never>?
 
@@ -487,7 +488,10 @@ struct ThreadView: View {
         } message: {
             Text(offlineDownloads.preparationError ?? "")
         }
-        .onAppear { rebuildVisiblePosts() }
+        .onAppear {
+            isScreenVisible = true
+            rebuildVisiblePosts()
+        }
         .onChange(of: vm.postsRevision) { _ in rebuildVisiblePosts() }
         .onChange(of: store.filterRules) { _ in rebuildVisiblePosts() }
         .onChange(of: store.hiddenWords) { _ in rebuildVisiblePosts() }
@@ -511,6 +515,7 @@ struct ThreadView: View {
         }
         .refreshable { await vm.load(ref) }
         .onDisappear {
+            isScreenVisible = false
             scrubbing = false
             searchDebounceTask?.cancel()
             searchDebounceTask = nil
@@ -932,7 +937,9 @@ struct ThreadView: View {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 30_000_000_000)
             if Task.isCancelled { break }
-            if autoRefresh && !slow && !vm.gone && !ref.isOffline { await vm.load(ref) }
+            if isActiveAppTab && isScreenVisible && autoRefresh && !slow && !vm.gone && !ref.isOffline {
+                await vm.load(ref)
+            }
         }
     }
 }

@@ -144,6 +144,7 @@ struct CatalogView: View {
     @State private var filterGeneration = 0
     @State private var isFilteringCatalog = false
     @State private var tick = 0
+    @State private var isScreenVisible = false
     @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
     @AppStorage("slowConnection") private var slowConnection = false
     @State private var composing = false
@@ -330,8 +331,8 @@ struct CatalogView: View {
             .task(id: "\(board.id)-\(sort == CatalogSort.newest.rawValue)") {
                 await reload()
             }
-            .task(id: "\(autoRefreshCatalog)-\(slowConnection)") {
-                guard autoRefreshCatalog && !slowConnection else { return }
+            .task(id: "\(autoRefreshCatalog)-\(slowConnection)-\(isActiveAppTab)-\(isScreenVisible)") {
+                guard autoRefreshCatalog && !slowConnection && isActiveAppTab && isScreenVisible else { return }
                 while !Task.isCancelled {
                     do {
                         try await Task.sleep(nanoseconds: 30_000_000_000)
@@ -343,6 +344,7 @@ struct CatalogView: View {
                 }
             }
             .onAppear {
+                isScreenVisible = true
                 tick += 1
                 rebuildFilteredThreads()
             }
@@ -361,6 +363,7 @@ struct CatalogView: View {
                 }
             }
             .onDisappear {
+                isScreenVisible = false
                 searchDebounceTask?.cancel()
                 searchDebounceTask = nil
                 filterGeneration += 1

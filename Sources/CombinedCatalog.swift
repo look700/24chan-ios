@@ -73,6 +73,7 @@ private final class CombinedCatalogVM: ObservableObject {
     private var generation = 0
     private var boardsGeneration = 0
     private var loadedBoardIDs: Set<String> = []
+    private var hasLoadedCatalogs = false
 
     func loadBoards() async {
         boardsGeneration += 1
@@ -106,10 +107,11 @@ private final class CombinedCatalogVM: ObservableObject {
         boardLoadOffline = two == nil || four == nil
     }
 
-    func loadCatalogs(for selected: [Board]) async {
+    func loadCatalogs(for selected: [Board], force: Bool = false) async {
+        let selectedIDs = Set(selected.map(\.id))
+        guard force || !hasLoadedCatalogs || selectedIDs != loadedBoardIDs else { return }
         generation += 1
         let request = generation
-        let selectedIDs = Set(selected.map(\.id))
         if selectedIDs != loadedBoardIDs {
             loadedBoardIDs = selectedIDs
             items = []
@@ -122,6 +124,7 @@ private final class CombinedCatalogVM: ObservableObject {
             failedBoards = []
             usedOfflineCache = false
             loadingCatalogs = false
+            hasLoadedCatalogs = true
             return
         }
 
@@ -206,10 +209,12 @@ private final class CombinedCatalogVM: ObservableObject {
         itemsRevision += 1
         failedBoards = failures
         usedOfflineCache = usedCache
+        hasLoadedCatalogs = true
     }
 }
 
 struct CombinedCatalogView: View {
+    @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = CombinedCatalogVM()
     @State private var catalogs: [BoardThreadCatalog] = []
     @State private var showingCreate = false
@@ -297,6 +302,7 @@ struct CombinedCatalogView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .background(TabBarAutoHide(suspended: !isActiveAppTab))
         .navigationTitle("Каталог тредов")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -485,6 +491,10 @@ private struct CreateBoardThreadCatalogView: View {
 private struct CombinedCatalogFeedView: View {
     let catalog: BoardThreadCatalog
     let availableBoards: [Board]
+    @Environment(\.isActiveAppTab) private var isActiveAppTab
+    @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
+    @AppStorage("slowConnection") private var slowConnection = false
+    @State private var isScreenVisible = false
     @StateObject private var vm = CombinedCatalogVM()
     @State private var search = ""
     @State private var sort = 0
@@ -630,6 +640,7 @@ private struct CombinedCatalogFeedView: View {
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
                 .background(Color(uiColor: .systemGroupedBackground))
+                .background(TabBarAutoHide(suspended: !isActiveAppTab))
                 .overlay(alignment: .top) {
                     if vm.usedOfflineCache || vm.boardLoadOffline {
                         Text("Часть данных показана из сохранённой копии")
@@ -647,7 +658,7 @@ private struct CombinedCatalogFeedView: View {
         .compactSearch(text: $search, prompt: "Поиск по тредам и доскам")
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                RefreshButton { await vm.loadCatalogs(for: selectedBoards) }
+                RefreshButton { await vm.loadCatalogs(for: selectedBoards, force: true) }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
@@ -662,16 +673,34 @@ private struct CombinedCatalogFeedView: View {
                 }
             }
         }
-        .refreshable { await vm.loadCatalogs(for: selectedBoards) }
-        .onAppear { rebuildVisibleItems() }
+        .refreshable { await vm.loadCatalogs(for: selectedBoards, force: true) }
+        .onAppear {
+            isScreenVisible = true
+            rebuildVisibleItems()
+        }
         .onChange(of: vm.itemsRevision) { _ in rebuildVisibleItems() }
         .onChange(of: search) { _ in rebuildVisibleItems() }
         .onChange(of: sort) { _ in rebuildVisibleItems() }
         .onDisappear {
+            isScreenVisible = false
             filterGeneration += 1
             filterTask?.cancel()
             filterTask = nil
         }
-        .task { await vm.loadCatalogs(for: selectedBoards) }
+        .task(id: "\(isActiveAppTab)-\(isScreenVisible)-\(autoRefreshCatalog)-\(slowConnection)") {
+            await vm.loadCatalogs(for: selectedBoards)
+            guard autoRefreshCatalog && !slowConnection && isActiveAppTab && isScreenVisible else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 30_000_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                if isActiveAppTab && isScreenVisible {
+                    await vm.loadCatalogs(for: selectedBoards, force: true)
+                }
+            }
+        }
     }
 }
