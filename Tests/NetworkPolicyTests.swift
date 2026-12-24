@@ -141,3 +141,12 @@ final class IncrementalThreadMergeTests: XCTestCase {
         XCTAssertEqual(posts.count, 1)
     }
 }
+
+
+final class IncrementalThreadResponseValidationTests: XCTestCase {
+    func testFailedDeltaResponseIsRejected() {
+        let existing = Data(#"{"threads":[{"posts":[{"num":10,"comment":"first"}]}]}"#.utf8)
+        let delta = Data(#"{"result":0,"posts":[{"num":11,"comment":"must not merge"}]}"#.utf8)
+        XCTAssertThrowsError(try API.mergeThreadJSON(existing: existing, delta: delta))
+    }
+}

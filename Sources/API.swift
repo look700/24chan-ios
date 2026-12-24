@@ -60,6 +60,38 @@ extension Error {
     }
 }
 
+private actor FourChanRequestLimiter {
+    static let shared = FourChanRequestLimiter()
+    private var nextRequestAt = Date.distantPast
+    private var nextThreadRequestAt: [String: Date] = [:]
+
+    func wait(for url: URL) async throws {
+        guard url.host?.lowercased() == "a.4cdn.org" else { return }
+        try Task.checkCancellation()
+
+        let now = Date()
+        nextThreadRequestAt = nextThreadRequestAt.filter { $0.value > now }
+        let threadKey = url.path.contains("/thread/") ? url.path : nil
+        var scheduledAt = max(now, nextRequestAt)
+        if let threadKey, let threadDate = nextThreadRequestAt[threadKey] {
+            scheduledAt = max(scheduledAt, threadDate)
+        }
+
+        // 4chan: не чаще одного API-запроса в секунду и не чаще одного
+        // обновления одного треда в десять секунд.
+        nextRequestAt = scheduledAt.addingTimeInterval(1)
+        if let threadKey {
+            nextThreadRequestAt[threadKey] = scheduledAt.addingTimeInterval(10)
+        }
+
+        let delay = scheduledAt.timeIntervalSince(now)
+        if delay > 0 {
+            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        }
+        try Task.checkCancellation()
+    }
+}
+
 final class API {
     static let shared = API()
 
@@ -76,18 +108,19 @@ final class API {
         return id
     }
 
+    @discardableResult
     private func writeCacheIfLatest(
         _ id: UUID,
         for requestKey: String,
         category: String,
         key: String,
         data: Data
-    ) {
+    ) -> Bool {
         // Проверка и запись атомарны относительно запуска следующего запроса.
         cacheRequestLock.lock()
         defer { cacheRequestLock.unlock() }
-        guard cacheRequestIDs[requestKey] == id else { return }
-        DiskCache.write(category, key: key, data: data)
+        guard cacheRequestIDs[requestKey] == id else { return false }
+        return DiskCache.write(category, key: key, data: data)
     }
 
     private func finishCacheRequest(_ id: UUID, for key: String) {
@@ -277,6 +310,7 @@ final class API {
         for attempt in 0..<3 {
             var retryAfter: TimeInterval?
             do {
+                try await FourChanRequestLimiter.shared.wait(for: url)
                 let (data, response) = try await URLSession.shared.data(for: request(url))
                 guard let http = response as? HTTPURLResponse else {
                     throw APIError.invalidResponse
@@ -316,6 +350,7 @@ final class API {
         for attempt in 0..<3 {
             var retryAfter: TimeInterval?
             do {
+                try await FourChanRequestLimiter.shared.wait(for: url)
                 let (data, response) = try await URLSession.shared.data(for: req)
                 guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
                 if http.statusCode == 304 {
@@ -508,6 +543,7 @@ final class API {
               let oldThreads = existingRoot["threads"] as? [[String: Any]],
               let oldPosts = oldThreads.first?["posts"] as? [[String: Any]],
               let deltaRoot = try JSONSerialization.jsonObject(with: delta) as? [String: Any],
+              let result = deltaRoot["result"] as? NSNumber, result.intValue == 1,
               let deltaPosts = deltaRoot["posts"] as? [[String: Any]] else {
             throw APIError.invalidResponse
         }
@@ -544,8 +580,8 @@ final class API {
                 let converted = try FourChan.threadJSON(raw, board: board)
                 let posts = try decode(ThreadResponse.self, from: converted, what: "тред \(board)/\(num)").threads.first?.posts ?? []
                 if posts.isEmpty { throw APIError.empty }
-                writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
-                if !PrivacyMode.isEnabled, let lastModified = response.lastModified {
+                let didCache = writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
+                if !PrivacyMode.isEnabled, didCache, let lastModified = response.lastModified {
                     UserDefaults.standard.set(lastModified, forKey: validatorKey)
                 } else {
                     UserDefaults.standard.removeObject(forKey: validatorKey)
@@ -568,8 +604,8 @@ final class API {
             let converted = try FourChan.threadJSON(recoveredData, board: board)
             let recoveredPosts = try decode(ThreadResponse.self, from: converted, what: "восстановление кэша треда").threads.first?.posts ?? []
             guard !recoveredPosts.isEmpty else { throw APIError.empty }
-            writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
-            if !PrivacyMode.isEnabled, let lastModified = recovery.lastModified {
+            let didCache = writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
+            if !PrivacyMode.isEnabled, didCache, let lastModified = recovery.lastModified {
                 UserDefaults.standard.set(lastModified, forKey: validatorKey)
             }
             return recoveredPosts
@@ -614,8 +650,10 @@ final class API {
         try Task.checkCancellation()
         let posts = try decode(ThreadResponse.self, from: freshData, what: "тред \(board)/\(num)").threads.first?.posts ?? []
         if posts.isEmpty { throw APIError.empty }
-        writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: freshData)
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: fullRefreshKey)
+        let didCache = writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: freshData)
+        if !PrivacyMode.isEnabled, didCache {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: fullRefreshKey)
+        }
         return posts
     }
 

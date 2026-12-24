@@ -132,3 +132,40 @@ final class BoardFlagMetadataTests: XCTestCase {
         XCTAssertNil(post.countryName)
     }
 }
+
+
+final class FourChanAuthorConversionTests: XCTestCase {
+    func testFourChanAuthorFieldsSurviveAPIConversion() throws {
+        let source: [String: Any] = [
+            "posts": [[
+                "no": 123456,
+                "name": "Anonymous",
+                "trip": "!!secureTrip",
+                "id": "AB12CD34",
+                "country": "US",
+                "country_name": "United States",
+                "board_flag": "trans",
+                "flag_name": "Trans",
+                "capcode": "mod",
+                "time": 1_700_000_000,
+                "now": "11/14/23(Tue)22:13:20",
+                "com": "test"
+            ]]
+        ]
+        let sourceData = try JSONSerialization.data(withJSONObject: source)
+        let converted = try FourChan.threadJSON(sourceData, board: "4:g")
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: converted) as? [String: Any])
+        let threads = try XCTUnwrap(root["threads"] as? [[String: Any]])
+        let posts = try XCTUnwrap(threads.first?["posts"] as? [[String: Any]])
+        let postData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(posts.first))
+        let post = try JSONDecoder().decode(Post.self, from: postData)
+
+        XCTAssertEqual(post.trip, "!!secureTrip")
+        XCTAssertEqual(post.posterID, "AB12CD34")
+        XCTAssertEqual(post.countryCode, "US")
+        XCTAssertEqual(post.countryName, "United States")
+        XCTAssertEqual(post.boardFlagCode, "trans")
+        XCTAssertEqual(post.boardFlagName, "Trans")
+        XCTAssertEqual(post.capcode, "mod")
+    }
+}
