@@ -686,9 +686,16 @@ struct SettingsView: View {
                     if tabBarStyle == "custom" {
                         Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
                     } else {
-                        Text("Системная панель iOS не сообщает SwiftUI о повторном нажатии на уже выбранную вкладку. Поэтому возврат к началу доступен в пользовательском режиме; обход через перехват системных элементов был бы нестабильным.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        if #available(iOS 18.0, *) {
+                            Text("На iOS 18 и новее повторное нажатие системной вкладки возвращает вложенную навигацию к корню штатными средствами системы.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
+                            Text("На iOS 16–17 это поведение обрабатывается через привязку SwiftUI; его можно отключить переключателем выше.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     NavigationLink {
                         TabOrderSettingsView()

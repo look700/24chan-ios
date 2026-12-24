@@ -65,6 +65,26 @@ struct RootView: View {
         return visible.isEmpty ? [.settings] : visible
     }
 
+    private var systemTabSelection: Binding<AppTab> {
+        Binding(
+            get: { selectedTab },
+            set: { nextTab in
+                guard nextTab == selectedTab else {
+                    selectedTab = nextTab
+                    return
+                }
+                // iOS 18+ already pops the active NavigationStack on tab reselect.
+                // On iOS 16–17, forward the same action through our public SwiftUI binding.
+                if #unavailable(iOS 18.0), reselectTabReturnsToRoot {
+                    NotificationCenter.default.post(
+                        name: .reader2chTabReselected,
+                        object: nextTab.rawValue
+                    )
+                }
+            }
+        )
+    }
+
     private func tabContent(for tab: AppTab) -> AnyView {
         switch tab {
         case .boards: return AnyView(BoardsView())
@@ -78,7 +98,6 @@ struct RootView: View {
 
     var body: some View {
         rootTabs
-            .environment(\.readerTabBarStyle, tabBarStyle)
             .environment(\.readerTabBarAutoHideEnabled, autoHideTabBar)
             .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
             .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
@@ -164,7 +183,7 @@ struct RootView: View {
 
     @ViewBuilder
     private var systemTabView: some View {
-        let tabs = TabView(selection: $selectedTab) {
+        let tabs = TabView(selection: systemTabSelection) {
             ForEach(orderedTabs) { tab in
                 tabContent(for: tab)
                     .environment(\.isActiveAppTab, selectedTab == tab)
@@ -175,14 +194,9 @@ struct RootView: View {
                     .tag(tab)
             }
         }
-        if #available(iOS 26.0, *) {
-            // На новых iOS используем штатное сворачивание системной панели.
-            // Это сохраняет нативную анимацию и не зависит от поиска UIScrollView.
-            tabs.tabBarMinimizeBehavior(autoHideTabBar ? .onScrollDown : .never)
-        } else {
-            // На iOS 16–25 оставляем совместимый механизм автоскрытия.
-            tabs.toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
-        }
+        // Используем совместимое со всем диапазоном iOS 16+ управление панелью.
+        // Автоскрытие по прокрутке выполняет TabBarHider, как и в прежней версии.
+        tabs.toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
     }
 
     private var tabPages: some View {

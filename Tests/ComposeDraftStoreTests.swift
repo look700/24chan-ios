@@ -91,6 +91,42 @@ final class ComposeDraftStoreTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    func testTotalAttachmentBytesSaturatesForCorruptedIndexValues() async throws {
+        let (store, defaults, root, suite) = try makeStore()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let records = (0..<2).map { index in
+            ComposeSavedDraft(
+                id: UUID().uuidString,
+                board: "b",
+                thread: index + 1,
+                name: "Черновик",
+                text: "",
+                subject: "",
+                sage: false,
+                opMark: false,
+                updatedAt: Date(),
+                attachments: [
+                    ComposeSavedAttachment(
+                        id: UUID(),
+                        name: "large.jpg",
+                        mime: "image/jpeg",
+                        fileName: "\(index).bin",
+                        byteCount: Int.max
+                    )
+                ]
+            )
+        }
+        let data = try JSONEncoder().encode(records)
+        try data.write(to: root.appendingPathComponent("index.json"), options: .atomic)
+
+        let total = await store.totalAttachmentBytes()
+        XCTAssertEqual(total, Int.max)
+    }
+
     func testOrphanedDraftFoldersAreCleanedWithoutTouchingIndexedDrafts() async throws {
         let (store, defaults, root, suite) = try makeStore()
         defer {

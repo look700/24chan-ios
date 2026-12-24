@@ -6,20 +6,11 @@ extension Notification.Name {
     static let reader2chTabReselected = Notification.Name("Reader2ch.TabReselected")
 }
 
-private struct ReaderTabBarStyleKey: EnvironmentKey {
-    static let defaultValue = "system"
-}
-
 private struct ReaderTabBarAutoHideEnabledKey: EnvironmentKey {
     static let defaultValue = true
 }
 
 extension EnvironmentValues {
-    var readerTabBarStyle: String {
-        get { self[ReaderTabBarStyleKey.self] }
-        set { self[ReaderTabBarStyleKey.self] = newValue }
-    }
-
     var readerTabBarAutoHideEnabled: Bool {
         get { self[ReaderTabBarAutoHideEnabledKey.self] }
         set { self[ReaderTabBarAutoHideEnabledKey.self] = newValue }
@@ -29,19 +20,15 @@ extension EnvironmentValues {
 /// Управляет общей нижней панелью при прокрутке вниз и возвращает её при прокрутке вверх.
 /// Подпишитесь на прокрутку через `.background(TabBarAutoHide())` на ScrollView-содержимом или на List.
 struct TabBarAutoHide: UIViewRepresentable {
-    @Environment(\.readerTabBarStyle) private var tabBarStyle
     @Environment(\.readerTabBarAutoHideEnabled) private var autoHideTabBar
     /// Прятать вместе с нижней панелью ещё и верхнюю (панель навигации).
     var navBar = false
     var suspended = false
 
     private var shouldHideTabBarManually: Bool {
-        guard autoHideTabBar else { return false }
-        if tabBarStyle == "custom" { return true }
-        // iOS 26+ управляет системной панелью самостоятельно через TabView.
-        // Старым версиям оставляем прежнее совместимое поведение.
-        if #available(iOS 26.0, *) { return false }
-        return true
+        // Один и тот же проверенный механизм используется с системной и
+        // пользовательской панелью на всём диапазоне поддерживаемых iOS.
+        autoHideTabBar
     }
 
     func makeUIView(context: Context) -> TabBarHideView {

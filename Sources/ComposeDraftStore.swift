@@ -158,7 +158,10 @@ actor ComposeDraftStore {
     func totalAttachmentBytes() -> Int {
         let records = readRecords()
         cleanupOrphanedFolders(keeping: records)
-        return records.reduce(0) { $0 + $1.totalAttachmentBytes }
+        return records.reduce(0) { total, record in
+            let (sum, overflow) = total.addingReportingOverflow(record.totalAttachmentBytes)
+            return overflow ? Int.max : sum
+        }
     }
 
     /// Удаляет каталоги, оставшиеся после аварийного завершения приложения

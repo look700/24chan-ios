@@ -2,6 +2,45 @@ import SwiftUI
 import WebKit
 import UIKit
 
+enum FourChanSubmissionConfirmation {
+    static func parse(
+        url: URL,
+        board: String,
+        originalThread: Int
+    ) -> (threadNumber: Int, postNumber: Int?)? {
+        let allowedHosts: Set<String> = ["boards.4chan.org", "boards.4channel.org"]
+        guard originalThread >= 0,
+              allowedHosts.contains(url.host?.lowercased() ?? "") else { return nil }
+
+        let parts = url.path.split(separator: "/")
+        guard parts.count >= 3,
+              parts[0] == Substring(board),
+              parts[1] == "thread",
+              let threadNumber = Int(parts[2]),
+              threadNumber > 0 else { return nil }
+
+        let postNumber = postNumber(from: url.fragment)
+        if originalThread > 0 {
+            // Для ответа одного возврата на страницу исходного треда недостаточно:
+            // нужен якорь нового поста, иначе это может быть страница ошибки.
+            guard threadNumber == originalThread, let postNumber else { return nil }
+            return (threadNumber, postNumber)
+        }
+
+        // Для нового треда сам новый номер в URL является подтверждением.
+        return (threadNumber, postNumber ?? threadNumber)
+    }
+
+    private static func postNumber(from fragment: String?) -> Int? {
+        guard let fragment, !fragment.isEmpty else { return nil }
+        let value = (fragment.hasPrefix("p") || fragment.hasPrefix("q"))
+            ? String(fragment.dropFirst())
+            : fragment
+        guard let number = Int(value), number > 0 else { return nil }
+        return number
+    }
+}
+
 /// Встроенная форма 4chan. Используем сам сайт, чтобы не воспроизводить
 /// его закрытый механизм CAPTCHA, cookies и антиспам-проверки.
 struct FourChanComposeView: View {
@@ -372,7 +411,6 @@ private struct FourChanPostingWebView: UIViewRepresentable {
           }, true);
         })();
         """#
-        private static let boardHosts: Set<String> = ["boards.4chan.org", "boards.4channel.org"]
         private static let postingHosts: Set<String> = ["sys.4chan.org", "sys.4channel.org"]
 
         var parent: FourChanPostingWebView
@@ -510,19 +548,18 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 prefillInitialText(in: webView)
             }
             guard submissionInProgress, !didReportSuccess, let url = webView.url else { return }
-            if Self.boardHosts.contains(url.host?.lowercased() ?? "") {
-                let parts = url.path.split(separator: "/")
-                if parts.count >= 3, parts[0] == Substring(parent.board), parts[1] == "thread",
-                   let threadNumber = Int(parts[2]) {
-                    didReportSuccess = true
-                    submissionInProgress = false
-                    parent.isSubmitting = false
-                    parent.submissionMessage = "Публикация подтверждена сайтом."
-                    webView.isUserInteractionEnabled = true
-                    let postNumber = Self.postNumber(from: url.fragment)
-                    parent.onPosted(threadNumber, postNumber ?? (parent.thread == 0 ? threadNumber : nil))
-                    return
-                }
+            if let confirmation = FourChanSubmissionConfirmation.parse(
+                url: url,
+                board: parent.board,
+                originalThread: parent.thread
+            ) {
+                didReportSuccess = true
+                submissionInProgress = false
+                parent.isSubmitting = false
+                parent.submissionMessage = "Публикация подтверждена сайтом."
+                webView.isUserInteractionEnabled = true
+                parent.onPosted(confirmation.threadNumber, confirmation.postNumber)
+                return
             }
 
             webView.evaluateJavaScript("document.body ? document.body.innerText : ''") { [weak self] value, _ in
@@ -593,14 +630,6 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             })();
             """
             webView.evaluateJavaScript(script)
-        }
-
-        private static func postNumber(from fragment: String?) -> Int? {
-            guard let fragment, !fragment.isEmpty else { return nil }
-            let value = (fragment.hasPrefix("p") || fragment.hasPrefix("q"))
-                ? String(fragment.dropFirst())
-                : fragment
-            return Int(value)
         }
 
         private func finishSubmissionFailure(_ responseText: String) {
