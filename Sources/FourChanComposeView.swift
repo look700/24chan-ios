@@ -59,6 +59,7 @@ struct FourChanComposeView: View {
                     FourChanPostingWebView(
                         url: pageURL,
                         board: board,
+                        thread: thread,
                         draft: $draft,
                         defaultName: defaultName,
                         attachmentNames: $attachmentNames,
@@ -232,6 +233,7 @@ private extension Notification.Name {
 private struct FourChanPostingWebView: UIViewRepresentable {
     let url: URL
     let board: String
+    let thread: Int
     @Binding var draft: FourChanComposeDraft
     let defaultName: String
     @Binding var attachmentNames: [String]
