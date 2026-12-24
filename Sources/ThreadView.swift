@@ -646,6 +646,7 @@ struct ThreadView: View {
                         PostView(
                             post: post,
                             board: ref.board,
+                            threadNum: ref.num,
                             showsReactions: vm.supportsReactions && !ref.isOffline,
                             replyCount: vm.lookup.replies[post.num]?.count ?? 0,
                             lookup: vm.lookup,

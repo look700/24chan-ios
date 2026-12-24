@@ -4,6 +4,7 @@ import UIKit
 struct PostView: View {
     let post: Post
     var board: String = ""
+    var threadNum: Int = 0
     var showsReactions = false
     var replyCount: Int = 0
     var lookup: PostLookup? = nil
@@ -113,7 +114,10 @@ struct PostView: View {
                     Label("Выбрать часть текста", systemImage: "text.cursor")
                 }
                 if !isOffline, !board.isEmpty,
-                   let url = API.shared.webURL(board: board, num: post.num) {
+                   let url = API.shared.webURL(
+                       board: board,
+                       num: threadNum > 0 ? threadNum : post.num
+                   ) {
                     Button {
                         UIPasteboard.general.url = url
                     } label: {

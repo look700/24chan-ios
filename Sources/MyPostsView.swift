@@ -56,7 +56,7 @@ struct MyPostsView: View {
                         .contentShape(Rectangle())
                     }
                     .contextMenu {
-                        if let url = API.shared.webURL(board: entry.board, num: entry.num) {
+                        if let url = API.shared.webURL(board: entry.board, num: entry.threadNum) {
                             Button {
                                 UIPasteboard.general.url = url
                             } label: {
@@ -171,7 +171,7 @@ struct MyPostRepliesView: View {
                         .accessibilityLabel("Открыть свой пост")
                     }
                     .contextMenu {
-                        if let replyURL = API.shared.webURL(board: entry.board, num: entry.replyNum) {
+                        if let replyURL = API.shared.webURL(board: entry.board, num: entry.threadNum) {
                             Button {
                                 UIPasteboard.general.url = replyURL
                             } label: {
@@ -181,7 +181,7 @@ struct MyPostRepliesView: View {
                                 Label("Поделиться ответом", systemImage: "square.and.arrow.up")
                             }
                         }
-                        if let ownURL = API.shared.webURL(board: entry.board, num: entry.targetPostNum) {
+                        if let ownURL = API.shared.webURL(board: entry.board, num: entry.threadNum) {
                             Button {
                                 UIPasteboard.general.url = ownURL
                             } label: {
