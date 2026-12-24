@@ -100,7 +100,7 @@ struct FavoritesView: View {
                 Group {
                     switch section {
                     case .boards: boardsContent
-                    case .catalog: FavoriteThreadCollectionsView()
+                    case .catalog: CombinedCatalogView()
                     case .groups: FavoriteBoardGroupsView()
                     }
                 }

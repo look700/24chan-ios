@@ -30,8 +30,10 @@ struct RootView: View {
     @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
     @AppStorage("tabBarStyle") private var tabBarStyle = "system"
+    @AppStorage("autoHideTabBar") private var autoHideTabBar = true
     @State private var selectedTab: AppTab = .boards
     @State private var tabBarHidden = false
+    @State private var systemTabBarHidden = false
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @Environment(\.scenePhase) private var phase
     @State private var locked = true
@@ -77,6 +79,7 @@ struct RootView: View {
     var body: some View {
         rootTabs
             .environment(\.readerTabBarStyle, tabBarStyle)
+            .environment(\.readerTabBarAutoHideEnabled, autoHideTabBar)
             .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
             .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
             .preferredColorScheme(scheme)
@@ -115,11 +118,24 @@ struct RootView: View {
             }
             .onChange(of: disableHistory) { handleHistoryPreference($0) }
             .onReceive(NotificationCenter.default.publisher(for: .reader2chTabBarVisibilityChanged)) { notification in
-                guard tabBarStyle == "custom" else { return }
-                tabBarHidden = notification.object as? Bool ?? false
+                let hidden = autoHideTabBar && (notification.object as? Bool ?? false)
+                tabBarHidden = tabBarStyle == "custom" ? hidden : false
+                systemTabBarHidden = tabBarStyle == "system" ? hidden : false
             }
-            .onChange(of: selectedTab) { _ in tabBarHidden = false }
-            .onChange(of: tabBarStyle) { _ in tabBarHidden = false }
+            .onChange(of: selectedTab) { _ in
+                tabBarHidden = false
+                systemTabBarHidden = false
+            }
+            .onChange(of: tabBarStyle) { _ in
+                tabBarHidden = false
+                systemTabBarHidden = false
+            }
+            .onChange(of: autoHideTabBar) { enabled in
+                if !enabled {
+                    tabBarHidden = false
+                    systemTabBarHidden = false
+                }
+            }
             .onChange(of: hiddenTabs) { _ in
                 ensureSelectedTabIsVisible()
             }
@@ -159,11 +175,7 @@ struct RootView: View {
                     .tag(tab)
             }
         }
-        if #available(iOS 26.0, *) {
-            tabs.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            tabs
-        }
+        tabs.toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
     }
 
     private var tabPages: some View {

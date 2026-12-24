@@ -490,6 +490,7 @@ private enum SettingsCategory {
 struct SettingsView: View {
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
     @AppStorage("tabBarStyle") private var tabBarStyle = "system"
+    @AppStorage("autoHideTabBar") private var autoHideTabBar = true
     @State private var navigationPath = NavigationPath()
 
     var body: some View {
@@ -521,10 +522,11 @@ struct SettingsView: View {
                         Text("Пользовательская").tag("custom")
                     }
                     .pickerStyle(.segmented)
+                    Toggle("Автоматически скрывать нижнюю панель", isOn: $autoHideTabBar)
                     if tabBarStyle == "custom" {
                         Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
                     } else {
-                        Text("Возврат к началу повторным нажатием доступен только с пользовательской панелью.")
+                        Text("Системная панель iOS не сообщает SwiftUI о повторном нажатии на уже выбранную вкладку. Поэтому возврат к началу доступен в пользовательском режиме; обход через перехват системных элементов был бы нестабильным.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -536,7 +538,7 @@ struct SettingsView: View {
                 } header: {
                     Label("Навигация", systemImage: "square.grid.2x2")
                 } footer: {
-                    Text("Порядок и скрытие вкладок общие для обоих вариантов. Системная панель iOS автоматически сворачивается при прокрутке вниз на iPhone с iOS 26 и новее. Пользовательская панель тоже автоматически скрывается при прокрутке; её место остаётся зарезервированным, чтобы содержимое не прыгало и не перекрывалось. Системная панель — рекомендуемый и более стабильный вариант.")
+                    Text("Порядок и скрытие вкладок общие для обоих вариантов. Автоскрытие можно включить или выключить для обеих панелей. Системная панель iOS — рекомендуемый и более стабильный вариант.")
                 }
 
                 Section {

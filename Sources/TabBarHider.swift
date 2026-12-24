@@ -10,10 +10,19 @@ private struct ReaderTabBarStyleKey: EnvironmentKey {
     static let defaultValue = "system"
 }
 
+private struct ReaderTabBarAutoHideEnabledKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
     var readerTabBarStyle: String {
         get { self[ReaderTabBarStyleKey.self] }
         set { self[ReaderTabBarStyleKey.self] = newValue }
+    }
+
+    var readerTabBarAutoHideEnabled: Bool {
+        get { self[ReaderTabBarAutoHideEnabledKey.self] }
+        set { self[ReaderTabBarAutoHideEnabledKey.self] = newValue }
     }
 }
 
@@ -21,6 +30,7 @@ extension EnvironmentValues {
 /// Подпишитесь на прокрутку через `.background(TabBarAutoHide())` на ScrollView-содержимом или на List.
 struct TabBarAutoHide: UIViewRepresentable {
     @Environment(\.readerTabBarStyle) private var tabBarStyle
+    @Environment(\.readerTabBarAutoHideEnabled) private var autoHideTabBar
     /// Прятать вместе с нижней панелью ещё и верхнюю (панель навигации).
     var navBar = false
     var suspended = false
@@ -28,14 +38,14 @@ struct TabBarAutoHide: UIViewRepresentable {
     func makeUIView(context: Context) -> TabBarHideView {
         let v = TabBarHideView()
         v.hidesNavBar = navBar
-        v.hidesTabBar = tabBarStyle == "custom"
+        v.hidesTabBar = autoHideTabBar
         v.isSuspended = suspended
         return v
     }
 
     func updateUIView(_ uiView: TabBarHideView, context: Context) {
         uiView.hidesNavBar = navBar
-        uiView.hidesTabBar = tabBarStyle == "custom"
+        uiView.hidesTabBar = autoHideTabBar
         uiView.isSuspended = suspended
     }
 
