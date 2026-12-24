@@ -393,14 +393,13 @@ struct CatalogView: View {
         ToolbarItem(placement: .navigationBarLeading) {
             RefreshButton { await reload(force: true) }
         }
-        if !FourChan.isFour(board.id) {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    composing = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                }
+        ToolbarItem(placement: .navigationBarTrailing) {
+            Button {
+                composing = true
+            } label: {
+                Image(systemName: "square.and.pencil")
             }
+            .accessibilityLabel("Создать новый тред")
         }
         ToolbarItem(placement: .principal) {
             Menu {

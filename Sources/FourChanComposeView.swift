@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 
 /// Встроенная форма 4chan. Используем сам сайт, чтобы не воспроизводить
 /// его закрытый механизм CAPTCHA, cookies и антиспам-проверки.
@@ -18,6 +19,9 @@ struct FourChanComposeView: View {
         let path = thread == 0
             ? "https://boards.4chan.org/\(board)/"
             : "https://boards.4chan.org/\(board)/thread/\(thread)"
+        guard !board.isEmpty,
+              board.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              thread >= 0 else { return nil }
         return URL(string: path)
     }
 
@@ -124,6 +128,10 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
+        // На iOS не переопределяем runOpenPanel: WKWebView сохраняет
+        // стандартный системный выбор файлов, как в Safari.
+        webView.uiDelegate = context.coordinator
+        webView.accessibilityLabel = "Форма публикации 4chan"
         webView.allowsBackForwardNavigationGestures = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         context.coordinator.webView = webView
@@ -139,9 +147,10 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         NotificationCenter.default.removeObserver(coordinator)
         webView.stopLoading()
         webView.navigationDelegate = nil
+        webView.uiDelegate = nil
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: FourChanPostingWebView
         weak var webView: WKWebView?
         private var didPrefill = false
@@ -197,11 +206,22 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             let script = """
             (() => {
               const values = \(encoded);
-              const field = document.querySelector('textarea[name="com"], textarea#com');
-              if (!field) return;
-              field.value = values[0];
-              field.dispatchEvent(new Event('input', { bubbles: true }));
-              field.focus();
+              const apply = () => {
+                const field = document.querySelector('textarea[name="com"], textarea#com');
+                if (!field || field.dataset.reader2chPrefilled === '1') return Boolean(field);
+                field.value = values[0];
+                field.dataset.reader2chPrefilled = '1';
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+                field.focus();
+                return true;
+              };
+              if (apply()) return;
+              const observer = new MutationObserver(() => {
+                if (apply()) observer.disconnect();
+              });
+              observer.observe(document.documentElement, { childList: true, subtree: true });
+              window.setTimeout(() => observer.disconnect(), 10000);
             })();
             """
             webView.evaluateJavaScript(script)
@@ -220,6 +240,75 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             let nsError = error as NSError
             guard nsError.code != NSURLErrorCancelled else { return }
             parent.loadError = error.localizedDescription
+        }
+
+        /// Окна, запрошенные страницей (включая CAPTCHA), открываем в той же сессии.
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction,
+                     windowFeatures: WKWindowFeatures) -> WKWebView? {
+            guard let url = navigationAction.request.url,
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http" else { return nil }
+            webView.load(navigationAction.request)
+            return nil
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            parent.isLoading = false
+            parent.loadError = "Встроенная страница 4chan была перезапущена iOS. Обновите её, чтобы продолжить; сохранённая сессия останется доступна."
+        }
+
+        private func topPresenter(for webView: WKWebView) -> UIViewController? {
+            guard var presenter = webView.window?.rootViewController else { return nil }
+            while let presented = presenter.presentedViewController {
+                presenter = presented
+            }
+            return presenter
+        }
+
+        private func dialogTitle(for frame: WKFrameInfo) -> String {
+            frame.request.url?.host ?? "4chan"
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping () -> Void) {
+            guard let presenter = topPresenter(for: webView) else {
+                completionHandler()
+                return
+            }
+            let alert = UIAlertController(title: dialogTitle(for: frame), message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+            presenter.present(alert, animated: true)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (Bool) -> Void) {
+            guard let presenter = topPresenter(for: webView) else {
+                completionHandler(false)
+                return
+            }
+            let alert = UIAlertController(title: dialogTitle(for: frame), message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Отмена", style: .cancel) { _ in completionHandler(false) })
+            alert.addAction(UIAlertAction(title: "Продолжить", style: .default) { _ in completionHandler(true) })
+            presenter.present(alert, animated: true)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+                     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (String?) -> Void) {
+            guard let presenter = topPresenter(for: webView) else {
+                completionHandler(nil)
+                return
+            }
+            let alert = UIAlertController(title: dialogTitle(for: frame), message: prompt, preferredStyle: .alert)
+            alert.addTextField { $0.text = defaultText }
+            alert.addAction(UIAlertAction(title: "Отмена", style: .cancel) { _ in completionHandler(nil) })
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in
+                completionHandler(alert.textFields?.first?.text)
+            })
+            presenter.present(alert, animated: true)
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
