@@ -16,8 +16,22 @@ final class FavoriteBoardGroupTests: XCTestCase {
         XCTAssertTrue(FavoriteBoardGroupCleanup.isUnique("Другая", among: [existing]))
     }
 
+    func testLegacyGroupNamesAreDeduplicatedAfterTruncationAndCaseNormalization() {
+        let prefix = String(repeating: "я", count: 40)
+        XCTAssertEqual(
+            FavoriteBoardGroupCleanup.normalizedNames([
+                prefix + " первая",
+                prefix + " вторая",
+                "Игры",
+                "игры",
+                "  Творчество  "
+            ]),
+            [prefix, "Игры", "Творчество"]
+        )
+    }
+
     func testAssignmentsAreKeptOnlyForExistingFavoriteBoardsAndGroups() {
-        let assignments = ["b": "Игры", "vg": "Игры", "a": "Несуществующая"]
+        let assignments = ["b": "игры", "vg": "Игры", "a": "Несуществующая"]
         let result = FavoriteBoardGroupCleanup.validated(
             assignments,
             favoriteBoardIDs: ["b", "a"],

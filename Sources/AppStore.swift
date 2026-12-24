@@ -59,12 +59,34 @@ enum FavoriteBoardGroupCleanup {
         return String(trimmed.prefix(40))
     }
 
+    /// Нормализует старые названия после ограничения длины: разные прежние
+    /// значения могли превратиться в одинаковые строки после обрезки до 40 символов.
+    static func normalizedNames(_ names: [String]) -> [String] {
+        var result: [String] = []
+        for rawName in names {
+            guard let name = normalizedName(rawName),
+                  !result.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else { continue }
+            result.append(name)
+        }
+        return result
+    }
+
+    /// Сохраняет только существующие назначения и приводит регистр к каноническому
+    /// названию группы, чтобы старые значения не терялись из-за регистра.
     static func validated(
         _ assignments: [String: String],
         favoriteBoardIDs: Set<String>,
-        groupNames: Set<String>
+        groupNames: [String]
     ) -> [String: String] {
-        assignments.filter { favoriteBoardIDs.contains($0.key) && groupNames.contains($0.value) }
+        var result: [String: String] = [:]
+        for (boardID, rawGroupName) in assignments where favoriteBoardIDs.contains(boardID) {
+            guard let normalized = normalizedName(rawGroupName),
+                  let canonical = groupNames.first(where: {
+                      $0.caseInsensitiveCompare(normalized) == .orderedSame
+                  }) else { continue }
+            result[boardID] = canonical
+        }
+        return result
     }
 
     static func removing(_ assignments: [String: String], boardIDs: Set<String>) -> [String: String] {
@@ -202,16 +224,21 @@ final class AppStore: ObservableObject {
         savedSearches = AppStore.load("savedSearches", [SavedSearch]())
         favoriteBoardGroups = AppStore.load("favoriteBoardGroups", [String: String]())
         favoriteGroupNames = AppStore.load("favoriteGroupNames", [String]())
+        let loadedFavoriteGroupNames = favoriteGroupNames
+        favoriteGroupNames = FavoriteBoardGroupCleanup.normalizedNames(favoriteGroupNames)
         let loadedFavoriteBoardGroups = favoriteBoardGroups
         favoriteBoardGroups = FavoriteBoardGroupCleanup.validated(
             favoriteBoardGroups,
             favoriteBoardIDs: Set(favBoards),
-            groupNames: Set(favoriteGroupNames)
+            groupNames: favoriteGroupNames
         )
         isReloading = false
 
         if bookmarkFolderAssignments != loadedFolderAssignments {
             AppStore.save(bookmarkFolderAssignments, "bookmarkFolderAssignments")
+        }
+        if favoriteGroupNames != loadedFavoriteGroupNames {
+            AppStore.save(favoriteGroupNames, "favoriteGroupNames")
         }
         if favoriteBoardGroups != loadedFavoriteBoardGroups {
             AppStore.save(favoriteBoardGroups, "favoriteBoardGroups")
