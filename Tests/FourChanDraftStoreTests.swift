@@ -4,6 +4,13 @@ import XCTest
 
 final class FourChanDraftStoreTests: XCTestCase {
     func testDraftRoundTripsAndClearRemovesOnlyItsEntry() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "paranoia")
+        defaults.set(false, forKey: "paranoia")
+        defer {
+            if let previous { defaults.set(previous, forKey: "paranoia") }
+            else { defaults.removeObject(forKey: "paranoia") }
+        }
         let board = "test-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
         let thread = 987654321
         let draft = FourChanComposeDraft(text: "Текст ответа", name: "Anon", subject: "Тема")
@@ -52,6 +59,13 @@ final class FourChanDraftStoreTests: XCTestCase {
         XCTAssertNil(FourChanDraftStore.load(board: board, thread: thread))
     }
     func testSavingEmptyDraftClearsOnlyItsOwnKey() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "paranoia")
+        defaults.set(false, forKey: "paranoia")
+        defer {
+            if let previous { defaults.set(previous, forKey: "paranoia") }
+            else { defaults.removeObject(forKey: "paranoia") }
+        }
         let board = "empty-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
         let thread = 987654323
         FourChanDraftStore.save(
