@@ -2,18 +2,18 @@ import XCTest
 @testable import Reader2ch
 
 final class ComposeDraftStoreTests: XCTestCase {
-    private func makeStore() throws -> (ComposeDraftStore, UserDefaults, URL) {
+    private func makeStore() throws -> (ComposeDraftStore, UserDefaults, URL, String) {
         let suite = "ComposeDraftStoreTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ComposeDraftStoreTests-\(UUID().uuidString)", isDirectory: true)
-        return (ComposeDraftStore(defaults: defaults, storageRoot: root), defaults, root)
+        return (ComposeDraftStore(defaults: defaults, storageRoot: root), defaults, root, suite)
     }
 
     func testDraftAndAttachmentRoundTripAndBackupExclusion() async throws {
-        let (store, defaults, root) = try makeStore()
+        let (store, defaults, root, suite) = try makeStore()
         defer {
-            defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "")
+            defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
         let attachment = Attachment(
