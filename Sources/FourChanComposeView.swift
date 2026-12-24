@@ -6,6 +6,7 @@ import WebKit
 struct FourChanComposeView: View {
     let board: String
     let thread: Int
+    let initialText: String
     let onPosted: (Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -27,6 +28,7 @@ struct FourChanComposeView: View {
                     FourChanPostingWebView(
                         url: pageURL,
                         board: board,
+                        initialText: initialText,
                         isLoading: $isLoading,
                         loadError: $loadError,
                         onPosted: { number in
@@ -36,7 +38,11 @@ struct FourChanComposeView: View {
                     )
                     .ignoresSafeArea(edges: .bottom)
                 } else {
-                    ContentUnavailableView("Не удалось открыть форму", systemImage: "exclamationmark.triangle")
+                    VStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle").font(.largeTitle)
+                        Text("Не удалось открыть форму")
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
                 if isLoading {
@@ -103,6 +109,7 @@ private extension Notification.Name {
 private struct FourChanPostingWebView: UIViewRepresentable {
     let url: URL
     let board: String
+    let initialText: String
     @Binding var isLoading: Bool
     @Binding var loadError: String?
     let onPosted: (Int) -> Void
@@ -135,6 +142,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var parent: FourChanPostingWebView
         weak var webView: WKWebView?
+        private var didPrefill = false
         private var submissionInProgress = false
         private var didReportSuccess = false
 
@@ -163,6 +171,10 @@ private struct FourChanPostingWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.isLoading = false
+            if !didPrefill {
+                didPrefill = true
+                prefillInitialText(in: webView)
+            }
             guard submissionInProgress, !didReportSuccess,
                   let url = webView.url,
                   url.host?.lowercased() == "boards.4chan.org" else { return }
@@ -174,6 +186,23 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             didReportSuccess = true
             submissionInProgress = false
             parent.onPosted(number)
+        }
+
+        private func prefillInitialText(in webView: WKWebView) {
+            guard !parent.initialText.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: [parent.initialText]),
+                  let encoded = String(data: data, encoding: .utf8) else { return }
+            let script = """
+            (() => {
+              const values = \(encoded);
+              const field = document.querySelector('textarea[name="com"], textarea#com');
+              if (!field) return;
+              field.value = values[0];
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              field.focus();
+            })();
+            """
+            webView.evaluateJavaScript(script)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

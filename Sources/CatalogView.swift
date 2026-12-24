@@ -466,7 +466,7 @@ struct CatalogView: View {
             .sheet(isPresented: $composing) {
                 Group {
                     if FourChan.isFour(board.id) {
-                        FourChanComposeView(board: FourChan.raw(board.id), thread: 0) { _ in
+                        FourChanComposeView(board: FourChan.raw(board.id), thread: 0, initialText: "") { _ in
                             Task { await reload() }
                         }
                     } else {

@@ -565,7 +565,7 @@ struct ThreadView: View {
                 case .compose(let text):
                     Group {
                         if FourChan.isFour(ref.board) {
-                            FourChanComposeView(board: FourChan.raw(ref.board), thread: ref.num) { _ in
+                            FourChanComposeView(board: FourChan.raw(ref.board), thread: ref.num, initialText: text) { _ in
                                 Task { await vm.load(ref, forceFullRefresh: true) }
                             }
                         } else {
