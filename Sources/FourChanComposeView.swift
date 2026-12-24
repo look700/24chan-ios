@@ -20,6 +20,7 @@ struct FourChanComposeView: View {
     @State private var characterLimit: Int?
     @State private var submissionMessage: String?
     @State private var isSubmitting = false
+    @State private var submissionNeedsReview: Bool
     @State private var showCloseWarning = false
     @AppStorage("fourChanPostName") private var defaultName = ""
 
@@ -28,6 +29,8 @@ struct FourChanComposeView: View {
         self.thread = thread
         self.initialText = initialText
         self.onPosted = onPosted
+        let reviewKey = "fourChanPostSubmissionUncertain.\(board).\(thread)"
+        _submissionNeedsReview = State(initialValue: UserDefaults.standard.bool(forKey: reviewKey))
 
         let saved = FourChanDraftStore.load(board: "4:\(board)", thread: thread)
         let savedText = saved?.text ?? ""
@@ -66,12 +69,15 @@ struct FourChanComposeView: View {
                         characterCount: $characterCount,
                         characterLimit: $characterLimit,
                         isSubmitting: $isSubmitting,
+                        submissionNeedsReview: $submissionNeedsReview,
                         submissionMessage: $submissionMessage,
                         isLoading: $isLoading,
                         loadError: $loadError,
                         onPosted: { threadNumber, postNumber in
                             postedNumber = threadNumber
                             isSubmitting = false
+                            submissionNeedsReview = false
+                            UserDefaults.standard.removeObject(forKey: "fourChanPostSubmissionUncertain.\(board).\(thread)")
                             submissionMessage = "Сайт подтвердил публикацию."
                             draft = FourChanComposeDraft(text: "", name: "", subject: "")
                             FourChanDraftStore.clear(board: "4:\(board)", thread: thread)
@@ -179,6 +185,30 @@ struct FourChanComposeView: View {
                                 Label("Проверить исходный тред", systemImage: "arrow.uturn.backward")
                             }
                             .disabled(isSubmitting)
+                        } else {
+                            Button {
+                                NotificationCenter.default.post(name: .fourChanPostingOpenBoard, object: nil)
+                            } label: {
+                                Label("Проверить доску", systemImage: "list.bullet")
+                            }
+                            .disabled(isSubmitting)
+                        }
+                        if submissionNeedsReview {
+                            Section("Проверка отправки") {
+                                Button("Пост найден — закрыть черновик", role: .destructive) {
+                                    UserDefaults.standard.removeObject(forKey: "fourChanPostSubmissionUncertain.\(board).\(thread)")
+                                    submissionNeedsReview = false
+                                    draft = FourChanComposeDraft(text: "", name: "", subject: "")
+                                    FourChanDraftStore.clear(board: "4:\(board)", thread: thread)
+                                    dismiss()
+                                }
+                                Button("Проверил: поста нет — разрешить повтор") {
+                                    UserDefaults.standard.removeObject(forKey: "fourChanPostSubmissionUncertain.\(board).\(thread)")
+                                    submissionNeedsReview = false
+                                    submissionMessage = "Проверка завершена. Повторная отправка разблокирована."
+                                    NotificationCenter.default.post(name: .fourChanPostingAllowRetry, object: nil)
+                                }
+                            }
                         }
                         Button {
                             NotificationCenter.default.post(name: .fourChanPostingQuoteSelection, object: nil)
@@ -228,6 +258,8 @@ private extension Notification.Name {
     static let fourChanPostingReload = Notification.Name("FourChanPostingReload")
     static let fourChanPostingQuoteSelection = Notification.Name("FourChanPostingQuoteSelection")
     static let fourChanPostingOpenOriginalThread = Notification.Name("FourChanPostingOpenOriginalThread")
+    static let fourChanPostingOpenBoard = Notification.Name("FourChanPostingOpenBoard")
+    static let fourChanPostingAllowRetry = Notification.Name("FourChanPostingAllowRetry")
 }
 
 private struct FourChanPostingWebView: UIViewRepresentable {
@@ -240,6 +272,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
     @Binding var characterCount: Int
     @Binding var characterLimit: Int?
     @Binding var isSubmitting: Bool
+    @Binding var submissionNeedsReview: Bool
     @Binding var submissionMessage: String?
     @Binding var isLoading: Bool
     @Binding var loadError: String?
@@ -349,6 +382,18 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 name: .fourChanPostingOpenOriginalThread,
                 object: nil
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(openBoard),
+                name: .fourChanPostingOpenBoard,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(allowRetryAfterReview),
+                name: .fourChanPostingAllowRetry,
+                object: nil
+            )
         }
 
         @objc private func reloadPage() {
@@ -368,6 +413,26 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             parent.submissionMessage = nil
             webView?.isUserInteractionEnabled = true
             webView?.load(URLRequest(url: url))
+        }
+
+        @objc private func openBoard() {
+            guard let url = URL(string: "https://boards.4chan.org/\(parent.board)/") else { return }
+            submissionInProgress = false
+            parent.isSubmitting = false
+            parent.isLoading = true
+            parent.submissionMessage = nil
+            webView?.isUserInteractionEnabled = true
+            webView?.load(URLRequest(url: url))
+        }
+
+        @objc private func allowRetryAfterReview() {
+            submissionInProgress = false
+            didReportSuccess = false
+            didPrefill = false
+            parent.isSubmitting = false
+            parent.isLoading = true
+            webView?.isUserInteractionEnabled = true
+            webView?.load(URLRequest(url: parent.url))
         }
 
         @objc private func quoteSelection() {
@@ -520,6 +585,11 @@ private struct FourChanPostingWebView: UIViewRepresentable {
 
         private func finishSubmissionFailure(_ responseText: String) {
             submissionInProgress = false
+            parent.submissionNeedsReview = true
+            UserDefaults.standard.set(
+                true,
+                forKey: "fourChanPostSubmissionUncertain.\(parent.board).\(parent.thread)"
+            )
             parent.isSubmitting = false
             webView?.isUserInteractionEnabled = true
             let lines = responseText
@@ -557,6 +627,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             let wasSubmitting = submissionInProgress
             submissionInProgress = false
             if wasSubmitting {
+                parent.submissionNeedsReview = true
                 parent.isSubmitting = false
                 webView?.isUserInteractionEnabled = true
                 parent.submissionMessage = "Соединение прервалось после отправки. Не нажимайте «Отправить» повторно, пока не проверите тред: сервер мог принять пост."
@@ -600,6 +671,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             let wasSubmitting = submissionInProgress
             submissionInProgress = false
             if wasSubmitting {
+                parent.submissionNeedsReview = true
                 parent.isSubmitting = false
                 webView.isUserInteractionEnabled = true
                 parent.submissionMessage = "Страница перезапустилась во время отправки. Результат неизвестен — сначала проверьте тред, не отправляйте повторно."
@@ -667,11 +739,26 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                Self.postingHosts.contains(url.host?.lowercased() ?? ""),
                url.path == "/\(parent.board)/post",
                navigationAction.request.httpMethod?.uppercased() == "POST" {
-                submissionInProgress = true
-                didReportSuccess = false
-                parent.isSubmitting = true
-                parent.submissionMessage = nil
-                webView.isUserInteractionEnabled = false
+                // Повторный POST блокируется после неопределённого результата.
+                // Для target=_blank допускаем второй callback того же запроса,
+                // пока submissionInProgress уже выставлен первым callback.
+                if parent.submissionNeedsReview && !submissionInProgress {
+                    parent.submissionMessage = "Сначала проверьте тред или доску. Повторная отправка пока заблокирована."
+                    decisionHandler(.cancel)
+                    return
+                }
+                if !submissionInProgress {
+                    submissionInProgress = true
+                    didReportSuccess = false
+                    parent.submissionNeedsReview = true
+                    UserDefaults.standard.set(
+                        true,
+                        forKey: "fourChanPostSubmissionUncertain.\(parent.board).\(parent.thread)"
+                    )
+                    parent.isSubmitting = true
+                    parent.submissionMessage = nil
+                    webView.isUserInteractionEnabled = false
+                }
             }
 
             if let scheme = navigationAction.request.url?.scheme?.lowercased(),
