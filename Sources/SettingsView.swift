@@ -820,14 +820,16 @@ struct MediaLibrarySettingsView: View {
     }
 
     private func resetSettings() {
+        showSavedSection = true
+        showDownloadedThreadsSection = true
+        showCacheSection = true
         rememberLastSection = true
-        let initialSection = visibleSections.first?.rawValue ?? "saved"
-        defaultSectionRaw = initialSection
+        defaultSectionRaw = "saved"
         defaultSortRaw = "newest"
         gridSize = 112
         showFileNames = true
         showSourceInfo = true
-        UserDefaults.standard.set(initialSection, forKey: "mediaLibraryLastSection")
+        UserDefaults.standard.set("saved", forKey: "mediaLibraryLastSection")
         normalizeDefaultSection()
     }
 
@@ -849,6 +851,19 @@ struct MediaLibrarySettingsView: View {
                 }
             } header: {
                 Label("Открытие медиатеки", systemImage: "arrow.up.arrow.down")
+            }
+
+            Section {
+                Toggle("Сохранённые файлы", isOn: $showSavedSection)
+                    .disabled(showSavedSection && !showDownloadedThreadsSection && !showCacheSection)
+                Toggle("Скачанные треды", isOn: $showDownloadedThreadsSection)
+                    .disabled(showDownloadedThreadsSection && !showSavedSection && !showCacheSection)
+                Toggle("Кэш", isOn: $showCacheSection)
+                    .disabled(showCacheSection && !showSavedSection && !showDownloadedThreadsSection)
+            } header: {
+                Label("Разделы медиатеки", systemImage: "square.grid.2x2")
+            } footer: {
+                Text("Можно скрыть ненужные разделы. Хотя бы один раздел должен оставаться доступным; скрытие не удаляет файлы.")
             }
 
             Section {
@@ -1061,9 +1076,6 @@ struct TabSectionsSettingsView: View {
     @AppStorage("historyShowHistory") private var historyShowHistory = true
     @AppStorage("historyShowMyPosts") private var historyShowMyPosts = true
     @AppStorage("historyShowReplies") private var historyShowReplies = true
-    @AppStorage("mediaLibraryShowSaved") private var mediaShowSaved = true
-    @AppStorage("mediaLibraryShowDownloadedThreads") private var mediaShowDownloaded = true
-    @AppStorage("mediaLibraryShowCache") private var mediaShowCache = true
     @AppStorage("disableHistory") private var disableHistory = false
     @State private var showResetConfirmation = false
 
@@ -1079,9 +1091,6 @@ struct TabSectionsSettingsView: View {
         historyShowHistory = true
         historyShowMyPosts = true
         historyShowReplies = true
-        mediaShowSaved = true
-        mediaShowDownloaded = true
-        mediaShowCache = true
     }
 
     var body: some View {
@@ -1132,19 +1141,6 @@ struct TabSectionsSettingsView: View {
                 Text(disableHistory
                     ? "Сбор истории просмотров выключен глобальной настройкой приватности. Раздел можно оставить скрытым или включить снова."
                     : "Отключение истории просмотров здесь скрывает только подраздел; настройка приватности отдельно управляет сбором истории.")
-            }
-
-            Section {
-                Toggle("Скачанные", isOn: $mediaShowSaved)
-                    .disabled(mediaShowSaved && !mediaShowDownloaded && !mediaShowCache)
-                Toggle("Скачанные треды", isOn: $mediaShowDownloaded)
-                    .disabled(mediaShowDownloaded && !mediaShowSaved && !mediaShowCache)
-                Toggle("Кэш", isOn: $mediaShowCache)
-                    .disabled(mediaShowCache && !mediaShowSaved && !mediaShowDownloaded)
-            } header: {
-                Label("Медиа", systemImage: "photo.on.rectangle")
-            } footer: {
-                Text("Скрытие разделов не удаляет файлы и не очищает данные.")
             }
 
             Section {

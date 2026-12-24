@@ -175,7 +175,14 @@ struct RootView: View {
                     .tag(tab)
             }
         }
-        tabs.toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
+        if #available(iOS 26.0, *) {
+            // На новых iOS используем штатное сворачивание системной панели.
+            // Это сохраняет нативную анимацию и не зависит от поиска UIScrollView.
+            tabs.tabBarMinimizeBehavior(autoHideTabBar ? .onScrollDown : .never)
+        } else {
+            // На iOS 16–25 оставляем совместимый механизм автоскрытия.
+            tabs.toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
+        }
     }
 
     private var tabPages: some View {

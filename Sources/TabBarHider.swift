@@ -35,17 +35,26 @@ struct TabBarAutoHide: UIViewRepresentable {
     var navBar = false
     var suspended = false
 
+    private var shouldHideTabBarManually: Bool {
+        guard autoHideTabBar else { return false }
+        if tabBarStyle == "custom" { return true }
+        // iOS 26+ управляет системной панелью самостоятельно через TabView.
+        // Старым версиям оставляем прежнее совместимое поведение.
+        if #available(iOS 26.0, *) { return false }
+        return true
+    }
+
     func makeUIView(context: Context) -> TabBarHideView {
         let v = TabBarHideView()
         v.hidesNavBar = navBar
-        v.hidesTabBar = autoHideTabBar
+        v.hidesTabBar = shouldHideTabBarManually
         v.isSuspended = suspended
         return v
     }
 
     func updateUIView(_ uiView: TabBarHideView, context: Context) {
         uiView.hidesNavBar = navBar
-        uiView.hidesTabBar = autoHideTabBar
+        uiView.hidesTabBar = shouldHideTabBarManually
         uiView.isSuspended = suspended
     }
 
