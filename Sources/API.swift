@@ -245,8 +245,9 @@ final class API {
 
     /// Не считаем HTTP 2xx успешной загрузкой, если сервер фактически не передал файл.
     static func isNonEmptyDownloadFile(at url: URL) -> Bool {
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
-        return (size ?? 0) > 0
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+              let size = values.fileSize else { return false }
+        return size > 0
     }
 
     static func retryDelayNanoseconds(attempt: Int, retryAfter: TimeInterval?) -> UInt64 {
