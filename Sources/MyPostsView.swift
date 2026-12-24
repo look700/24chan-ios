@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MyPostsView: View {
     @Binding var search: String
@@ -12,6 +13,7 @@ struct MyPostsView: View {
             $0.board.localizedCaseInsensitiveContains(query)
                 || displayBoard($0.board).localizedCaseInsensitiveContains(query)
                 || String($0.num).contains(query)
+                || String($0.threadNum).contains(query)
         }
     }
 
@@ -53,12 +55,24 @@ struct MyPostsView: View {
                         }
                         .contentShape(Rectangle())
                     }
+                    .contextMenu {
+                        if let url = API.shared.webURL(board: entry.board, num: entry.num) {
+                            Button {
+                                UIPasteboard.general.url = url
+                            } label: {
+                                Label("Скопировать ссылку", systemImage: "link")
+                            }
+                            ShareLink(item: url) {
+                                Label("Поделиться", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                    }
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
                             MyPosts.remove(entry)
                             entries = MyPosts.entries()
                         } label: {
-                            Label("Удалить", systemImage: "trash")
+                            Label("Убрать из списка", systemImage: "minus.circle")
                         }
                     }
                 }
@@ -73,8 +87,8 @@ struct MyPostsView: View {
                 }
             }
         }
-        .confirmationDialog("Удалить список своих постов?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Очистить список", role: .destructive) {
+        .confirmationDialog("Очистить список отслеживаемых постов?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Очистить список отслеживания", role: .destructive) {
                 MyPosts.clear()
                 entries = []
             }
@@ -97,6 +111,7 @@ struct MyPostRepliesView: View {
                 || displayBoard($0.board).localizedCaseInsensitiveContains(query)
                 || String($0.replyNum).contains(query)
                 || String($0.targetPostNum).contains(query)
+                || String($0.threadNum).contains(query)
         }
     }
 
@@ -114,36 +129,72 @@ struct MyPostRepliesView: View {
                 .listRowBackground(Color.clear)
             } else {
                 ForEach(displayedEntries) { entry in
-                    NavigationLink(value: ThreadRef(
-                        board: entry.board,
-                        num: entry.threadNum,
-                        title: "Ответ на мой пост №\(entry.targetPostNum)",
-                        targetPost: entry.replyNum
-                    )) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text("\(displayBoard(entry.board))")
-                                    .font(.caption.monospaced().bold())
-                                    .foregroundStyle(.tint)
-                                Spacer()
-                                Text(entry.date, style: .relative)
-                                    .font(.caption2)
+                    HStack(spacing: 10) {
+                        NavigationLink(value: ThreadRef(
+                            board: entry.board,
+                            num: entry.threadNum,
+                            title: "Ответ на мой пост №\(entry.targetPostNum)",
+                            targetPost: entry.replyNum
+                        )) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text("\(displayBoard(entry.board))")
+                                        .font(.caption.monospaced().bold())
+                                        .foregroundStyle(.tint)
+                                    Spacer()
+                                    Text(entry.date, style: .relative)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text("Ответ №\(entry.replyNum) на мой пост №\(entry.targetPostNum)")
+                                    .font(.body.weight(.medium))
+                                Text("Открыть тред на ответе")
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            Text("Ответ №\(entry.replyNum) на мой пост №\(entry.targetPostNum)")
-                                .font(.body.weight(.medium))
-                            Text("Открыть тред на ответе")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        Spacer(minLength: 0)
+                        NavigationLink(value: ThreadRef(
+                            board: entry.board,
+                            num: entry.threadNum,
+                            title: "Мой пост №\(entry.targetPostNum)",
+                            targetPost: entry.targetPostNum
+                        )) {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(.tint)
+                                .padding(8)
+                                .background(Color(.tertiarySystemFill), in: Circle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Открыть свой пост")
+                    }
+                    .contextMenu {
+                        if let replyURL = API.shared.webURL(board: entry.board, num: entry.replyNum) {
+                            Button {
+                                UIPasteboard.general.url = replyURL
+                            } label: {
+                                Label("Скопировать ссылку на ответ", systemImage: "link")
+                            }
+                            ShareLink(item: replyURL) {
+                                Label("Поделиться ответом", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                        if let ownURL = API.shared.webURL(board: entry.board, num: entry.targetPostNum) {
+                            Button {
+                                UIPasteboard.general.url = ownURL
+                            } label: {
+                                Label("Скопировать ссылку на мой пост", systemImage: "person.crop.rectangle")
+                            }
+                        }
                     }
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
                             MyPosts.removeReply(entry)
                             entries = MyPosts.replies()
                         } label: {
-                            Label("Удалить", systemImage: "trash")
+                            Label("Убрать ответ", systemImage: "minus.circle")
                         }
                     }
                 }

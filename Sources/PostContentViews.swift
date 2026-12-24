@@ -112,6 +112,14 @@ struct PostView: View {
                 Button { selectionRequested = true } label: {
                     Label("Выбрать часть текста", systemImage: "text.cursor")
                 }
+                if !isOffline, !board.isEmpty,
+                   let url = API.shared.webURL(board: board, num: post.num) {
+                    Button {
+                        UIPasteboard.general.url = url
+                    } label: {
+                        Label("Скопировать ссылку на пост", systemImage: "link")
+                    }
+                }
                 if filtered, let allowPost = onAllowPost {
                     Button(action: allowPost) {
                         Label("Не скрывать этот пост", systemImage: "eye")

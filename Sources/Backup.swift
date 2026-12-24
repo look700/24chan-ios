@@ -6,11 +6,11 @@ import UniformTypeIdentifiers
 enum Backup {
     private static let skipPrefixes = [
         "Apple", "NS", "AK", "com.apple", "INNext", "PK", "WebKit", "_", "MetricKit",
-        "PayloadDecoded", "AddingEmojiKeybordHandled", "draft.", "fourChanDraft."
+        "PayloadDecoded", "AddingEmojiKeybordHandled", "draft.", "fourChanDraft.", "postSubmissionUncertain."
     ]
     /// Эти ключи не переносим: сессию сайта и журнал.
     private static let skipKeys: Set<String> = [
-        "passLoggedIn", "appLogEntries", "host",
+        "passLoggedIn", "appLogEntries", "host", "composeDraftLibrary",
         // Резервная копия не содержит физические файлы архива, поэтому не должна
         // восстанавливать записи, которые выглядят как скачанные, но не открываются офлайн.
         "offlineArchiveEntries", "offlineDownloadRecovery"

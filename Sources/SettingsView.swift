@@ -6,6 +6,7 @@ private enum StorageConfirmation: Equatable {
     case deleteAllDownloads
     case clearFourChanSession
     case clearFourChanDrafts
+    case clearTwoChanDrafts
     case clearFourChanBoardNames
 }
 
@@ -53,6 +54,8 @@ private struct SettingsCategoryView: View {
     @AppStorage("postName") private var postName = ""
     @AppStorage("fourChanPostName") private var fourChanPostName = ""
     @State private var isClearingFourChanSession = false
+    @State private var twoChanDraftCount = 0
+    @State private var twoChanDraftBytes = 0
     @State private var fourChanHasWebsiteData: Bool?
     @State private var isCheckingFourChanSession = false
     @AppStorage("passLoggedIn") private var passLoggedIn = false
@@ -359,6 +362,23 @@ private struct SettingsCategoryView: View {
                     Toggle("Удалять EXIF и геотеги из картинок", isOn: $stripMetadata)
                     if passLoggedIn {
                         Label("Пасскод активен", systemImage: "checkmark.seal")
+                        Button(passBusy ? "Проверяю сессию…" : "Проверить сессию") {
+                            Task {
+                                passBusy = true
+                                do {
+                                    let active = try await PostingAPI.passSessionIsActive()
+                                    passLoggedIn = active
+                                    info = active
+                                        ? "Сервер подтвердил доступ без CAPTCHA"
+                                        : "Сессия пасскода не действует. Для публикации потребуется CAPTCHA или повторный вход."
+                                } catch {
+                                    // Сетевая ошибка не доказывает, что сессия истекла.
+                                    info = "Не удалось проверить сессию: \(error.localizedDescription)"
+                                }
+                                passBusy = false
+                            }
+                        }
+                        .disabled(passBusy)
                         Button("Выйти из пасскода", role: .destructive) {
                             PostingAPI.logout()
                             passLoggedIn = false
@@ -385,6 +405,20 @@ private struct SettingsCategoryView: View {
                     Label("Публикация постов", systemImage: "paperplane")
                 } footer: {
                     Text("С пасскодом капча не нужна. Сам пасскод в приложении не сохраняется, хранится только сессия сайта. Очистка EXIF работает для JPEG и PNG без потери качества; метаданные видео и GIF не меняются.")
+                }
+
+                Section {
+                    LabeledContent("Сохранённые черновики", value: "\(twoChanDraftCount)")
+                    LabeledContent(
+                        "Объём вложений",
+                        value: ByteCountFormatter.string(fromByteCount: Int64(twoChanDraftBytes), countStyle: .file)
+                    )
+                    Button("Удалить все черновики Двача", role: .destructive) {
+                        storageConfirmation = .clearTwoChanDrafts
+                    }
+                    .disabled(twoChanDraftCount == 0)
+                } footer: {
+                    Text("Черновики Двача хранятся отдельно от настроек и резервных копий. Для них выделено до 200 МБ; режим паранойи отключает автосохранение, но техническая отметка незавершённой отправки сохраняется для защиты от дублей.")
                 }
 
                 Section {
@@ -472,11 +506,13 @@ private struct SettingsCategoryView: View {
                 ? "Сбросить все отметки прочтения?"
                 : (storageConfirmation == .deleteAllDownloads
                     ? "Удалить все скачанные треды?"
-                    : (storageConfirmation == .clearFourChanSession
-                        ? "Очистить сессию 4chan?"
-                        : (storageConfirmation == .clearFourChanDrafts
-                            ? "Удалить черновики 4chan?"
-                            : "Сбросить имена досок 4chan?"))),
+                    : (storageConfirmation == .clearTwoChanDrafts
+                        ? "Удалить черновики Двача?"
+                        : (storageConfirmation == .clearFourChanSession
+                            ? "Очистить сессию 4chan?"
+                            : (storageConfirmation == .clearFourChanDrafts
+                                ? "Удалить черновики 4chan?"
+                                : "Сбросить имена досок 4chan?")))),
             isPresented: Binding(
                 get: { storageConfirmation != nil },
                 set: { if !$0 { storageConfirmation = nil } }
@@ -492,6 +528,23 @@ private struct SettingsCategoryView: View {
             } else if storageConfirmation == .deleteAllDownloads {
                 Button("Удалить все скачанные треды", role: .destructive) {
                     deleteAllDownloads()
+                    storageConfirmation = nil
+                }
+            } else if storageConfirmation == .clearTwoChanDrafts {
+                Button("Удалить черновики Двача", role: .destructive) {
+                    Task {
+                        do {
+                            try await ComposeDraftStore.shared.clearAll()
+                            let legacyKeys = UserDefaults.standard.dictionaryRepresentation().keys
+                                .filter { $0.hasPrefix("draft.") }
+                            for key in legacyKeys { UserDefaults.standard.removeObject(forKey: key) }
+                            twoChanDraftCount = 0
+                            twoChanDraftBytes = 0
+                            info = "Черновики Двача и их вложения удалены. Посты и история не затронуты."
+                        } catch {
+                            info = error.localizedDescription
+                        }
+                    }
                     storageConfirmation = nil
                 }
             } else if storageConfirmation == .clearFourChanSession {
@@ -525,6 +578,8 @@ private struct SettingsCategoryView: View {
                 Text("Будут сброшены все отметки прочтения. Скачанные треды и закладки не затрагиваются.")
             } else if storageConfirmation == .deleteAllDownloads {
                 Text("Будут удалены локальные копии всех тредов и вложения, которые больше не используются другими архивами.")
+            } else if storageConfirmation == .clearTwoChanDrafts {
+                Text("Будут удалены только черновики Двача и сохранённые к ним вложения. Черновики 4chan, список своих постов, избранное и история не затрагиваются.")
             } else if storageConfirmation == .clearFourChanSession {
                 Text("Будут удалены только cookies и локальные данные доменов 4chan.org и 4channel.org. Данные других сайтов не затрагиваются.")
             } else if storageConfirmation == .clearFourChanDrafts {
@@ -540,6 +595,15 @@ private struct SettingsCategoryView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(info ?? "")
+        }
+        .task {
+            if case .posting = category {
+                let storedCount = await ComposeDraftStore.shared.count()
+                let legacyCount = UserDefaults.standard.dictionaryRepresentation().keys
+                    .filter { $0.hasPrefix("draft.") }.count
+                twoChanDraftCount = storedCount + legacyCount
+                twoChanDraftBytes = await ComposeDraftStore.shared.totalAttachmentBytes()
+            }
         }
     }
 

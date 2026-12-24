@@ -44,7 +44,7 @@ enum PostSubmissionFailure: LocalizedError {
 
 /// Содержимое черновика без вложений: безопасно сериализуется и обратно
 /// совместимо с прежним форматом, где сохранялся только текст комментария.
-struct ComposeDraft: Codable, Equatable {
+struct ComposeDraft: Codable, Equatable, Sendable {
     var text: String
     var subject: String
     var sage: Bool
@@ -62,10 +62,17 @@ struct ComposeDraft: Codable, Equatable {
 
 /// Прикреплённый к посту файл.
 struct Attachment: Identifiable, Sendable {
-    let id = UUID()
+    let id: UUID
     let name: String
     let mime: String
     let data: Data
+
+    init(id: UUID = UUID(), name: String, mime: String, data: Data) {
+        self.id = id
+        self.name = name
+        self.mime = mime
+        self.data = data
+    }
 
     var sizeText: String {
         ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)

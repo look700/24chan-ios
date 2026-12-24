@@ -1,0 +1,283 @@
+import Foundation
+
+struct ComposeSavedAttachment: Codable, Hashable, Sendable {
+    let id: UUID
+    let name: String
+    let mime: String
+    let fileName: String
+    let byteCount: Int
+}
+
+struct ComposeSavedDraft: Codable, Identifiable, Sendable {
+    let id: String
+    let board: String
+    let thread: Int
+    var name: String
+    var text: String
+    var subject: String
+    var sage: Bool
+    var opMark: Bool
+    var updatedAt: Date
+    var attachments: [ComposeSavedAttachment]
+
+    var totalAttachmentBytes: Int {
+        attachments.reduce(0) { $0 + max(0, $1.byteCount) }
+    }
+
+    var preview: String {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !value.isEmpty { return String(value.prefix(100)) }
+        if !subject.isEmpty { return subject }
+        return attachments.isEmpty ? "Пустой черновик" : "Вложения: \(attachments.count)"
+    }
+}
+
+enum ComposeDraftStoreError: LocalizedError {
+    case tooManyDrafts
+    case storageLimit
+    case invalidDraft
+    case fileWrite(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .tooManyDrafts:
+            return "Сохранено слишком много черновиков. Удалите ненужные и попробуйте снова."
+        case .storageLimit:
+            return "Черновики заняли лимит хранилища (200 МБ). Удалите старые черновики или вложения."
+        case .invalidDraft:
+            return "Не удалось проверить данные черновика."
+        case .fileWrite(let message):
+            return "Не удалось сохранить вложение черновика: \(message)"
+        }
+    }
+}
+
+/// Черновики хранятся отдельно от UserDefaults: текст — в небольшом индексе,
+/// бинарные вложения — отдельными файлами в Application Support.
+actor ComposeDraftStore {
+    static let shared = ComposeDraftStore()
+
+    private let indexKey = "composeDraftLibrary"
+    private let maximumDrafts = 50
+    private let maximumStoredBytes = 200 * 1024 * 1024
+
+    private func readRecords() -> [ComposeSavedDraft] {
+        guard let data = UserDefaults.standard.data(forKey: indexKey),
+              let records = try? JSONDecoder().decode([ComposeSavedDraft].self, from: data) else {
+            return []
+        }
+        return records
+    }
+
+    private func writeRecords(_ records: [ComposeSavedDraft]) throws {
+        let data = try JSONEncoder().encode(records)
+        UserDefaults.standard.set(data, forKey: indexKey)
+    }
+
+    private func rootURL() throws -> URL {
+        guard let base = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else {
+            throw ComposeDraftStoreError.fileWrite("Не найден каталог приложения")
+        }
+        let root = base.appendingPathComponent("Reader2chDrafts", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: nil)
+        return root
+    }
+
+    private func folderURL(for id: String) throws -> URL {
+        guard id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else {
+            throw ComposeDraftStoreError.invalidDraft
+        }
+        return try rootURL().appendingPathComponent(id, isDirectory: true)
+    }
+
+    private func isSafeFileName(_ name: String) -> Bool {
+        name == URL(fileURLWithPath: name).lastPathComponent
+            && name.hasSuffix(".bin")
+    }
+
+    func records(board: String, thread: Int) -> [ComposeSavedDraft] {
+        readRecords()
+            .filter { $0.board == board && $0.thread == thread }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func count() -> Int {
+        readRecords().count
+    }
+
+    func totalAttachmentBytes() -> Int {
+        readRecords().reduce(0) { $0 + $1.totalAttachmentBytes }
+    }
+
+    func create(board: String, thread: Int, name: String) throws -> ComposeSavedDraft {
+        try save(
+            board: board,
+            thread: thread,
+            id: nil,
+            name: name,
+            content: ComposeDraft(text: "", subject: "", sage: false, opMark: false),
+            attachments: []
+        )
+    }
+
+    @discardableResult
+    func save(
+        board: String,
+        thread: Int,
+        id: String?,
+        name: String,
+        content: ComposeDraft,
+        attachments: [Attachment]
+    ) throws -> ComposeSavedDraft {
+        var records = readRecords()
+        let identifier = id ?? UUID().uuidString
+        let existing = records.first(where: { $0.id == identifier })
+        if let existing, (existing.board != board || existing.thread != thread) {
+            throw ComposeDraftStoreError.invalidDraft
+        }
+        if existing == nil && records.count >= maximumDrafts {
+            throw ComposeDraftStoreError.tooManyDrafts
+        }
+        guard attachments.count <= AttachmentLimits.maxFiles,
+              attachments.reduce(0, { $0 + $1.data.count }) <= AttachmentLimits.maxBytes else {
+            throw ComposeDraftStoreError.storageLimit
+        }
+
+        let otherBytes = records
+            .filter { $0.id != identifier }
+            .reduce(0) { $0 + $1.totalAttachmentBytes }
+        let newBytes = attachments.reduce(0) { $0 + $1.data.count }
+        guard otherBytes + newBytes <= maximumStoredBytes else {
+            throw ComposeDraftStoreError.storageLimit
+        }
+
+        let folder = try folderURL(for: identifier)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: nil)
+        let oldByID = Dictionary(
+            (existing?.attachments ?? []).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var descriptors: [ComposeSavedAttachment] = []
+        var newlyWritten: [URL] = []
+
+        do {
+            for attachment in attachments {
+                let old = oldByID[attachment.id]
+                let oldURL = old.flatMap { isSafeFileName($0.fileName) ? folder.appendingPathComponent($0.fileName) : nil }
+                let canReuse = old?.byteCount == attachment.data.count
+                    && oldURL.map { FileManager.default.fileExists(atPath: $0.path) } == true
+                let fileName: String
+                if canReuse, let old {
+                    fileName = old.fileName
+                } else {
+                    fileName = attachment.id.uuidString + "-" + UUID().uuidString + ".bin"
+                    let fileURL = folder.appendingPathComponent(fileName)
+                    try attachment.data.write(to: fileURL, options: .atomic)
+                    newlyWritten.append(fileURL)
+                }
+                descriptors.append(
+                    ComposeSavedAttachment(
+                        id: attachment.id,
+                        name: attachment.name,
+                        mime: attachment.mime,
+                        fileName: fileName,
+                        byteCount: attachment.data.count
+                    )
+                )
+            }
+
+            let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+            let record = ComposeSavedDraft(
+                id: identifier,
+                board: board,
+                thread: thread,
+                name: cleanName.isEmpty ? "Черновик" : cleanName,
+                text: content.text,
+                subject: content.subject,
+                sage: content.sage,
+                opMark: content.opMark,
+                updatedAt: Date(),
+                attachments: descriptors
+            )
+            records.removeAll { $0.id == identifier }
+            records.append(record)
+            records.sort { $0.updatedAt > $1.updatedAt }
+            try writeRecords(records)
+
+            let retainedFiles = Set(descriptors.map(\.fileName))
+            // Убираем также файлы-сироты, оставшиеся после аварийного завершения
+            // приложения между записью файла и обновлением индекса.
+            if let storedFiles = try? FileManager.default.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: nil
+            ) {
+                for fileURL in storedFiles
+                where fileURL.pathExtension == "bin"
+                    && !retainedFiles.contains(fileURL.lastPathComponent)
+                    && isSafeFileName(fileURL.lastPathComponent) {
+                    try? FileManager.default.removeItem(at: fileURL)
+                }
+            }
+            return record
+        } catch {
+            for url in newlyWritten {
+                try? FileManager.default.removeItem(at: url)
+            }
+            if existing == nil {
+                try? FileManager.default.removeItem(at: folder)
+            }
+            if let error = error as? ComposeDraftStoreError { throw error }
+            throw ComposeDraftStoreError.fileWrite(error.localizedDescription)
+        }
+    }
+
+    func loadAttachments(for record: ComposeSavedDraft) -> (files: [Attachment], missing: Int) {
+        guard let folder = try? folderURL(for: record.id) else {
+            return ([], record.attachments.count)
+        }
+        var files: [Attachment] = []
+        var missing = 0
+        for item in record.attachments {
+            guard isSafeFileName(item.fileName), item.byteCount >= 0 else {
+                missing += 1
+                continue
+            }
+            let url = folder.appendingPathComponent(item.fileName)
+            guard let data = try? Data(contentsOf: url), data.count == item.byteCount else {
+                missing += 1
+                continue
+            }
+            files.append(Attachment(id: item.id, name: item.name, mime: item.mime, data: data))
+        }
+        return (files, missing)
+    }
+
+    func rename(id: String, name: String) throws {
+        var records = readRecords()
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+        let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        records[index].name = cleanName.isEmpty ? "Черновик" : cleanName
+        records[index].updatedAt = Date()
+        try writeRecords(records)
+    }
+
+    func delete(id: String) throws {
+        var records = readRecords()
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+        records.remove(at: index)
+        try writeRecords(records)
+        if let folder = try? folderURL(for: id) {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    func clearAll() throws {
+        UserDefaults.standard.removeObject(forKey: indexKey)
+        if let root = try? rootURL() {
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+}

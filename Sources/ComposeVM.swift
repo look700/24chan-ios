@@ -11,6 +11,7 @@ struct PostDraft {
     let subject: String
     let comment: String
     let files: [Attachment]
+    let draftID: String?
     var opMark = false
 }
 
@@ -36,12 +37,20 @@ final class ComposeVM: ObservableObject {
     @Published var canRetry = false
     @Published private(set) var submissionNeedsReview = false
     @Published private(set) var acceptedWithoutNumber = false
+    @Published private(set) var discardDraftOnDismiss = false
 
     private var session: PostingAPI.Session?
     private var draft: PostDraft?
     private var prefetched: (begin: PostingAPI.Begin, date: Date)?
     private var prefetching = false
     private var cachedToken: (token: String, challenge: Int?, date: Date)?
+
+    init(requiresSubmissionReview: Bool = false) {
+        submissionNeedsReview = requiresSubmissionReview
+        if requiresSubmissionReview {
+            message = "Предыдущая отправка не получила подтверждения. Сначала проверьте тред: пост мог быть опубликован."
+        }
+    }
     private var cooldownTask: Task<Void, Never>?
     private var operationTask: Task<Void, Never>?
     private var prefetchTask: Task<Void, Never>?
@@ -131,8 +140,16 @@ final class ComposeVM: ObservableObject {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
 
-            if let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
-               let size = values.fileSize,
+            var knownFileSize: Int?
+            if let values = try? url.resourceValues(forKeys: [.fileSizeKey]) {
+                knownFileSize = values.fileSize
+            }
+            if knownFileSize == nil,
+               let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+               let size = attributes[.size] as? NSNumber {
+                knownFileSize = size.intValue
+            }
+            if let size = knownFileSize,
                let reason = AttachmentLimits.rejectionReason(
                     fileCount: files.count,
                     totalBytes: totalBytes,
@@ -169,10 +186,19 @@ final class ComposeVM: ObservableObject {
     // MARK: Отправка
 
     func submit(board: String, thread: Int, name: String, email: String, subject: String,
-                comment: String, opMark: Bool) {
+                comment: String, opMark: Bool, draftID: String?) {
         guard stage == .editing, !busy else { return }
-        draft = PostDraft(board: board, thread: thread, name: name, email: email,
-                          subject: subject, comment: comment, files: files, opMark: opMark)
+        draft = PostDraft(
+            board: board,
+            thread: thread,
+            name: name,
+            email: email,
+            subject: subject,
+            comment: comment,
+            files: files,
+            draftID: draftID,
+            opMark: opMark
+        )
         operationTask?.cancel()
         prefetchTask?.cancel()
         prefetchTask = nil
@@ -183,6 +209,7 @@ final class ComposeVM: ObservableObject {
         canRetry = false
         submissionNeedsReview = false
         acceptedWithoutNumber = false
+        discardDraftOnDismiss = false
         cooldownTask?.cancel()
         cooldown = 0
         message = nil
@@ -284,9 +311,24 @@ final class ComposeVM: ObservableObject {
 
     /// Разрешаем повтор только после того, как пользователь сам проверил тред
     /// и убедился, что предыдущая отправка не появилась.
-    func confirmPostNotFound() {
+    func confirmPostNotFound(board: String, thread: Int) {
         guard submissionNeedsReview, !acceptedWithoutNumber, stage == .editing else { return }
+        UserDefaults.standard.removeObject(forKey: "postSubmissionUncertain.\(board).\(thread)")
         submissionNeedsReview = false
+        discardDraftOnDismiss = false
+        canRetry = false
+        message = nil
+    }
+
+    func confirmPostFound(board: String, thread: Int, draftID: String?) async {
+        guard submissionNeedsReview, stage == .editing else { return }
+        UserDefaults.standard.removeObject(forKey: "postSubmissionUncertain.\(board).\(thread)")
+        UserDefaults.standard.removeObject(forKey: "draft.\(board).\(thread)")
+        if let draftID {
+            try? await ComposeDraftStore.shared.delete(id: draftID)
+        }
+        submissionNeedsReview = false
+        discardDraftOnDismiss = true
         canRetry = false
         message = nil
     }
@@ -349,22 +391,40 @@ final class ComposeVM: ObservableObject {
             solved = await Task.detached { PostingAPI.solve(challenge) }.value
         }
 
+        let reviewKey = "postSubmissionUncertain.\(d.board).\(d.thread)"
+        // Ставим блокировку до сетевого запроса: даже в режиме паранойи
+        // сохраняем только технический флаг, чтобы не допустить дубль после сбоя.
+        UserDefaults.standard.set(true, forKey: reviewKey)
+
         do {
             let result = try await PostingAPI.post(draft: d, captchaToken: token, challenge: solved)
             cachedToken = nil
             canRetry = false
             switch result {
             case .posted(let number):
+                UserDefaults.standard.removeObject(forKey: "postSubmissionUncertain.\(d.board).\(d.thread)")
+                UserDefaults.standard.removeObject(forKey: "draft.\(d.board).\(d.thread)")
+                if let draftID = d.draftID {
+                    try? await ComposeDraftStore.shared.delete(id: draftID)
+                }
                 MyPosts.add(board: d.board, num: number, threadNum: d.thread)
                 postedNum = number
             case .acceptedWithoutNumber:
                 // Не добавляем фиктивный номер в «Мои посты» и не разрешаем
                 // повторную отправку: сервер уже подтвердил приём сообщения.
+                UserDefaults.standard.removeObject(forKey: "postSubmissionUncertain.\(d.board).\(d.thread)")
+                UserDefaults.standard.removeObject(forKey: "draft.\(d.board).\(d.thread)")
+                if let draftID = d.draftID {
+                    try? await ComposeDraftStore.shared.delete(id: draftID)
+                }
                 acceptedWithoutNumber = true
                 message = "Двач подтвердил отправку, но не вернул номер поста. Не отправляйте сообщение повторно. Обновите тред и найдите свой пост."
                 stage = .editing
             }
         } catch let failure as PostSubmissionFailure {
+            if !failure.mayHaveBeenAccepted {
+                UserDefaults.standard.removeObject(forKey: reviewKey)
+            }
             let text = failure.localizedDescription
             AppLog.add("post", "\(d.board)/\(d.thread): \(text)")
             let lower = text.lowercased()

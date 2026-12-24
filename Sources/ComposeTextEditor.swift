@@ -17,13 +17,29 @@ final class TextController: ObservableObject {
         tv.becomeFirstResponder()
     }
 
+    /// Цитирует все строки выделенного фрагмента; при пустом выделении —
+    /// текущую строку. Диапазоны считаются в UTF-16, как требует UITextView.
     func quoteLine() {
         guard let tv = textView else { return }
         let ns = (tv.text ?? "") as NSString
-        let range = tv.selectedRange
-        let line = ns.lineRange(for: NSRange(location: range.location, length: 0))
-        tv.text = ns.replacingCharacters(in: NSRange(location: line.location, length: 0), with: ">")
-        tv.selectedRange = NSRange(location: range.location + 1, length: range.length)
+        let selection = tv.selectedRange
+        let start = min(max(0, selection.location), ns.length)
+        let end = min(ns.length, start + selection.length)
+        let firstLine = ns.lineRange(for: NSRange(location: start, length: 0))
+        let lastPosition = end > start ? end - 1 : start
+        let lastLine = ns.lineRange(for: NSRange(location: lastPosition, length: 0))
+        let range = NSRange(
+            location: firstLine.location,
+            length: NSMaxRange(lastLine) - firstLine.location
+        )
+        let original = ns.substring(with: range)
+        let hasTrailingNewline = original.hasSuffix("\n")
+        var lines = original.components(separatedBy: "\n")
+        if hasTrailingNewline { lines.removeLast() }
+        let quoted = lines.map { ">" + $0 }.joined(separator: "\n")
+            + (hasTrailingNewline ? "\n" : "")
+        tv.text = ns.replacingCharacters(in: range, with: quoted)
+        tv.selectedRange = NSRange(location: firstLine.location, length: quoted.utf16.count)
         tv.delegate?.textViewDidChange?(tv)
         tv.becomeFirstResponder()
     }

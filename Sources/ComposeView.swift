@@ -5,10 +5,17 @@ import UIKit
 
 // MARK: - Экран ответа / нового треда
 
+private enum ComposeSheet: String, Identifiable {
+    case preview
+    case drafts
+    var id: String { rawValue }
+}
+
 struct ComposeView: View {
     let board: String
     let thread: Int          // 0 — новый тред
     let onPosted: (Int) -> Void
+    private let initialText: String
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vm = ComposeVM()
@@ -18,12 +25,17 @@ struct ComposeView: View {
     @AppStorage("paranoia") private var paranoia = false
     @State private var text: String
     @State private var subject = ""
+    @State private var activeDraftID: String?
+    @State private var activeDraftName = "Черновик"
+    @State private var draftRecords: [ComposeSavedDraft] = []
+    @State private var draftRestoreInProgress = true
+    @State private var draftSaveTask: Task<Void, Never>?
     @State private var sage = false
     @State private var opMark = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var importing = false
     @State private var importTask: Task<Void, Never>?
-    @State private var previewing = false
+    @State private var activeSheet: ComposeSheet?
     @State private var postNoticePresented = false
     @AppStorage("stripMetadata") private var stripMetadata = true
 
@@ -34,7 +46,11 @@ struct ComposeView: View {
         self.board = board
         self.thread = thread
         self.onPosted = onPosted
+        self.initialText = initialText
         let key = "draft.\(board).\(thread)"
+        let uncertainKey = "postSubmissionUncertain.\(board).\(thread)"
+        let priorSubmissionUncertain = UserDefaults.standard.bool(forKey: uncertainKey)
+        _vm = StateObject(wrappedValue: ComposeVM(requiresSubmissionReview: priorSubmissionUncertain))
         let savedDraft: ComposeDraft?
         if !UserDefaults.standard.bool(forKey: "paranoia") {
             savedDraft = ComposeDraft.decode(UserDefaults.standard.data(forKey: key))
@@ -45,9 +61,9 @@ struct ComposeView: View {
             savedDraft = nil
         }
         let savedText = savedDraft?.text ?? ""
-        let start = savedText.isEmpty
-            ? initialText
-            : (initialText.isEmpty ? savedText : savedText + "\n" + initialText)
+        let start = savedText.isEmpty || initialText.isEmpty || savedText.contains(initialText)
+            ? (savedText.isEmpty ? initialText : savedText)
+            : savedText + "\n" + initialText
         _text = State(initialValue: start)
         _subject = State(initialValue: savedDraft?.subject ?? "")
         _sage = State(initialValue: savedDraft?.sage ?? false)
@@ -93,6 +109,20 @@ struct ComposeView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if vm.stage == .editing {
+                        Button {
+                            Task {
+                                await persistDraftImmediately()
+                                activeSheet = .drafts
+                            }
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .disabled(draftRestoreInProgress || paranoia)
+                        .accessibilityLabel("Черновики")
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if vm.stage == .editing {
                         Button("Отправить") {
                             vm.submit(
                                 board: board,
@@ -101,29 +131,62 @@ struct ComposeView: View {
                                 email: sage ? "sage" : "",
                                 subject: subject,
                                 comment: text,
-                                opMark: opMark && !isNew
+                                opMark: opMark && !isNew,
+                                draftID: activeDraftID
                             )
                         }
                         .bold()
-                        .disabled(!canSend || vm.busy || vm.isImportingFiles || vm.submissionNeedsReview || vm.acceptedWithoutNumber)
+                        .disabled(!canSend || vm.busy || vm.isImportingFiles || vm.submissionNeedsReview || vm.acceptedWithoutNumber || draftRestoreInProgress)
                     } else if vm.stage == .captcha {
                         Button("Назад") { vm.backToEditing() }
                     }
                 }
             }
-            .onAppear { vm.prefetch() }
+            .task {
+                await restoreDraftLibrary()
+                vm.prefetch()
+            }
             .onDisappear {
                 importTask?.cancel()
                 importTask = nil
+                draftSaveTask?.cancel()
+                if vm.postedNum == nil && !vm.acceptedWithoutNumber && !vm.discardDraftOnDismiss {
+                    Task { await persistDraftImmediately() }
+                }
                 vm.cancelPendingWork()
             }
-            .interactiveDismissDisabled(vm.stage == .sending)
-            .sheet(isPresented: $previewing) {
-                PostPreviewView(subject: isNew ? subject : "", text: text, files: vm.files)
-                    .presentationDragIndicator(.visible)
+            .interactiveDismissDisabled(vm.stage == .sending || draftRestoreInProgress)
+            .sheet(item: $activeSheet) { sheet in
+                Group {
+                    switch sheet {
+                    case .preview:
+                        PostPreviewView(subject: isNew ? subject : "", text: text, files: vm.files)
+                    case .drafts:
+                        ComposeDraftLibraryView(
+                            board: board,
+                            thread: thread,
+                            activeDraftID: activeDraftID,
+                            onSelect: { record in
+                                Task { await loadDraft(record) }
+                            },
+                            onCreate: {
+                                Task { await createNewDraft() }
+                            },
+                            onDelete: { id in
+                                await handleDeletedDraft(id)
+                            },
+                            onRename: { record in
+                                if activeDraftID == record.id { activeDraftName = record.name }
+                                Task { await refreshDraftRecords() }
+                            }
+                        )
+                    }
+                }
+                .presentationDragIndicator(.visible)
             }
             .onChange(of: vm.postedNum) { num in
                 if let number = num {
+                    draftSaveTask?.cancel()
                     UserDefaults.standard.removeObject(forKey: draftKey)
                     onPosted(number)
                     dismiss()
@@ -131,6 +194,7 @@ struct ComposeView: View {
             }
             .onChange(of: vm.acceptedWithoutNumber) { accepted in
                 guard accepted else { return }
+                draftSaveTask?.cancel()
                 UserDefaults.standard.removeObject(forKey: draftKey)
                 onPosted(0)
                 postNoticePresented = true
@@ -144,6 +208,7 @@ struct ComposeView: View {
             .onChange(of: subject) { _ in persistDraft() }
             .onChange(of: sage) { _ in persistDraft() }
             .onChange(of: opMark) { _ in persistDraft() }
+            .onChange(of: vm.files.map(\.id)) { _ in persistDraft() }
             .onChange(of: pickerItems) { items in
                 guard !items.isEmpty else { return }
                 importTask?.cancel()
@@ -171,12 +236,178 @@ struct ComposeView: View {
         }
     }
 
-    private func persistDraft() {
-        guard !paranoia else { return }
-        let draft = ComposeDraft(text: text, subject: subject, sage: sage, opMark: opMark)
-        if let data = draft.encoded() {
-            UserDefaults.standard.set(data, forKey: draftKey)
+    private var hasDraftContent: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || sage || opMark || !vm.files.isEmpty
+    }
+
+    private func refreshDraftRecords() async {
+        draftRecords = await ComposeDraftStore.shared.records(board: board, thread: thread)
+        if let active = draftRecords.first(where: { $0.id == activeDraftID }) {
+            activeDraftName = active.name
         }
+    }
+
+    private func restoreDraftLibrary() async {
+        guard !paranoia else {
+            draftRestoreInProgress = false
+            return
+        }
+        let records = await ComposeDraftStore.shared.records(board: board, thread: thread)
+        draftRecords = records
+        if let record = records.first {
+            activeDraftID = record.id
+            activeDraftName = record.name
+            text = record.text.isEmpty || initialText.isEmpty || record.text.contains(initialText)
+                ? (record.text.isEmpty ? initialText : record.text)
+                : record.text + "\n" + initialText
+            subject = record.subject
+            sage = record.sage
+            opMark = record.opMark
+            let loaded = await ComposeDraftStore.shared.loadAttachments(for: record)
+            vm.files = loaded.files
+            if loaded.missing > 0 {
+                vm.message = "Не удалось восстановить вложения: \(loaded.missing). Их нужно добавить заново."
+            }
+        }
+        draftRestoreInProgress = false
+        // Переносим старый единственный черновик в новую библиотеку.
+        if records.isEmpty && hasDraftContent {
+            await persistDraftImmediately()
+        }
+    }
+
+    private func persistDraft() {
+        guard !paranoia, !draftRestoreInProgress else { return }
+        guard activeDraftID != nil || hasDraftContent else { return }
+        draftSaveTask?.cancel()
+        if activeDraftID == nil { activeDraftID = UUID().uuidString }
+        let content = ComposeDraft(text: text, subject: subject, sage: sage, opMark: opMark)
+        let attachments = vm.files
+        let identifier = activeDraftID
+        let draftName = activeDraftName
+        draftSaveTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled else { return }
+                let record = try await ComposeDraftStore.shared.save(
+                    board: board,
+                    thread: thread,
+                    id: identifier,
+                    name: draftName,
+                    content: content,
+                    attachments: attachments
+                )
+                await MainActor.run {
+                    activeDraftID = record.id
+                    activeDraftName = record.name
+                    UserDefaults.standard.removeObject(forKey: draftKey)
+                    draftRecords.removeAll { $0.id == record.id }
+                    draftRecords.insert(record, at: 0)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                await MainActor.run {
+                    vm.message = "Не удалось сохранить черновик: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func persistDraftImmediately() async {
+        draftSaveTask?.cancel()
+        guard !paranoia, !draftRestoreInProgress,
+              activeDraftID != nil || hasDraftContent else { return }
+        if activeDraftID == nil { activeDraftID = UUID().uuidString }
+        let content = ComposeDraft(text: text, subject: subject, sage: sage, opMark: opMark)
+        do {
+            let record = try await ComposeDraftStore.shared.save(
+                board: board,
+                thread: thread,
+                id: activeDraftID,
+                name: activeDraftName,
+                content: content,
+                attachments: vm.files
+            )
+            activeDraftID = record.id
+            activeDraftName = record.name
+            UserDefaults.standard.removeObject(forKey: draftKey)
+            draftRecords.removeAll { $0.id == record.id }
+            draftRecords.insert(record, at: 0)
+        } catch {
+            vm.message = "Не удалось сохранить черновик: \(error.localizedDescription)"
+        }
+    }
+
+    private func createNewDraft() async {
+        guard !paranoia else {
+            vm.message = "Режим паранойи отключает сохранение черновиков."
+            return
+        }
+        await persistDraftImmediately()
+        do {
+            let record = try await ComposeDraftStore.shared.create(
+                board: board,
+                thread: thread,
+                name: "Черновик \(draftRecords.count + 1)"
+            )
+            draftRestoreInProgress = true
+            activeDraftID = record.id
+            activeDraftName = record.name
+            text = initialText
+            subject = ""
+            sage = false
+            opMark = false
+            vm.files = []
+            vm.message = nil
+            draftRecords.insert(record, at: 0)
+            await Task.yield()
+            draftRestoreInProgress = false
+        } catch {
+            vm.message = "Не удалось создать черновик: \(error.localizedDescription)"
+        }
+    }
+
+    private func loadDraft(_ record: ComposeSavedDraft) async {
+        await persistDraftImmediately()
+        draftSaveTask?.cancel()
+        draftRestoreInProgress = true
+        activeDraftID = record.id
+        activeDraftName = record.name
+        text = record.text.isEmpty || initialText.isEmpty || record.text.contains(initialText)
+            ? (record.text.isEmpty ? initialText : record.text)
+            : record.text + "\n" + initialText
+        subject = record.subject
+        sage = record.sage
+        opMark = record.opMark
+        let loaded = await ComposeDraftStore.shared.loadAttachments(for: record)
+        vm.files = loaded.files
+        await Task.yield()
+        draftRestoreInProgress = false
+        vm.message = loaded.missing > 0
+            ? "Не удалось восстановить вложения: \(loaded.missing). Их нужно добавить заново."
+            : nil
+    }
+
+    private func handleDeletedDraft(_ id: String) async {
+        if activeDraftID == id {
+            draftSaveTask?.cancel()
+            draftRestoreInProgress = true
+            activeDraftID = nil
+            activeDraftName = "Черновик"
+            text = ""
+            subject = ""
+            sage = false
+            opMark = false
+            vm.files = []
+            vm.message = nil
+            await Task.yield()
+            draftRestoreInProgress = false
+        }
+        try? await ComposeDraftStore.shared.delete(id: id)
+        await refreshDraftRecords()
     }
 
     private var editor: some View {
@@ -218,6 +449,13 @@ struct ComposeView: View {
                         Text("Добавляю вложения…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Отменить") {
+                            importTask?.cancel()
+                            importTask = nil
+                            pickerItems = []
+                        }
+                        .font(.caption)
                     }
                 }
                 if vm.files.count < ComposeVM.maxFiles {
@@ -257,7 +495,16 @@ struct ComposeView: View {
                         .foregroundStyle(vm.submissionNeedsReview ? .orange : .red)
                     if vm.submissionNeedsReview {
                         Button {
-                            vm.confirmPostNotFound()
+                            Task {
+                                draftSaveTask?.cancel()
+                                await vm.confirmPostFound(board: board, thread: thread, draftID: activeDraftID)
+                                dismiss()
+                            }
+                        } label: {
+                            Label("Пост найден — закрыть черновик", systemImage: "checkmark.circle")
+                        }
+                        Button {
+                            vm.confirmPostNotFound(board: board, thread: thread)
                         } label: {
                             Label("Проверил тред — поста нет", systemImage: "checkmark.magnifyingglass")
                         }
@@ -289,7 +536,7 @@ struct ComposeView: View {
                 fmt("x₂") { controller.wrap("[sub]", "[/sub]") }
                 fmt(">") { controller.quoteLine() }
                 Button {
-                    previewing = true
+                    activeSheet = .preview
                 } label: {
                     Label("Просмотр", systemImage: "eye")
                         .font(.callout)

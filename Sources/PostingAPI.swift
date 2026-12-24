@@ -192,8 +192,19 @@ enum PostingAPI {
 
     static func logout() {
         let storage = HTTPCookieStorage.shared
-        for c in storage.cookies(for: API.shared.baseURL) ?? [] {
-            storage.deleteCookie(c)
+        for cookie in storage.cookies(for: API.shared.baseURL) ?? [] {
+            storage.deleteCookie(cookie)
+        }
+    }
+
+    /// Проверяет именно серверную сессию, а не локальный флаг в настройках.
+    /// При активном пасскоде сервер выдаёт режим без CAPTCHA.
+    static func passSessionIsActive() async throws -> Bool {
+        switch try await begin() {
+        case .noCaptcha:
+            return true
+        case .captcha:
+            return false
         }
     }
 
@@ -363,11 +374,18 @@ enum PostingAPI {
             )
         }
 
+        let responseObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if let object = responseObject, (object["result"] as? Int) == 1 {
+            let rawNumber = object["num"] ?? object["thread"]
+            let number = (rawNumber as? Int) ?? (rawNumber as? String).flatMap(Int.init) ?? 0
+            return number > 0 ? .posted(number) : .acceptedWithoutNumber
+        }
+
         if !(200..<300).contains(http.statusCode) {
-            let responseObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let message = responseObject.map(errorText)
                 ?? "Сервер вернул ошибку HTTP \(http.statusCode)."
-            if (400..<500).contains(http.statusCode) {
+            if (400..<500).contains(http.statusCode),
+               ![408, 409, 425].contains(http.statusCode) {
                 throw PostSubmissionFailure.rejected(message)
             }
             throw PostSubmissionFailure.uncertain(
@@ -375,19 +393,13 @@ enum PostingAPI {
             )
         }
 
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let object = responseObject else {
             throw PostSubmissionFailure.uncertain(
                 "Сервер ответил, но приложение не смогло разобрать подтверждение. Проверьте тред перед повтором."
             )
         }
 
-        guard (object["result"] as? Int) == 1 else {
-            throw PostSubmissionFailure.rejected(errorText(object))
-        }
-
-        let number = (object["num"] as? Int) ?? (object["thread"] as? Int) ?? 0
-        guard number > 0 else { return .acceptedWithoutNumber }
-        return .posted(number)
+        throw PostSubmissionFailure.rejected(errorText(object))
     }
 
     private static func errorText(_ obj: [String: Any]) -> String {
