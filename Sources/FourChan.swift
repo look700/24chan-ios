@@ -103,7 +103,7 @@ enum FourChan {
             "comment": convertHTML((p["com"] as? String) ?? ""),
             "op": isOP ? 1 : 0
         ]
-        for key in ["trip", "id", "country", "country_name", "capcode"] {
+        for key in ["trip", "id", "country", "country_name", "board_flag", "flag_name", "capcode"] {
             if let value = p[key] as? String, !value.isEmpty { out[key] = value }
         }
         if let f = fileDict(p, board: board) { out["files"] = [f] }

@@ -119,16 +119,32 @@ struct PostView: View {
                 }
             }
 
-            if post.displayName != nil || post.trip != nil || post.posterID != nil || post.countryFlagEmoji != nil || post.iconPath != nil || post.capcode != nil {
+            if post.displayName != nil || post.trip != nil || post.posterID != nil || post.countryFlagEmoji != nil || post.boardFlagCode != nil || (!isOffline && !PrivacyMode.isEnabled && post.iconPath != nil) || post.capcode != nil {
                 HStack(spacing: 6) {
-                    if !isOffline, let flagPath = post.flagPath, let flagURL = API.shared.url(flagPath) {
+                    if !isOffline, !PrivacyMode.isEnabled, FourChan.isFour(board), let code = post.countryCode, code.uppercased() != "XX",
+                       let flagURL = URL(string: "https://s.4cdn.org/image/country/\(code).gif") {
+                        RemoteImage(url: flagURL, contentMode: .fit, maxPixelSize: 48, allowsNetwork: true)
+                            .frame(width: 18, height: 13)
+                            .accessibilityLabel(post.countryName ?? "Флаг страны")
+                    } else if !isOffline, !PrivacyMode.isEnabled, let flagPath = post.flagPath, let flagURL = API.shared.url(flagPath) {
                         RemoteImage(url: flagURL, contentMode: .fit, maxPixelSize: 48, allowsNetwork: true)
                             .frame(width: 18, height: 13)
                             .accessibilityLabel(post.countryName ?? "Флаг страны")
                     } else if let flag = post.countryFlagEmoji {
                         Text(flag).accessibilityLabel(post.countryName ?? "Флаг страны")
                     }
-                    if !isOffline, post.flagPath == nil, let iconPath = post.iconPath, let iconURL = API.shared.url(iconPath) {
+                    if let boardFlagCode = post.boardFlagCode {
+                        if !isOffline, !PrivacyMode.isEnabled, FourChan.isFour(board),
+                           let flagURL = URL(string: "https://s.4cdn.org/image/flags/\(FourChan.raw(board))/\(boardFlagCode).gif") {
+                            RemoteImage(url: flagURL, contentMode: .fit, maxPixelSize: 48, allowsNetwork: true)
+                                .frame(width: 18, height: 13)
+                                .accessibilityLabel(post.boardFlagName ?? "Флаг доски")
+                        } else {
+                            Text(post.boardFlagName ?? boardFlagCode)
+                                .font(.caption2)
+                        }
+                    }
+                    if !isOffline, !PrivacyMode.isEnabled, post.flagPath == nil, let iconPath = post.iconPath, let iconURL = API.shared.url(iconPath) {
                         RemoteImage(url: iconURL, contentMode: .fit, maxPixelSize: 48, allowsNetwork: true)
                             .frame(width: 18, height: 18)
                             .accessibilityLabel("Значок автора")

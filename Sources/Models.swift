@@ -17,6 +17,10 @@ extension KeyedDecodingContainer {
     }
 }
 
+private let postIconImageSourceRegex = try? NSRegularExpression(
+    pattern: #"(?i)<img[^>]*src\s*=\s*["']([^"']+)["']"#
+)
+
 private let postDateFormatterUS: DateFormatter = {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US")
@@ -183,6 +187,8 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
     let posterID: String?
     let countryCode: String?
     let countryName: String?
+    let boardFlagCode: String?
+    let boardFlagName: String?
     let capcode: String?
     let iconPath: String?
     let flagPath: String?
@@ -201,7 +207,7 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case num, subject, name, date, timestamp, comment, files, op, likes, dislikes
         case trip, id, posterID = "poster_id", userID = "user_id"
-        case country, countryName = "country_name", flag, flagName = "flag_name", capcode, icon
+        case country, countryName = "country_name", flag, flagName = "flag_name", boardFlag = "board_flag", capcode, icon
     }
 
     init(from decoder: Decoder) throws {
@@ -211,10 +217,15 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
         let rawName = c.str(.name) ?? ""
         let cleanedName = cleanHTML(rawName).trimmingCharacters(in: .whitespacesAndNewlines)
         var embeddedPosterID: String?
-        if rawName.contains("id_tag_"), let range = cleanedName.range(of: "ID:", options: .caseInsensitive) {
+        let idMarker = cleanedName.range(of: "ID:", options: .caseInsensitive)
+        let nameBeforeID = idMarker.map { String(cleanedName[..<$0.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let hasGeneratedID = rawName.contains("id_tag_")
+            || nameBeforeID.caseInsensitiveCompare("Аноним") == .orderedSame
+            || nameBeforeID.caseInsensitiveCompare("Anonymous") == .orderedSame
+        if hasGeneratedID, let range = idMarker {
             let value = String(cleanedName[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             embeddedPosterID = value.isEmpty ? nil : value
-            name = String(cleanedName[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            name = nameBeforeID
         } else {
             name = cleanedName
         }
@@ -241,15 +252,18 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
         let countryValue = (c.str(.country) ?? c.str(.flag) ?? iconCountry ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         countryCode = countryValue.isEmpty ? nil : countryValue
-        let countryLabel = (c.str(.countryName) ?? c.str(.flagName) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let countryLabel = c.str(.countryName)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         countryName = countryLabel.isEmpty ? nil : countryLabel
+        let boardFlagValue = c.str(.boardFlag)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        boardFlagCode = boardFlagValue.isEmpty ? nil : boardFlagValue
+        let boardFlagLabel = c.str(.flagName)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        boardFlagName = boardFlagLabel.isEmpty ? nil : boardFlagLabel
         let capcodeValue = c.str(.capcode)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         capcode = capcodeValue.isEmpty ? nil : capcodeValue
     }
 
     private static func imagePath(from html: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: #"(?i)<img[^>]*src\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']"#),
+        guard !html.isEmpty, let regex = postIconImageSourceRegex,
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
               let range = Range(match.range(at: 1), in: html) else { return nil }
         let value = String(html[range]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -258,7 +272,7 @@ struct Post: Identifiable, Hashable, Decodable, Sendable {
     }
 
     var countryFlagEmoji: String? {
-        guard let countryCode, countryCode.count == 2,
+        guard let countryCode, countryCode.uppercased() != "XX", countryCode.count == 2,
               countryCode.unicodeScalars.allSatisfy({ (65...90).contains(Int($0.value)) || (97...122).contains(Int($0.value)) }) else { return nil }
         let scalars = countryCode.uppercased().unicodeScalars.compactMap { UnicodeScalar(127397 + Int($0.value)) }
         guard scalars.count == 2 else { return nil }

@@ -80,6 +80,14 @@ final class ExtendedPostAuthorTests: XCTestCase {
         XCTAssertNil(post.capcode)
     }
 
+    func testPlainMakabaIDIsSeparatedFromAnonymousName() throws {
+        let object: [String: Any] = ["num": 779, "name": "Аноним&nbsp;ID:&nbsp;Heaven", "comment": "test"]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let post = try JSONDecoder().decode(Post.self, from: data)
+        XCTAssertNil(post.displayName)
+        XCTAssertEqual(post.posterID, "Heaven")
+    }
+
     func testEmbeddedIDTagIsSeparatedFromAnonymousName() throws {
         let object: [String: Any] = ["num": 777, "name": "Аноним&nbsp;ID:&nbsp;<span id=\"id_tag_7ab0a33a\" style=\"color:rgb(116,48,218);\">Насмешливый&nbsp;Обеликс</span>", "comment": "test"]
         let data = try JSONSerialization.data(withJSONObject: object)
@@ -103,5 +111,24 @@ final class MakabaAuthorIconTests: XCTestCase {
         XCTAssertEqual(post.flagPath, "/flags/KR.png")
         XCTAssertEqual(post.countryCode, "KR")
         XCTAssertEqual(post.countryFlagEmoji, "🇰🇷")
+    }
+}
+
+
+final class BoardFlagMetadataTests: XCTestCase {
+    func testBoardFlagCodeAndLabelAreDecodedSeparatelyFromCountry() throws {
+        let object: [String: Any] = [
+            "num": 780,
+            "name": "Anonymous",
+            "comment": "test",
+            "board_flag": "trans",
+            "flag_name": "Trans"
+        ]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let post = try JSONDecoder().decode(Post.self, from: data)
+        XCTAssertEqual(post.boardFlagCode, "trans")
+        XCTAssertEqual(post.boardFlagName, "Trans")
+        XCTAssertNil(post.countryCode)
+        XCTAssertNil(post.countryName)
     }
 }

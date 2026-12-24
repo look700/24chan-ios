@@ -535,7 +535,7 @@ final class API {
             guard let u = URL(string: "\(FourChan.apiHost)/\(FourChan.raw(board))/thread/\(num).json") else { throw APIError.badURL }
             let cachedData = DiskCache.read("threads", key: cacheKey)
             let validatorKey = "threadLastModified.\(cacheKey)"
-            let validator = cachedData == nil || forceFullRefresh || PrivacyMode.isEnabled
+            let validator = cachedData == nil || PrivacyMode.isEnabled
                 ? nil
                 : UserDefaults.standard.string(forKey: validatorKey)
             let response = try await conditionalData(u, ifModifiedSince: validator)
@@ -552,13 +552,27 @@ final class API {
                 }
                 return posts
             }
-            guard let cachedData,
-                  let cachedResponse = try? decode(ThreadResponse.self, from: cachedData, what: "кэш треда"),
-                  let posts = cachedResponse.threads.first?.posts, !posts.isEmpty else { throw APIError.empty }
-            if !PrivacyMode.isEnabled, let lastModified = response.lastModified {
+            if let cachedData,
+               let cachedResponse = try? decode(ThreadResponse.self, from: cachedData, what: "кэш треда"),
+               let posts = cachedResponse.threads.first?.posts, !posts.isEmpty {
+                if !PrivacyMode.isEnabled, let lastModified = response.lastModified {
+                    UserDefaults.standard.set(lastModified, forKey: validatorKey)
+                }
+                return posts
+            }
+            // A 304 is useful only while the matching local snapshot is readable.
+            // If the cache is damaged, retry once without a validator to recover it.
+            UserDefaults.standard.removeObject(forKey: validatorKey)
+            let recovery = try await conditionalData(u, ifModifiedSince: nil)
+            guard let recoveredData = recovery.data else { throw APIError.empty }
+            let converted = try FourChan.threadJSON(recoveredData, board: board)
+            let recoveredPosts = try decode(ThreadResponse.self, from: converted, what: "восстановление кэша треда").threads.first?.posts ?? []
+            guard !recoveredPosts.isEmpty else { throw APIError.empty }
+            writeCacheIfLatest(requestID, for: "thread:\(cacheKey)", category: "threads", key: cacheKey, data: converted)
+            if !PrivacyMode.isEnabled, let lastModified = recovery.lastModified {
                 UserDefaults.standard.set(lastModified, forKey: validatorKey)
             }
-            return posts
+            return recoveredPosts
         }
 
         let cachedData = DiskCache.read("threads", key: cacheKey)
