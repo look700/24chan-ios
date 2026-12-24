@@ -157,6 +157,7 @@ struct FourChanComposeView: View {
                             showCloseWarning = true
                         }
                     }
+                    .disabled(isSubmitting)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
@@ -363,6 +364,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             parent.isSubmitting = false
             parent.isLoading = true
             parent.submissionMessage = nil
+            webView?.isUserInteractionEnabled = true
             webView?.load(URLRequest(url: url))
         }
 
@@ -429,6 +431,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                     submissionInProgress = false
                     parent.isSubmitting = false
                     parent.submissionMessage = "Публикация подтверждена сайтом."
+                    webView.isUserInteractionEnabled = true
                     let postNumber = Self.postNumber(from: url.fragment)
                     parent.onPosted(threadNumber, postNumber ?? (parent.thread == 0 ? threadNumber : nil))
                     return
@@ -516,6 +519,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         private func finishSubmissionFailure(_ responseText: String) {
             submissionInProgress = false
             parent.isSubmitting = false
+            webView?.isUserInteractionEnabled = true
             let lines = responseText
                 .components(separatedBy: .newlines)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -542,6 +546,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 if submissionInProgress {
                     submissionInProgress = false
                     parent.isSubmitting = false
+                    webView?.isUserInteractionEnabled = true
                     parent.submissionMessage = "Отправка была прервана. Результат неизвестен — сначала проверьте тред, не отправляйте повторно."
                     AppLog.add("4chan-post", "Навигация отменена во время отправки; результат неизвестен.")
                 }
@@ -551,6 +556,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             submissionInProgress = false
             if wasSubmitting {
                 parent.isSubmitting = false
+                webView?.isUserInteractionEnabled = true
                 parent.submissionMessage = "Соединение прервалось после отправки. Не нажимайте «Отправить» повторно, пока не проверите тред: сервер мог принять пост."
                 AppLog.add("4chan-post", "Сетевое соединение прервалось после начала отправки; результат неизвестен.")
                 return
@@ -593,6 +599,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
             submissionInProgress = false
             if wasSubmitting {
                 parent.isSubmitting = false
+                webView.isUserInteractionEnabled = true
                 parent.submissionMessage = "Страница перезапустилась во время отправки. Результат неизвестен — сначала проверьте тред, не отправляйте повторно."
             } else {
                 parent.loadError = "Встроенная страница 4chan была перезапущена iOS. Обновите её."
@@ -662,6 +669,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 didReportSuccess = false
                 parent.isSubmitting = true
                 parent.submissionMessage = nil
+                webView.isUserInteractionEnabled = false
             }
 
             if let scheme = navigationAction.request.url?.scheme?.lowercased(),
