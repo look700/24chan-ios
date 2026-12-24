@@ -1,0 +1,88 @@
+import XCTest
+@testable import Reader2ch
+
+final class ComposeDraftStoreTests: XCTestCase {
+    private func makeStore() throws -> (ComposeDraftStore, UserDefaults, URL) {
+        let suite = "ComposeDraftStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ComposeDraftStoreTests-\(UUID().uuidString)", isDirectory: true)
+        return (ComposeDraftStore(defaults: defaults, storageRoot: root), defaults, root)
+    }
+
+    func testDraftAndAttachmentRoundTripAndBackupExclusion() async throws {
+        let (store, defaults, root) = try makeStore()
+        defer {
+            defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "")
+            try? FileManager.default.removeItem(at: root)
+        }
+        let attachment = Attachment(
+            name: "private.jpg",
+            mime: "image/jpeg",
+            data: Data([1, 2, 3, 4, 5])
+        )
+        let draft = try await store.save(
+            board: "b",
+            thread: 123,
+            id: nil,
+            name: "Проверка",
+            content: ComposeDraft(text: "Текст", subject: "Тема", sage: true, opMark: false),
+            attachments: [attachment]
+        )
+
+        let restored = await store.records(board: "b", thread: 123)
+        XCTAssertEqual(restored.count, 1)
+        XCTAssertEqual(restored.first?.text, "Текст")
+        XCTAssertEqual(restored.first?.subject, "Тема")
+        XCTAssertEqual(restored.first?.sage, true)
+
+        let files = await store.loadAttachments(for: draft)
+        XCTAssertEqual(files.missing, 0)
+        XCTAssertEqual(files.files.count, 1)
+        XCTAssertEqual(files.files.first?.data, attachment.data)
+        XCTAssertEqual(files.files.first?.name, attachment.name)
+
+        let values = try root.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+    }
+
+    func testDraftIDsCannotBeMovedBetweenThreads() async throws {
+        let (store, defaults, root) = try makeStore()
+        defer {
+            defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "")
+            try? FileManager.default.removeItem(at: root)
+        }
+        let draft = try await store.create(board: "b", thread: 10, name: "Первый")
+        do {
+            _ = try await store.save(
+                board: "b",
+                thread: 11,
+                id: draft.id,
+                name: "Подмена",
+                content: ComposeDraft(text: "Текст", subject: "", sage: false, opMark: false),
+                attachments: []
+            )
+            XCTFail("Ожидалась ошибка при переносе черновика в другой тред")
+        } catch ComposeDraftStoreError.invalidDraft {
+            // Expected.
+        }
+    }
+
+    func testDeleteAndClearAllRemoveOnlyDraftStorage() async throws {
+        let (store, defaults, root) = try makeStore()
+        defer {
+            defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "")
+            try? FileManager.default.removeItem(at: root)
+        }
+        let first = try await store.create(board: "b", thread: 10, name: "Первый")
+        _ = try await store.create(board: "b", thread: 10, name: "Второй")
+        try await store.delete(id: first.id)
+        var count = await store.count()
+        XCTAssertEqual(count, 1)
+
+        try await store.clearAll()
+        count = await store.count()
+        XCTAssertEqual(count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+}

@@ -60,9 +60,16 @@ actor ComposeDraftStore {
     private let indexKey = "composeDraftLibrary"
     private let maximumDrafts = 50
     private let maximumStoredBytes = 200 * 1024 * 1024
+    private let defaults: UserDefaults
+    private let storageRoot: URL?
+
+    init(defaults: UserDefaults = .standard, storageRoot: URL? = nil) {
+        self.defaults = defaults
+        self.storageRoot = storageRoot
+    }
 
     private func readRecords() -> [ComposeSavedDraft] {
-        guard let data = UserDefaults.standard.data(forKey: indexKey),
+        guard let data = defaults.data(forKey: indexKey),
               let records = try? JSONDecoder().decode([ComposeSavedDraft].self, from: data) else {
             return []
         }
@@ -71,18 +78,26 @@ actor ComposeDraftStore {
 
     private func writeRecords(_ records: [ComposeSavedDraft]) throws {
         let data = try JSONEncoder().encode(records)
-        UserDefaults.standard.set(data, forKey: indexKey)
+        defaults.set(data, forKey: indexKey)
     }
 
     private func rootURL() throws -> URL {
-        guard let base = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            throw ComposeDraftStoreError.fileWrite("Не найден каталог приложения")
+        let root: URL
+        if let storageRoot {
+            root = storageRoot
+        } else {
+            guard let base = FileManager.default.urls(
+                for: .applicationSupportDirectory,
+                in: .userDomainMask
+            ).first else {
+                throw ComposeDraftStoreError.fileWrite("Не найден каталог приложения")
+            }
+            root = base.appendingPathComponent("Reader2chDrafts", isDirectory: true)
         }
-        let root = base.appendingPathComponent("Reader2chDrafts", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: nil)
+        // Черновики исключены из iCloud/iTunes backup: индекс и вложения
+        // одинаково чувствительны и не должны расходиться по политикам хранения.
+        try? root.setResourceValue(true, forKey: .isExcludedFromBackupKey)
         return root
     }
 
@@ -277,6 +292,6 @@ actor ComposeDraftStore {
     func clearAll() throws {
         let root = try rootURL()
         try FileManager.default.removeItem(at: root)
-        UserDefaults.standard.removeObject(forKey: indexKey)
+        defaults.removeObject(forKey: indexKey)
     }
 }

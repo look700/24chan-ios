@@ -104,15 +104,22 @@ struct ComposeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Отмена") { dismiss() }
-                        .disabled(vm.stage == .sending)
+                    Button("Отмена") {
+                        Task {
+                            if await persistDraftImmediately() {
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(vm.stage == .sending || draftRestoreInProgress)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if vm.stage == .editing {
                         Button {
                             Task {
-                                await persistDraftImmediately()
-                                activeSheet = .drafts
+                                if await persistDraftImmediately() {
+                                    activeSheet = .drafts
+                                }
                             }
                         } label: {
                             Image(systemName: "doc.on.doc")
@@ -317,10 +324,12 @@ struct ComposeView: View {
         }
     }
 
-    private func persistDraftImmediately() async {
+    @discardableResult
+    private func persistDraftImmediately() async -> Bool {
         draftSaveTask?.cancel()
-        guard !paranoia, !draftRestoreInProgress,
-              activeDraftID != nil || hasDraftContent else { return }
+        if paranoia { return true }
+        guard !draftRestoreInProgress else { return false }
+        guard activeDraftID != nil || hasDraftContent else { return true }
         if activeDraftID == nil { activeDraftID = UUID().uuidString }
         let content = ComposeDraft(text: text, subject: subject, sage: sage, opMark: opMark)
         do {
@@ -337,8 +346,10 @@ struct ComposeView: View {
             UserDefaults.standard.removeObject(forKey: draftKey)
             draftRecords.removeAll { $0.id == record.id }
             draftRecords.insert(record, at: 0)
+            return true
         } catch {
             vm.message = "Не удалось сохранить черновик: \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -347,7 +358,7 @@ struct ComposeView: View {
             vm.message = "Режим паранойи отключает сохранение черновиков."
             return
         }
-        await persistDraftImmediately()
+        guard await persistDraftImmediately() else { return }
         do {
             let record = try await ComposeDraftStore.shared.create(
                 board: board,
@@ -372,7 +383,7 @@ struct ComposeView: View {
     }
 
     private func loadDraft(_ record: ComposeSavedDraft) async {
-        await persistDraftImmediately()
+        guard await persistDraftImmediately() else { return }
         draftSaveTask?.cancel()
         draftRestoreInProgress = true
         activeDraftID = record.id
@@ -399,7 +410,7 @@ struct ComposeView: View {
             activeDraftID = nil
             activeDraftName = "Черновик"
             UserDefaults.standard.removeObject(forKey: draftKey)
-            text = ""
+            text = initialText
             subject = ""
             sage = false
             opMark = false
