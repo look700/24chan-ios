@@ -309,6 +309,8 @@ struct OpenThreadsView: View {
                 guard notification.object as? String == AppTab.bookmarks.rawValue else { return }
                 navigationPath = NavigationPath()
             }
+            .readerAutoHidesTabBar()
+            .id(section.rawValue)
         }
     }
 

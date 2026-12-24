@@ -384,6 +384,7 @@ private struct SettingsCategoryView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
+        .readerAutoHidesTabBar()
         .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)
         .fileExporter(
@@ -590,6 +591,7 @@ struct SettingsView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Настройки")
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
+        .readerAutoHidesTabBar()
             .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
                 guard notification.object as? String == AppTab.settings.rawValue else { return }
                 navigationPath = NavigationPath()
@@ -712,6 +714,7 @@ struct MediaLibrarySettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
+        .readerAutoHidesTabBar()
         .navigationTitle("Медиатека")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { normalizeDefaultSection() }
@@ -756,6 +759,7 @@ struct HiddenWordsView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
+        .readerAutoHidesTabBar()
         .navigationTitle("Скрытые слова")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -840,6 +844,7 @@ struct TabOrderSettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
+        .readerAutoHidesTabBar()
         .navigationTitle("Навигация")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { EditButton() }
@@ -982,6 +987,7 @@ struct TabSectionsSettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
+        .readerAutoHidesTabBar()
         .navigationTitle("Внутренние разделы")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(

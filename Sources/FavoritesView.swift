@@ -133,6 +133,8 @@ struct FavoritesView: View {
             .onChange(of: showBoardsSection) { _ in normalizeSection() }
             .onChange(of: showCatalogSection) { _ in normalizeSection() }
             .onChange(of: showGroupsSection) { _ in normalizeSection() }
+            .readerAutoHidesTabBar()
+            .id(section.rawValue)
         }
     }
 
@@ -264,6 +266,7 @@ private struct FavoriteBoardGroupDetailView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .readerAutoHidesTabBar()
         .navigationTitle(groupName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

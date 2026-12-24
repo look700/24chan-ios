@@ -328,6 +328,7 @@ private enum MediaLibrarySheet: Identifiable {
 }
 
 struct MediaLibraryView: View {
+    @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var index = MediaLibraryIndex()
     @ObservedObject private var savedMedia = SavedMediaStore.shared
     @State private var section: MediaLibrarySection = .saved
@@ -670,6 +671,7 @@ struct MediaLibraryView: View {
                 await index.refresh()
             }
         }
+        .background(TabBarAutoHide(suspended: !isActiveAppTab).id(section.rawValue))
     }
 
     private var savedContent: some View {
@@ -691,6 +693,7 @@ struct MediaLibraryView: View {
                         }
                     }
                     .padding(8)
+                    .padding(.bottom, 58)
                 }
             }
         }
@@ -719,6 +722,7 @@ struct MediaLibraryView: View {
                         }
                     }
                     .padding(8)
+                    .padding(.bottom, 58)
                 }
                 .refreshable { await index.refresh() }
             }

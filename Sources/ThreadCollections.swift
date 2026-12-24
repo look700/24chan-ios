@@ -191,6 +191,7 @@ private struct FavoriteThreadCollectionDetailView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
+        .readerAutoHidesTabBar()
         .navigationTitle(collection?.name ?? "Подборка")
         .navigationBarTitleDisplayMode(.inline)
         .compactSearch(text: $search, prompt: "Поиск в подборке")

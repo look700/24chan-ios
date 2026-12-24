@@ -30,8 +30,24 @@ struct TabBarAutoHide: UIViewRepresentable {
     }
 }
 
+private struct ReaderTabBarAutoHideModifier: ViewModifier {
+    @Environment(\.isActiveAppTab) private var isActiveAppTab
+
+    func body(content: Content) -> some View {
+        content.background(TabBarAutoHide(suspended: !isActiveAppTab))
+    }
+}
+
+extension View {
+    func readerAutoHidesTabBar() -> some View {
+        modifier(ReaderTabBarAutoHideModifier())
+    }
+}
+
 final class TabBarHideView: UIView {
     private var observation: NSKeyValueObservation?
+    private var attachGeneration: UInt64 = 0
+    private var attachAttempts = 0
     private var lastOffset: CGFloat = 0
     private var barHidden = false
     private weak var navController: UINavigationController?
@@ -76,12 +92,28 @@ final class TabBarHideView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        attachGeneration &+= 1
+        attachAttempts = 0
         if window == nil {
             teardown()
         } else {
-            // Иерархия ещё достраивается, поэтому ищем прокрутку чуть позже
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                self?.attach()
+            // NavigationStack и List могут достраивать UIScrollView позже самого background.
+            // Повторяем поиск ограниченное число раз вместо того, чтобы навсегда потерять автоскрытие.
+            scheduleAttach(generation: attachGeneration)
+        }
+    }
+
+    private func scheduleAttach(generation: UInt64) {
+        guard attachAttempts < 10 else { return }
+        attachAttempts += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self,
+                  self.window != nil,
+                  self.attachGeneration == generation,
+                  self.observation == nil else { return }
+            self.attach()
+            if self.observation == nil {
+                self.scheduleAttach(generation: generation)
             }
         }
     }

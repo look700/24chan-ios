@@ -10,7 +10,7 @@ struct ViewerState: Identifiable {
     var postNumbers: [Int] = []
     var origins: [MediaOrigin?] = []
     var localURLs: [URL?] = []
-    var onOpenPost: ((Int) -> Void)? = nil
+    var onOpenPost: ((Int, MediaOrigin?) -> Void)? = nil
 }
 
 enum ThreadSheet: Identifiable {

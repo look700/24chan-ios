@@ -149,6 +149,8 @@ struct HistoryView: View {
                 guard notification.object as? String == AppTab.history.rawValue else { return }
                 navigationPath = NavigationPath()
             }
+            .readerAutoHidesTabBar()
+            .id(section.rawValue)
         }
     }
 }
