@@ -206,12 +206,14 @@ struct FourChanComposeView: View {
                                     FourChanDraftStore.clear(board: "4:\(board)", thread: thread)
                                     dismiss()
                                 }
+                                .disabled(isLoading)
                                 Button("Проверил: поста нет — разрешить повтор") {
                                     UserDefaults.standard.removeObject(forKey: "fourChanPostSubmissionUncertain.\(board).\(thread)")
                                     submissionNeedsReview = false
                                     submissionMessage = "Проверка завершена. Повторная отправка разблокирована."
                                     NotificationCenter.default.post(name: .fourChanPostingAllowRetry, object: nil)
                                 }
+                                .disabled(isLoading)
                             }
                         }
                         Button {
@@ -739,6 +741,12 @@ private struct FourChanPostingWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if let scheme = navigationAction.request.url?.scheme?.lowercased(),
+               scheme != "https" && scheme != "http" {
+                decisionHandler(.cancel)
+                return
+            }
+
             if let url = navigationAction.request.url,
                Self.postingHosts.contains(url.host?.lowercased() ?? ""),
                url.path == "/\(parent.board)/post",
@@ -763,12 +771,6 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                     parent.submissionMessage = nil
                     webView.isUserInteractionEnabled = false
                 }
-            }
-
-            if let scheme = navigationAction.request.url?.scheme?.lowercased(),
-               scheme != "https" && scheme != "http" {
-                decisionHandler(.cancel)
-                return
             }
 
             if navigationAction.targetFrame == nil, navigationAction.request.url != nil {
