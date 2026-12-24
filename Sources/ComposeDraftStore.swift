@@ -21,7 +21,10 @@ struct ComposeSavedDraft: Codable, Identifiable, Sendable {
     var attachments: [ComposeSavedAttachment]
 
     var totalAttachmentBytes: Int {
-        attachments.reduce(0) { $0 + max(0, $1.byteCount) }
+        attachments.reduce(0) { total, attachment in
+            let (sum, overflow) = total.addingReportingOverflow(max(0, attachment.byteCount))
+            return overflow ? Int.max : sum
+        }
     }
 
     var preview: String {
@@ -222,9 +225,13 @@ actor ComposeDraftStore {
 
         let otherBytes = records
             .filter { $0.id != identifier }
-            .reduce(0) { $0 + $1.totalAttachmentBytes }
+            .reduce(0) { total, record in
+                let (sum, overflow) = total.addingReportingOverflow(record.totalAttachmentBytes)
+                return overflow ? Int.max : sum
+            }
         let newBytes = attachments.reduce(0) { $0 + $1.data.count }
-        guard otherBytes + newBytes <= maximumStoredBytes else {
+        guard newBytes <= maximumStoredBytes,
+              otherBytes <= maximumStoredBytes - newBytes else {
             throw ComposeDraftStoreError.storageLimit
         }
 
@@ -309,7 +316,9 @@ actor ComposeDraftStore {
     }
 
     func loadAttachments(for record: ComposeSavedDraft) -> (files: [Attachment], missing: Int) {
-        guard let folder = try? folderURL(for: record.id) else {
+        guard record.attachments.count <= AttachmentLimits.maxFiles,
+              record.totalAttachmentBytes <= AttachmentLimits.maxBytes,
+              let folder = try? folderURL(for: record.id) else {
             return ([], record.attachments.count)
         }
         var files: [Attachment] = []
@@ -320,7 +329,11 @@ actor ComposeDraftStore {
                 continue
             }
             let url = folder.appendingPathComponent(item.fileName)
-            guard let data = try? Data(contentsOf: url), data.count == item.byteCount else {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let storedSize = attributes[.size] as? NSNumber,
+                  storedSize.intValue == item.byteCount,
+                  let data = try? Data(contentsOf: url),
+                  data.count == item.byteCount else {
                 missing += 1
                 continue
             }
