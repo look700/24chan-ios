@@ -44,6 +44,8 @@ final class ComposeDraftStoreTests: XCTestCase {
 
         let values = try root.resourceValues(forKeys: [.isExcludedFromBackupKey])
         XCTAssertEqual(values.isExcludedFromBackup, true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("index.json").path))
+        XCTAssertNil(defaults.data(forKey: "composeDraftLibrary"))
     }
 
     func testDraftIDsCannotBeMovedBetweenThreads() async throws {
@@ -99,6 +101,32 @@ final class ComposeDraftStoreTests: XCTestCase {
         let count = await store.count()
         XCTAssertEqual(count, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+    }
+
+    func testMigratesLegacyDefaultsIndexIntoExcludedDirectory() async throws {
+        let (store, defaults, root, suite) = try makeStore()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let legacy = ComposeSavedDraft(
+            id: UUID().uuidString,
+            board: "b",
+            thread: 777,
+            name: "Старый черновик",
+            text: "Сохранённый текст",
+            subject: "",
+            sage: false,
+            opMark: false,
+            updatedAt: Date(),
+            attachments: []
+        )
+        defaults.set(try JSONEncoder().encode([legacy]), forKey: "composeDraftLibrary")
+
+        let records = await store.records(board: "b", thread: 777)
+        XCTAssertEqual(records.first?.text, "Сохранённый текст")
+        XCTAssertNil(defaults.data(forKey: "composeDraftLibrary"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("index.json").path))
     }
 
 }

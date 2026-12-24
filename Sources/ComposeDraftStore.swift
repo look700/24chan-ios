@@ -83,8 +83,12 @@ actor ComposeDraftStore {
         // из системных резервных копий каталога.
         if let legacyData = defaults.data(forKey: indexKey),
            let records = try? JSONDecoder().decode([ComposeSavedDraft].self, from: legacyData) {
-            try? writeRecords(records)
-            defaults.removeObject(forKey: indexKey)
+            do {
+                try writeRecords(records)
+                defaults.removeObject(forKey: indexKey)
+            } catch {
+                // Старый индекс оставляем на месте, пока перенос не завершился.
+            }
             return records
         }
         return []
