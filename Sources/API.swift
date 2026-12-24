@@ -319,13 +319,13 @@ final class API {
                 let (fileURL, response) = try await URLSession.shared.download(for: request(url))
                 temporaryURL = fileURL
                 guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
-                guard Self.isNonEmptyDownloadFile(at: fileURL) else { throw APIError.empty }
                 guard (200..<300).contains(http.statusCode) else {
                     if http.statusCode == 429, let value = http.value(forHTTPHeaderField: "Retry-After") {
                         retryAfter = Self.retryAfterInterval(value)
                     }
                     throw APIError.http(http.statusCode)
                 }
+                guard Self.isNonEmptyDownloadFile(at: fileURL) else { throw APIError.empty }
                 try Task.checkCancellation()
                 return (fileURL, http)
             } catch {
