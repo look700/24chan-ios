@@ -171,7 +171,7 @@ struct PostView: View {
                         Text(trip).lineLimit(1).truncationMode(.middle)
                     }
                     if let posterID = post.posterID {
-                        Text("ID: \\(posterID)").lineLimit(1).truncationMode(.middle)
+                        Text("ID: \(posterID)").lineLimit(1).truncationMode(.middle)
                     }
                     if let capcode = post.capcode {
                         Text(capcode.replacingOccurrences(of: "_", with: " ").capitalized).fontWeight(.semibold)

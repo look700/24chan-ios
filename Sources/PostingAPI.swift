@@ -286,8 +286,8 @@ enum PostingAPI {
               draft.thread >= 0 else {
             throw PostSubmissionFailure.rejected("Некорректная доска или номер треда.")
         }
-        guard draft.comment.count <= ComposeVM.maxChars else {
-            throw PostSubmissionFailure.rejected("Текст превышает лимит в \(ComposeVM.maxChars) символов.")
+        guard draft.comment.count <= PostingLimits.maxCommentCharacters else {
+            throw PostSubmissionFailure.rejected("Текст превышает лимит в \(PostingLimits.maxCommentCharacters) символов.")
         }
         guard !draft.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !draft.files.isEmpty else {

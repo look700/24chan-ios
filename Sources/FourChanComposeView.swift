@@ -215,7 +215,6 @@ struct FourChanComposeView: View {
                                     NotificationCenter.default.post(name: .fourChanPostingAllowRetry, object: nil)
                                 }
                                 .disabled(isLoading)
-                                .disabled(isLoading)
                             }
                         }
                         Button {

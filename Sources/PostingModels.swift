@@ -130,6 +130,11 @@ struct Attachment: Identifiable, Sendable {
     }
 }
 
+/// Общие ограничения текста публикации для интерфейса и сетевой проверки.
+enum PostingLimits {
+    static let maxCommentCharacters = 15_000
+}
+
 /// Общие лимиты вложений для UI и тестов. Проверяем размер до сохранения
 /// файла в черновике, чтобы не удерживать заведомо лишние данные в памяти.
 enum AttachmentLimits {

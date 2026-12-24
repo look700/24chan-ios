@@ -122,6 +122,12 @@ final class PostingSubmissionTests: XCTestCase {
         XCTAssertThrowsError(try PostingAPI.validateDraft(draft(files: [unsafe])))
     }
 
+    func testPostPayloadValidationUsesSharedCommentCharacterLimit() throws {
+        let maximum = String(repeating: "а", count: PostingLimits.maxCommentCharacters)
+        XCTAssertNoThrow(try PostingAPI.validateDraft(draft(comment: maximum)))
+        XCTAssertThrowsError(try PostingAPI.validateDraft(draft(comment: maximum + "а")))
+    }
+
     func testPostPayloadValidationRejectsUnknownMIMEAndEmptyContent() {
         let unknown = Attachment(name: "file.bin", mime: "application/octet-stream", data: Data([1]))
         XCTAssertThrowsError(try PostingAPI.validateDraft(draft(files: [unknown])))

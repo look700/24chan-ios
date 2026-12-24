@@ -19,7 +19,7 @@ struct PostDraft {
 final class ComposeVM: ObservableObject {
     enum Stage { case editing, captcha, sending }
     static let maxFiles = AttachmentLimits.maxFiles
-    static let maxChars = 15000
+    static let maxChars = PostingLimits.maxCommentCharacters
     static let maxBytes = AttachmentLimits.maxBytes
 
     var totalBytes: Int { files.reduce(0) { $0 + $1.data.count } }

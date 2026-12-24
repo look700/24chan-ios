@@ -808,6 +808,7 @@ final class API {
             }
             do {
                 let completedBeforeDownload = completedResources
+                let completedBytesBeforeDownload = completedMediaBytes
                 let (temporaryURL, _) = try await self.download(
                     mediaURL,
                     controlledBy: control,
@@ -817,7 +818,7 @@ final class API {
                             totalResources: totalResources,
                             bytesWritten: written,
                             expectedBytes: expected > 0 ? expected : Int64(max(0, resource.expectedSizeKB)) * 1024,
-                            totalBytesWritten: Int64(data.count) + completedMediaBytes + written,
+                            totalBytesWritten: Int64(data.count) + completedBytesBeforeDownload + written,
                             totalExpectedBytes: expectedTotalBytes,
                             currentFileName: mediaURL.lastPathComponent
                         ))
