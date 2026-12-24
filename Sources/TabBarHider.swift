@@ -166,11 +166,23 @@ final class TabBarHideView: UIView {
     }
 
     private func firstScrollView(in root: UIView) -> UIScrollView? {
-        for sub in root.subviews where sub !== self {
-            if let s = sub as? UIScrollView { return s }
-            if let s = firstScrollView(in: sub) { return s }
+        // Breadth-first search prefers the outer List/ScrollView over a nested
+        // horizontal gallery or carousel located deeper in a row.
+        var queue = root.subviews.filter { $0 !== self }
+        var index = 0
+        var fallback: UIScrollView?
+        while index < queue.count {
+            let candidate = queue[index]
+            index += 1
+            if let scroll = candidate as? UIScrollView {
+                if scroll.alwaysBounceVertical || scroll.contentSize.height > scroll.bounds.height + 1 {
+                    return scroll
+                }
+                if fallback == nil { fallback = scroll }
+            }
+            queue.append(contentsOf: candidate.subviews.filter { $0 !== self })
         }
-        return nil
+        return fallback
     }
 
     // MARK: Реакция на прокрутку

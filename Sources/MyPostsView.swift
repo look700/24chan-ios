@@ -65,6 +65,7 @@ struct MyPostsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readerAutoHidesTabBar()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if !entries.isEmpty {
@@ -149,6 +150,7 @@ struct MyPostRepliesView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readerAutoHidesTabBar()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if !entries.isEmpty {

@@ -68,6 +68,7 @@ struct OfflineArchiveView: View {
     var body: some View {
         archiveList
             .listStyle(.insetGrouped)
+            .readerAutoHidesTabBar()
             .task(id: archive.entries) { await refreshIntegrity() }
             .onChange(of: paranoia) { _ in
                 Task { await refreshIntegrity() }
