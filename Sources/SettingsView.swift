@@ -8,12 +8,15 @@ private struct SettingsCategoryView: View {
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("blurThumbs") private var blurThumbs = false
     @AppStorage("hideNSFW") private var hideNSFW = false
-    @AppStorage("autoRefresh") private var autoRefresh = false
+    @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
+    @AppStorage("readingDensity") private var readingDensity = 1
+    @AppStorage("readingHideMedia") private var readingHideMedia = false
     @ObservedObject private var store = AppStore.shared
     @StateObject private var offlineArchive = OfflineArchiveStore.shared
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @State private var confirmDeleteAllDownloads = false
+    @State private var confirmResetReadMarks = false
     @State private var isClearingDownloads = false
     @State private var info: String?
     @AppStorage("appLock") private var appLock = false
@@ -51,17 +54,9 @@ private struct SettingsCategoryView: View {
     @State private var backupDoc = BackupDocument(data: Data())
 
     var body: some View {
-            Form {
-                if category == .appearance {
-                    Group {
-                Section("Сайт") {
-                    LabeledContent("Адрес", value: "2ch.su")
-                    Label("Используется единственный рабочий адрес сайта.", systemImage: "lock.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("Внешний вид") {
+        Form {
+            if category == .appearance {
+                Section {
                     Picker("Тема", selection: $theme) {
                         Text("Системная").tag(0)
                         Text("Светлая").tag(1)
@@ -80,22 +75,34 @@ private struct SettingsCategoryView: View {
                     Toggle("Время «5 мин. назад» вместо даты", isOn: $relativeTime)
                     Toggle("Дата в американском формате", isOn: $dateUS)
 
-                    VStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text("Размер миниатюр: \(Int(thumbSize))")
                         Slider(value: $thumbSize, in: 80...180, step: 10)
                     }
                     Toggle("Размывать миниатюры", isOn: $blurThumbs)
+                } header: {
+                    Label("Внешний вид", systemImage: "paintbrush")
                 }
 
-                Section("Посты") {
+                Section {
                     Toggle("Показывать реакции", isOn: $showReactions)
+                } header: {
+                    Label("Посты", systemImage: "text.bubble")
                 }
+            }
 
-                Section("Каталог") {
+            if category == .catalog {
+                Section {
                     Toggle("Режим сетки по умолчанию", isOn: $catalogGrid)
                     Stepper("Колонок в сетке: \(catalogColumns)", value: $catalogColumns, in: 2...4)
+                } header: {
+                    Label("Каталог тредов", systemImage: "square.grid.2x2")
+                } footer: {
+                    Text("Эти параметры задают начальный вид каталогов. Режим и сортировку можно менять непосредственно в списке тредов.")
                 }
+            }
 
+            if category == .media {
                 Section {
                     Toggle("Раскрывать картинки в тредах", isOn: $expandThreads)
                     Toggle("Раскрывать картинки в ветках ответов", isOn: $expandPosts)
@@ -109,18 +116,55 @@ private struct SettingsCategoryView: View {
                             Text("\(rate, specifier: "%.2g")×").tag(rate)
                         }
                     }
-                    Toggle("Отключить медиа (только текст)", isOn: $disableMedia)
+                    Toggle("Режим только текста (без медиа)", isOn: $disableMedia)
                 } header: {
-                    Text("Медиа")
+                    Label("Медиа в тредах и галерее", systemImage: "play.rectangle")
                 } footer: {
-                    Text("Раскрытые картинки грузят полные файлы, это расходует трафик. В ленте играют только mp4/mov, остальные форматы открываются в просмотрщике. При включённой настройке каждое новое видео запускается без звука; его можно включить вручную в плеере.")
+                    Text("Раскрытые картинки загружают полные файлы и расходуют трафик. В ленте воспроизводятся mp4/mov, остальные форматы открываются в просмотрщике. Беззвучный запуск можно изменить прямо в плеере.")
                 }
 
+                Section {
+                    NavigationLink {
+                        MediaLibrarySettingsView()
+                    } label: {
+                        Label("Настройки медиатеки", systemImage: "photo.on.rectangle.angled")
+                    }
                 }
+            }
+
+            if category == .reading {
+                Section {
+                    Picker("Плотность постов", selection: $readingDensity) {
+                        Text("Компактно").tag(0)
+                        Text("Обычно").tag(1)
+                        Text("Свободно").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Скрывать медиа при чтении", isOn: $readingHideMedia)
+                } header: {
+                    Label("Отображение треда", systemImage: "text.alignleft")
+                } footer: {
+                    Text("Скрытие медиа убирает вложения из ленты, но не отключает их в галерее. Переключатель также доступен в меню открытого треда.")
                 }
-                if category == .privacy {
-                    Group {
-                Section("Фильтры") {
+
+                Section {
+                    Toggle("Автообновление списка (раз в 30 секунд)", isOn: $autoRefreshCatalog)
+                    Toggle("Автообновление постов (раз в 30 секунд)", isOn: $autoRefresh)
+                } header: {
+                    Label("Автообновление", systemImage: "arrow.clockwise")
+                } footer: {
+                    Text("Автообновление может приостанавливаться при включённом режиме медленного соединения.")
+                }
+
+                Section {
+                    Toggle("Прятать верхнюю панель при прокрутке", isOn: $hideTopBar)
+                } header: {
+                    Label("Поведение при прокрутке", systemImage: "arrow.up.arrow.down")
+                }
+            }
+
+            if category == .filters {
+                Section {
                     Toggle("Скрывать доски 18+", isOn: $hideNSFW)
                     NavigationLink("Скрытые слова (\(store.hiddenWords.count))") {
                         HiddenWordsView()
@@ -138,8 +182,14 @@ private struct SettingsCategoryView: View {
                         info = "Скрытые треды возвращены"
                     }
                     .disabled(store.hiddenThreads.isEmpty)
+                } header: {
+                    Label("Фильтры содержимого", systemImage: "line.3.horizontal.decrease.circle")
+                } footer: {
+                    Text("Фильтры применяются к каталогам и лентам. Сброс скрытых или свёрнутых тредов не удаляет сами треды.")
                 }
+            }
 
+            if category == .privacy {
                 Section {
                     Toggle("Медленное соединение", isOn: $slowConnection)
                     Toggle("Режим паранойи", isOn: $paranoia)
@@ -155,20 +205,13 @@ private struct SettingsCategoryView: View {
                     ))
                     Toggle("Отключить анимации", isOn: $disableAnimations)
                 } header: {
-                    Text("Приватность и поведение")
+                    Label("Приватность и поведение", systemImage: "hand.raised")
                 } footer: {
-                    Text("Медленное соединение: без автообновления и проверки избранного, таймаут запросов дольше. Режим паранойи отключает сохранение истории, отметок прочтения, позиций видео и дискового кэша. При отключении истории вкладка исчезает с нижней панели, а накопленная история очищается.")
+                    Text("Медленное соединение отключает автообновление и проверку избранного, увеличивая таймауты. Режим паранойи ограничивает локальное сохранение истории, отметок прочтения, позиций видео и дискового кэша. При отключении истории вкладка «История» скрывается, а накопленная история очищается.")
                 }
+            }
 
-                Section("Список тредов") {
-                    Toggle("Автообновление списка (раз в 30 секунд)", isOn: $autoRefreshCatalog)
-                }
-
-                Section("Открытый тред") {
-                    Toggle("Автообновление постов (раз в 30 секунд)", isOn: $autoRefresh)
-                    Toggle("Прятать верхнюю панель при прокрутке", isOn: $hideTopBar)
-                }
-
+            if category == .security {
                 Section {
                     Toggle("Блокировка Face ID", isOn: Binding(
                         get: { appLock },
@@ -188,16 +231,14 @@ private struct SettingsCategoryView: View {
                     Toggle("Скрывать экран в переключателе приложений", isOn: $privacyBlur)
                     Toggle("Скрывать экран при записи и трансляции", isOn: $hideOnCapture)
                 } header: {
-                    Text("Безопасность")
+                    Label("Защита приложения", systemImage: "lock.shield")
                 } footer: {
-                    Text("Приложение запрашивает Face ID при запуске и после возвращения из фона. Если Face ID не сработает, можно ввести код-пароль телефона. Закрытие экрана при записи действует и на вашу запись для отчёта об ошибке: на ней будет чёрный экран. Скриншоты не затрагиваются.")
+                    Text("Face ID запрашивается при запуске и после возвращения из фона. При неудаче можно использовать код-пароль телефона. Защита при записи скрывает изображение экрана в трансляциях и записях, но не блокирует обычные скриншоты.")
                 }
+            }
 
-                }
-                }
-                if category == .data {
-                    Group {
-                Section("Данные") {
+            if category == .storage {
+                Section {
                     NavigationLink {
                         StorageManagementView()
                     } label: {
@@ -217,15 +258,20 @@ private struct SettingsCategoryView: View {
                     }
                     .disabled(isClearingDownloads || (offlineArchive.entries.isEmpty && offlineDownloads.activeCount == 0))
                     Button("Сбросить отметки прочтения", role: .destructive) {
-                        ReadStore.shared.clear()
-                        info = "Отметки прочтения сброшены"
+                        confirmResetReadMarks = true
                     }
+                } header: {
+                    Label("Хранилище и данные", systemImage: "externaldrive")
+                } footer: {
+                    Text("Очистка кэша и управление отдельными хранилищами находятся на экране управления хранилищем. Удаление офлайн-тредов не затрагивает закладки.")
                 }
+            }
 
+            if category == .backup {
                 Section {
                     Button {
-                        if let d = Backup.export() {
-                            backupDoc = BackupDocument(data: d)
+                        if let data = Backup.export() {
+                            backupDoc = BackupDocument(data: data)
                             exporting = true
                         } else {
                             info = "Не удалось собрать копию"
@@ -239,9 +285,20 @@ private struct SettingsCategoryView: View {
                         Label("Восстановить из файла", systemImage: "square.and.arrow.down")
                     }
                 } header: {
-                    Text("Резервная копия")
+                    Label("Резервная копия", systemImage: "arrow.triangle.2.circlepath")
                 } footer: {
-                    Text("В копию входят настройки, избранное, история, скрытые и свёрнутые треды, скрытые слова, правила фильтрации, отметки прочтения и ваши посты. Сессия пасскода не сохраняется. Копия нужна, если приложение придётся ставить заново через GBox.")
+                    Text("В копию входят настройки, избранное, история, скрытые и свёрнутые треды, скрытые слова, правила фильтрации, отметки прочтения и ваши посты. Сессия пасскода не сохраняется.")
+                }
+            }
+
+            if category == .about {
+                Section {
+                    LabeledContent("Адрес", value: "2ch.su")
+                    Label("Используется единственный рабочий адрес сайта.", systemImage: "lock.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Label("Сайт", systemImage: "globe")
                 }
 
                 Section {
@@ -255,38 +312,34 @@ private struct SettingsCategoryView: View {
                     } label: {
                         Label("Журнал ошибок", systemImage: "doc.text.magnifyingglass")
                     }
-                }
-
-                Section("О приложении") {
-                    HStack {
-                        Text("Сборка")
-                        Spacer()
-                        Text("№ \(BuildStamp.run)").foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("Собрано")
-                        Spacer()
-                        Text(BuildStamp.date).foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("Версия кода")
-                        Spacer()
-                        Text(BuildStamp.commit).foregroundStyle(.secondary)
-                    }
-                    Text("Неофициальный клиент. Не связан с администрацией сайтов.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                     NavigationLink("Лицензии и пояснения") {
                         LicensesView()
                     }
+                } header: {
+                    Label("Помощь", systemImage: "questionmark.circle")
                 }
 
-                Section("Файлы") {
+                Section {
+                    LabeledContent("Сборка", value: "№ \(BuildStamp.run)")
+                    LabeledContent("Собрано", value: BuildStamp.date)
+                    LabeledContent("Версия кода", value: BuildStamp.commit)
+                    Text("Неофициальный клиент. Не связан с администрацией сайтов.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Label("О приложении", systemImage: "info.circle")
+                }
+
+                Section {
                     Text("Кнопка «Сохранить медиа в Файлы» в треде сохраняет вложения в папку приложения. Её видно в приложении «Файлы» → «На iPhone» → «\(AppInfo.name)».")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                } header: {
+                    Label("Файлы", systemImage: "folder")
                 }
+            }
 
+            if category == .posting {
                 Section {
                     TextField("Имя по умолчанию", text: $postName)
                     Toggle("Удалять EXIF и геотеги из картинок", isOn: $stripMetadata)
@@ -315,64 +368,75 @@ private struct SettingsCategoryView: View {
                         .disabled(passcode.isEmpty || passBusy)
                     }
                 } header: {
-                    Text("Постинг")
+                    Label("Публикация постов", systemImage: "paperplane")
                 } footer: {
-                    Text("С пасскодом капча не нужна. Сам пасскод в приложении не сохраняется, хранится только сессия сайта. Очистка EXIF работает для JPEG и PNG без потери качества, у видео и GIF метаданные не трогаются.")
-                }
-                }
+                    Text("С пасскодом капча не нужна. Сам пасскод в приложении не сохраняется, хранится только сессия сайта. Очистка EXIF работает для JPEG и PNG без потери качества; метаданные видео и GIF не меняются.")
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(category.title)
-            .fileExporter(
-                isPresented: $exporting,
-                document: backupDoc,
-                contentType: .propertyList,
-                defaultFilename: "Reader2ch-backup"
-            ) { result in
-                switch result {
-                case .success: info = "Копия сохранена"
-                case .failure(let e): info = "Не удалось сохранить: \(e.localizedDescription)"
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(category.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .fileExporter(
+            isPresented: $exporting,
+            document: backupDoc,
+            contentType: .propertyList,
+            defaultFilename: "Reader2ch-backup"
+        ) { result in
+            switch result {
+            case .success: info = "Копия сохранена"
+            case .failure(let error): info = "Не удалось сохранить: \(error.localizedDescription)"
+            }
+        }
+        .fileImporter(
+            isPresented: $importing,
+            allowedContentTypes: [.propertyList, .data]
+        ) { result in
+            switch result {
+            case .success(let url):
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url), let count = Backup.restore(data) {
+                    info = "Восстановлено значений: \(count). Если что-то выглядит по-старому, перезапустите приложение."
+                } else {
+                    info = "Этот файл не похож на копию Reader2ch"
                 }
+            case .failure(let error):
+                info = "Не удалось открыть файл: \(error.localizedDescription)"
             }
-            .fileImporter(
-                isPresented: $importing,
-                allowedContentTypes: [.propertyList, .data]
-            ) { result in
-                switch result {
-                case .success(let url):
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    if let d = try? Data(contentsOf: url), let n = Backup.restore(d) {
-                        info = "Восстановлено значений: \(n). Если что-то выглядит по-старому, перезапустите приложение."
-                    } else {
-                        info = "Этот файл не похож на копию Reader2ch"
-                    }
-                case .failure(let e):
-                    info = "Не удалось открыть файл: \(e.localizedDescription)"
-                }
+        }
+        .confirmationDialog(
+            "Сбросить все отметки прочтения?",
+            isPresented: $confirmResetReadMarks,
+            titleVisibility: .visible
+        ) {
+            Button("Сбросить отметки", role: .destructive) {
+                ReadStore.shared.clear()
+                info = "Отметки прочтения сброшены"
             }
-            .confirmationDialog(
-                "Удалить все скачанные треды?",
-                isPresented: $confirmDeleteAllDownloads,
-                titleVisibility: .visible
-            ) {
-                Button("Удалить все скачанные треды", role: .destructive) {
-                    deleteAllDownloads()
-                }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Будут удалены локальные копии всех тредов и вложения, которые больше не используются другими архивами.")
+            Button("Отмена", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Удалить все скачанные треды?",
+            isPresented: $confirmDeleteAllDownloads,
+            titleVisibility: .visible
+        ) {
+            Button("Удалить все скачанные треды", role: .destructive) {
+                deleteAllDownloads()
             }
-            .alert("Готово", isPresented: Binding(
-                get: { info != nil },
-                set: { if !$0 { info = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(info ?? "")
-            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будут удалены локальные копии всех тредов и вложения, которые больше не используются другими архивами.")
+        }
+        .alert("Готово", isPresented: Binding(
+            get: { info != nil },
+            set: { if !$0 { info = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(info ?? "")
+        }
     }
 
     private func deleteAllDownloads() {
@@ -387,13 +451,21 @@ private struct SettingsCategoryView: View {
 }
 
 private enum SettingsCategory {
-    case appearance, privacy, data
+    case appearance, catalog, media, reading, filters, privacy, security, storage, backup, about, posting
 
     var title: String {
         switch self {
-        case .appearance: return "Интерфейс и медиа"
-        case .privacy: return "Чтение и приватность"
-        case .data: return "Данные и помощь"
+        case .appearance: return "Внешний вид"
+        case .catalog: return "Каталог"
+        case .media: return "Медиа"
+        case .reading: return "Чтение"
+        case .filters: return "Фильтры"
+        case .privacy: return "Приватность"
+        case .security: return "Безопасность"
+        case .storage: return "Хранилище"
+        case .backup: return "Резервная копия"
+        case .about: return "О приложении и помощь"
+        case .posting: return "Постинг"
         }
     }
 }
@@ -402,40 +474,94 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Навигация") {
-                    NavigationLink {
-                        TabOrderSettingsView()
-                    } label: {
-                        Label("Нижняя панель и разделы", systemImage: "square.grid.2x2")
-                    }
-                }
-                Section("Медиатека") {
-                    NavigationLink {
-                        MediaLibrarySettingsView()
-                    } label: {
-                        Label("Отображение и поведение", systemImage: "photo.on.rectangle.angled")
-                    }
-                }
-                Section("Интерфейс") {
+                Section {
                     NavigationLink {
                         SettingsCategoryView(category: .appearance)
                     } label: {
-                        Label("Внешний вид, каталог и медиа", systemImage: "paintbrush")
+                        Label("Внешний вид и текст", systemImage: "paintbrush")
                     }
+                    NavigationLink {
+                        SettingsCategoryView(category: .catalog)
+                    } label: {
+                        Label("Каталоги", systemImage: "square.grid.2x2")
+                    }
+                    NavigationLink {
+                        SettingsCategoryView(category: .media)
+                    } label: {
+                        Label("Медиа и медиатека", systemImage: "play.rectangle")
+                    }
+                } header: {
+                    Label("Интерфейс", systemImage: "paintbrush")
                 }
-                Section("Чтение и приватность") {
+
+                Section {
+                    NavigationLink {
+                        TabOrderSettingsView()
+                    } label: {
+                        Label("Вкладки и внутренние разделы", systemImage: "square.grid.2x2")
+                    }
+                } header: {
+                    Label("Навигация", systemImage: "square.grid.2x2")
+                }
+
+                Section {
+                    NavigationLink {
+                        SettingsCategoryView(category: .reading)
+                    } label: {
+                        Label("Автообновление и отображение тредов", systemImage: "text.alignleft")
+                    }
+                    NavigationLink {
+                        SettingsCategoryView(category: .filters)
+                    } label: {
+                        Label("Фильтры содержимого", systemImage: "line.3.horizontal.decrease.circle")
+                    }
+                } header: {
+                    Label("Чтение", systemImage: "book")
+                }
+
+                Section {
                     NavigationLink {
                         SettingsCategoryView(category: .privacy)
                     } label: {
-                        Label("Автообновление, фильтры и защита", systemImage: "hand.raised")
+                        Label("Приватность и поведение", systemImage: "hand.raised")
                     }
-                }
-                Section("Данные и помощь") {
                     NavigationLink {
-                        SettingsCategoryView(category: .data)
+                        SettingsCategoryView(category: .security)
                     } label: {
-                        Label("Кэш, резервная копия и постинг", systemImage: "externaldrive")
+                        Label("Защита приложения", systemImage: "lock.shield")
                     }
+                } header: {
+                    Label("Приватность и защита", systemImage: "lock")
+                }
+
+                Section {
+                    NavigationLink {
+                        SettingsCategoryView(category: .storage)
+                    } label: {
+                        Label("Хранилище и очистка", systemImage: "externaldrive")
+                    }
+                    NavigationLink {
+                        SettingsCategoryView(category: .backup)
+                    } label: {
+                        Label("Резервная копия", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } header: {
+                    Label("Данные", systemImage: "externaldrive")
+                }
+
+                Section {
+                    NavigationLink {
+                        SettingsCategoryView(category: .posting)
+                    } label: {
+                        Label("Публикация постов", systemImage: "paperplane")
+                    }
+                    NavigationLink {
+                        SettingsCategoryView(category: .about)
+                    } label: {
+                        Label("Справка и сведения", systemImage: "info.circle")
+                    }
+                } header: {
+                    Label("Дополнительно", systemImage: "ellipsis.circle")
                 }
             }
             .listStyle(.insetGrouped)
@@ -492,9 +618,6 @@ struct MediaLibrarySettingsView: View {
     }
 
     private func resetSettings() {
-        showSavedSection = true
-        showDownloadedThreadsSection = true
-        showCacheSection = true
         rememberLastSection = true
         defaultSectionRaw = "saved"
         defaultSortRaw = "newest"
@@ -506,7 +629,7 @@ struct MediaLibrarySettingsView: View {
 
     var body: some View {
         Form {
-            Section("Открытие медиатеки") {
+            Section {
                 Toggle("Запоминать последний раздел", isOn: $rememberLastSection)
                 if !rememberLastSection {
                     Picker("Открывать по умолчанию", selection: defaultSectionSelection) {
@@ -520,6 +643,8 @@ struct MediaLibrarySettingsView: View {
                         Text(sort.title).tag(sort.rawValue)
                     }
                 }
+            } header: {
+                Label("Открытие медиатеки", systemImage: "arrow.up.arrow.down")
             }
 
             Section {
@@ -543,7 +668,7 @@ struct MediaLibrarySettingsView: View {
                 Toggle("Показывать имена файлов", isOn: $showFileNames)
                 Toggle("Показывать доску и источник", isOn: $showSourceInfo)
             } header: {
-                Text("Отображение")
+                Label("Отображение", systemImage: "rectangle.grid.2x2")
             } footer: {
                 Text("Настройки влияют только на карточки медиатеки и не меняют отображение вложений в тредах и галерее.")
             }
@@ -552,8 +677,12 @@ struct MediaLibrarySettingsView: View {
                 Button("Вернуть настройки медиатеки по умолчанию") {
                     showResetConfirmation = true
                 }
+            } footer: {
+                Text("Сброс меняет только параметры медиатеки и не удаляет сохранённые файлы.")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Медиатека")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { normalizeDefaultSection() }
@@ -615,6 +744,7 @@ struct TabOrderSettingsView: View {
     @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @AppStorage("disableHistory") private var disableHistory = false
     @State private var order = AppTab.allCases
+    @State private var showResetConfirmation = false
 
     private var hidden: Set<String> {
         Set(hiddenTabs.split(separator: ",").map(String.init))
@@ -665,16 +795,38 @@ struct TabOrderSettingsView: View {
                 NavigationLink {
                     TabSectionsSettingsView()
                 } label: {
-                    Label("Внутренние разделы вкладок", systemImage: "rectangle.3.group")
+                    Label("Внутренние разделы вкладок", systemImage: "square.grid.2x2")
+                }
+                Button {
+                    showResetConfirmation = true
+                } label: {
+                    Label("Вернуть вкладки по умолчанию", systemImage: "arrow.counterclockwise")
                 }
             } footer: {
-                Text("Здесь можно отдельно скрыть ненужные подразделы внутри «Досок», «Избранного», «Тредов», «Истории» и «Медиа».")
+                Text("Здесь настраиваются видимость и порядок вкладок, а также внутренние подразделы. Настройки всегда остаются доступны.")
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Навигация")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { EditButton() }
         .onAppear { restoreOrder() }
+        .confirmationDialog(
+            "Вернуть нижнюю панель по умолчанию?",
+            isPresented: $showResetConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Сбросить настройки вкладок") {
+                storedOrder = AppTab.defaultOrder
+                hiddenTabs = ""
+                order = AppTab.allCases
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Все вкладки снова станут видимыми, а их порядок вернётся к исходному. Глобальное отключение истории останется без изменений.")
+        }
     }
 
     private func restoreOrder() {
@@ -705,6 +857,23 @@ struct TabSectionsSettingsView: View {
     @AppStorage("mediaLibraryShowDownloadedThreads") private var mediaShowDownloaded = true
     @AppStorage("mediaLibraryShowCache") private var mediaShowCache = true
     @AppStorage("disableHistory") private var disableHistory = false
+    @State private var showResetConfirmation = false
+
+    private func resetSections() {
+        boardsShowRecent = true
+        boardsShowPinned = true
+        hideFavBoards = false
+        favoritesShowBoards = true
+        favoritesShowCatalog = true
+        threadsShowBookmarks = true
+        threadsShowDownloaded = true
+        historyShowHistory = true
+        historyShowMyPosts = true
+        historyShowReplies = true
+        mediaShowSaved = true
+        mediaShowDownloaded = true
+        mediaShowCache = true
+    }
 
     var body: some View {
         Form {
@@ -766,8 +935,28 @@ struct TabSectionsSettingsView: View {
             } footer: {
                 Text("Скрытие разделов не удаляет файлы и не очищает данные.")
             }
+
+            Section {
+                Button {
+                    showResetConfirmation = true
+                } label: {
+                    Label("Вернуть внутренние разделы по умолчанию", systemImage: "arrow.counterclockwise")
+                }
+            }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Внутренние разделы")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "Вернуть внутренние разделы по умолчанию?",
+            isPresented: $showResetConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Сбросить разделы") { resetSections() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Все дополнительные подразделы снова станут видимыми. Сохранённые данные не изменятся.")
+        }
     }
 }
