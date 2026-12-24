@@ -390,8 +390,9 @@ enum PostingAPI {
         let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
         for file in files where file.lastPathComponent.hasPrefix("reader2ch-post-")
             && file.pathExtension == "body" {
-            guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                  let modified, modified < cutoff else { continue }
+            guard let values = try? file.resourceValues(forKeys: [.contentModificationDateKey]),
+                  let modified = values.contentModificationDate,
+                  modified < cutoff else { continue }
             try? FileManager.default.removeItem(at: file)
         }
     }
