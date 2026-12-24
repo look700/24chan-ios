@@ -134,6 +134,7 @@ final class CatalogVM: ObservableObject {
 
 struct CatalogView: View {
     let board: Board
+    let onOpenThread: ((ThreadRef) -> Void)?
     @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = CatalogVM()
     @ObservedObject private var store = AppStore.shared
@@ -148,12 +149,24 @@ struct CatalogView: View {
     @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
     @AppStorage("slowConnection") private var slowConnection = false
     @State private var composing = false
+    @State private var pendingThreadToOpen: ThreadRef?
     @AppStorage("catalogSort") private var sort = 0
     @AppStorage("catalogSortAscending") private var sortAscending = false
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("catalogGrid") private var catalogGrid = false
     @AppStorage("catalogColumns") private var catalogColumns = 2
     @AppStorage("catalogQuickFilter") private var quickFilter = CatalogQuickFilter.all.rawValue
+
+    init(board: Board, onOpenThread: ((ThreadRef) -> Void)? = nil) {
+        self.board = board
+        self.onOpenThread = onOpenThread
+    }
+
+    private func composerDidDismiss() {
+        guard let thread = pendingThreadToOpen else { return }
+        pendingThreadToOpen = nil
+        onOpenThread?(thread)
+    }
 
     @State private var cachedFilteredThreads: [CatalogThread] = []
     @State private var bookmarkedThreadIDs: Set<String> = []
@@ -462,11 +475,15 @@ struct CatalogView: View {
 
     var body: some View {
         catalogNavigationContent
-            .sheet(isPresented: $composing) {
+            .sheet(isPresented: $composing, onDismiss: composerDidDismiss) {
                 Group {
                     if FourChan.isFour(board.id) {
-                        FourChanComposeView(board: FourChan.raw(board.id), thread: 0, initialText: "") { _ in
+                        FourChanComposeView(board: FourChan.raw(board.id), thread: 0, initialText: "") { number in
                             Task { await reload() }
+                            if onOpenThread != nil {
+                                pendingThreadToOpen = ThreadRef(board: board.id, num: number, title: "Новый тред")
+                                composing = false
+                            }
                         }
                     } else {
                         ComposeView(board: board.id, thread: 0, initialText: "") { _ in

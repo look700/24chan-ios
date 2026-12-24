@@ -229,7 +229,9 @@ struct BoardsView: View {
             .task(id: source) { await vm.load() }
             // Регистрация назначений должна находиться внутри содержимого NavigationStack.
             .navigationDestination(for: Board.self) { board in
-                CatalogView(board: board)
+                CatalogView(board: board, onOpenThread: { thread in
+                    navigationPath.append(thread)
+                })
                     .onAppear { store.visitBoard(board.id, source: source) }
             }
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }

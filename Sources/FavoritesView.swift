@@ -119,7 +119,9 @@ struct FavoritesView: View {
                     .presentationDragIndicator(.visible)
             }
             .navigationDestination(for: Board.self) { board in
-                CatalogView(board: board)
+                CatalogView(board: board, onOpenThread: { thread in
+                    navigationPath.append(thread)
+                })
                     .onAppear { store.visitBoard(board.id, source: FourChan.isFour(board.id) ? 1 : 0) }
             }
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
