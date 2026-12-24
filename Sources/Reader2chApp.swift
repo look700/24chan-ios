@@ -29,8 +29,8 @@ struct RootView: View {
     @AppStorage("tabOrder") private var tabOrder = AppTab.defaultOrder
     @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
+    @AppStorage("tabBarStyle") private var tabBarStyle = "system"
     @State private var selectedTab: AppTab = .boards
-    @State private var tabBarHidden = false
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @Environment(\.scenePhase) private var phase
     @State private var locked = true
@@ -74,11 +74,7 @@ struct RootView: View {
     }
 
     var body: some View {
-        tabPages
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomTabBar
-                    .animation(.easeInOut(duration: 0.22), value: tabBarHidden)
-            }
+        rootTabs
             .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
             .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
             .preferredColorScheme(scheme)
@@ -116,12 +112,6 @@ struct RootView: View {
                 enforceHistoryPreference()
             }
             .onChange(of: disableHistory) { handleHistoryPreference($0) }
-            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabBarVisibilityChanged)) {
-                handleTabBarVisibilityNotification($0)
-            }
-            .onChange(of: selectedTab) { _ in
-                tabBarHidden = false
-            }
             .onChange(of: hiddenTabs) { _ in
                 ensureSelectedTabIsVisible()
             }
@@ -136,6 +126,27 @@ struct RootView: View {
             }
     }
 
+    @ViewBuilder
+    private var rootTabs: some View {
+        if tabBarStyle == "system" {
+            TabView(selection: $selectedTab) {
+                ForEach(orderedTabs) { tab in
+                    tabContent(for: tab)
+                        .tabItem {
+                            Label(tab.title, systemImage: tab.symbol)
+                        }
+                        .badge(tab == .bookmarks ? offlineDownloads.activeCount : 0)
+                        .tag(tab)
+                }
+            }
+        } else {
+            tabPages
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomTabBar
+                }
+        }
+    }
+
     private var tabPages: some View {
         ZStack {
             ForEach(AppTab.allCases) { tab in
@@ -143,26 +154,21 @@ struct RootView: View {
                     .id(tab)
             }
         }
-        // До первой активации вкладки её содержимое намеренно пустое.
-        // Явно занимаем всё доступное пространство, чтобы ZStack не схлопнулся
-        // и safeAreaInset не разместил нижнюю панель посреди экрана.
+        // Выбранная вкладка рендерится сразу; остальные загружаются при первом выборе.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
     private var bottomTabBar: some View {
-        if !tabBarHidden {
-            HStack(spacing: 0) {
-                ForEach(orderedTabs) { tab in
-                    tabButton(for: tab)
-                }
+        HStack(spacing: 0) {
+            ForEach(orderedTabs) { tab in
+                tabButton(for: tab)
             }
-            .padding(.horizontal, 3)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
-            .overlay(alignment: .top) { Divider().opacity(0.6) }
         }
+        .padding(.horizontal, 3)
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) { Divider().opacity(0.6) }
     }
 
     private func tabButton(for tab: AppTab) -> some View {
@@ -236,10 +242,6 @@ struct RootView: View {
         }
     }
 
-    private func handleTabBarVisibilityNotification(_ notification: Notification) {
-        tabBarHidden = notification.object as? Bool ?? false
-    }
-
     private func unlock() async {
         guard !authenticating else { return }
         authenticating = true
@@ -257,7 +259,7 @@ private struct RetainedTabContent: View {
 
     var body: some View {
         Group {
-            if isLoaded {
+            if isSelected || isLoaded {
                 content
                     .environment(\.isActiveAppTab, isSelected)
                     .opacity(isSelected ? 1 : 0)

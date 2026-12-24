@@ -693,7 +693,6 @@ struct MediaLibraryView: View {
                         }
                     }
                     .padding(8)
-                    .padding(.bottom, 104)
                 }
             }
         }
@@ -722,7 +721,6 @@ struct MediaLibraryView: View {
                         }
                     }
                     .padding(8)
-                    .padding(.bottom, 104)
                 }
                 .refreshable { await index.refresh() }
             }

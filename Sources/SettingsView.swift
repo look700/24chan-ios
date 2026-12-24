@@ -383,7 +383,6 @@ private struct SettingsCategoryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .readerAutoHidesTabBar()
         .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -490,6 +489,7 @@ private enum SettingsCategory {
 
 struct SettingsView: View {
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
+    @AppStorage("tabBarStyle") private var tabBarStyle = "system"
     @State private var navigationPath = NavigationPath()
 
     var body: some View {
@@ -516,7 +516,14 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
+                    Picker("Нижняя панель", selection: $tabBarStyle) {
+                        Text("Системная").tag("system")
+                        Text("Пользовательская").tag("custom")
+                    }
+                    .pickerStyle(.segmented)
+                    if tabBarStyle == "custom" {
+                        Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
+                    }
                     NavigationLink {
                         TabOrderSettingsView()
                     } label: {
@@ -524,6 +531,8 @@ struct SettingsView: View {
                     }
                 } header: {
                     Label("Навигация", systemImage: "square.grid.2x2")
+                } footer: {
+                    Text("Системная панель iOS — рекомендуемый и более стабильный вариант. Пользовательская панель экспериментальная: на отдельных экранах возможны ошибки отображения и перекрытие элементов.")
                 }
 
                 Section {
@@ -590,7 +599,6 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Настройки")
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .readerAutoHidesTabBar()
             .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
                 guard notification.object as? String == AppTab.settings.rawValue else { return }
@@ -713,7 +721,6 @@ struct MediaLibrarySettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .readerAutoHidesTabBar()
         .navigationTitle("Медиатека")
         .navigationBarTitleDisplayMode(.inline)
@@ -758,7 +765,6 @@ struct HiddenWordsView: View {
                     .onDelete { store.hiddenWords.remove(atOffsets: $0) }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .readerAutoHidesTabBar()
         .navigationTitle("Скрытые слова")
         .navigationBarTitleDisplayMode(.inline)
@@ -843,7 +849,6 @@ struct TabOrderSettingsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .readerAutoHidesTabBar()
         .navigationTitle("Навигация")
         .navigationBarTitleDisplayMode(.inline)
@@ -986,7 +991,6 @@ struct TabSectionsSettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
-        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 58) }
         .readerAutoHidesTabBar()
         .navigationTitle("Внутренние разделы")
         .navigationBarTitleDisplayMode(.inline)
