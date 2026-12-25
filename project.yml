@@ -19,7 +19,7 @@ targets:
     info:
       path: Config/Info.plist
       properties:
-        CFBundleDisplayName: 2ch Reader
+        CFBundleDisplayName: 24chan
         UILaunchScreen: {}
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

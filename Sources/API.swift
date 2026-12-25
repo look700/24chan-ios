@@ -638,7 +638,14 @@ final class API {
     func thread(board: String, num: Int, forceFullRefresh: Bool = false) async throws -> [Post] {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
         if !PrivacyMode.isEnabled {
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "threadMetadataLastUsed.\(cacheKey)")
+            // Не записываем UserDefaults на каждый автоопрос треда: одного обновления
+            // отметки в час достаточно для 30-дневной очистки неиспользуемых ключей.
+            let defaults = UserDefaults.standard
+            let lastUsedKey = "threadMetadataLastUsed.\(cacheKey)"
+            let now = Date().timeIntervalSince1970
+            if now - defaults.double(forKey: lastUsedKey) >= 60 * 60 {
+                defaults.set(now, forKey: lastUsedKey)
+            }
         }
         let requestID = beginCacheRequest("thread:\(cacheKey)")
         defer { finishCacheRequest(requestID, for: "thread:\(cacheKey)") }

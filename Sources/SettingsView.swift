@@ -265,19 +265,10 @@ private struct SettingsCategoryView: View {
 
             if category == .about {
                 Section {
-                    LabeledContent("Адрес", value: "2ch.su")
-                    Label("Используется единственный рабочий адрес сайта.", systemImage: "lock.fill")
-                        .font(.footnote)
-                        .foregroundStyle(appearance.palette.secondaryText)
-                } header: {
-                    Label("Сайт", systemImage: "globe")
-                }
-
-                Section {
                     NavigationLink {
                         FAQView()
                     } label: {
-                        Label("FAQ: что умеет приложение", systemImage: "questionmark.circle")
+                        Label("Справка и FAQ", systemImage: "questionmark.circle")
                     }
                     NavigationLink {
                         LogView()
@@ -434,7 +425,7 @@ private struct SettingsCategoryView: View {
             isPresented: $exporting,
             document: backupDoc,
             contentType: .propertyList,
-            defaultFilename: "Reader2ch-backup"
+            defaultFilename: "24chan-backup"
         ) { result in
             switch result {
             case .success: info = "Копия сохранена"
@@ -452,7 +443,7 @@ private struct SettingsCategoryView: View {
                 if let data = try? Data(contentsOf: url), let count = Backup.restore(data) {
                     info = "Восстановлено значений: \(count). Если что-то выглядит по-старому, перезапустите приложение."
                 } else {
-                    info = "Этот файл не похож на копию Reader2ch"
+                    info = "Этот файл не похож на резервную копию 24chan"
                 }
             case .failure(let error):
                 info = "Не удалось открыть файл: \(error.localizedDescription)"
