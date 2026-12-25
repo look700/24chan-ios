@@ -5,6 +5,15 @@ struct AppearanceSettingsView: View {
     @AppStorage("theme") private var theme = 0
     @AppStorage("appearanceFontFamily") private var fontFamilyRaw = ReaderFontFamily.styleDefault.rawValue
     @AppStorage("appearanceLayoutDensity") private var layoutDensityRaw = ReaderLayoutDensity.styleDefault.rawValue
+    @AppStorage("fontStep") private var fontStep = 2
+    @AppStorage("postFontSize") private var postFontSize = 17.0
+    @AppStorage("lightFont") private var lightFont = false
+    @AppStorage("relativeTime") private var relativeTime = false
+    @AppStorage("dateUS") private var dateUS = false
+    @AppStorage("thumbSize") private var thumbSize = 110.0
+    @AppStorage("blurThumbs") private var blurThumbs = false
+    @AppStorage("showReactions") private var showReactions = true
+    @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @Environment(\.colorScheme) private var systemColorScheme
 
     private var selectedStyle: ReaderStyle {
@@ -104,6 +113,56 @@ struct AppearanceSettingsView: View {
                             RoundedRectangle(cornerRadius: palette.cardCornerRadius)
                                 .stroke(palette.separator, lineWidth: palette.borderWidth)
                         }
+                }
+                .appearanceCard(palette: palette)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionTitle("РАЗМЕРЫ И НАСЫЩЕННОСТЬ ТЕКСТА")
+                    Stepper("Размер интерфейса: \(fontStep + 1) из 7", value: $fontStep, in: 0...6)
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("Размер текста постов")
+                            Spacer()
+                            Text("\(Int(postFontSize)) pt")
+                                .monospacedDigit()
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        Slider(value: $postFontSize, in: 12...26, step: 1)
+                        Text("Пример текста поста с выбранным размером и насыщенностью.")
+                            .font(.system(
+                                size: CGFloat(postFontSize) * bodyScale / 17,
+                                weight: lightFont ? .light : .regular,
+                                design: selectedFontFamily == .styleDefault ? selectedStyle.defaultFontFamily.fontDesign : selectedFontFamily.fontDesign
+                            ))
+                            .foregroundStyle(palette.primaryText)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(palette.opPostSurface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: palette.cardCornerRadius)
+                                    .stroke(palette.separator, lineWidth: palette.borderWidth)
+                            }
+                    }
+                    Toggle("Тонкий шрифт в постах", isOn: $lightFont)
+                }
+                .appearanceCard(palette: palette)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionTitle("ДЕТАЛИ ОТОБРАЖЕНИЯ")
+                    Toggle("Время «5 мин. назад» вместо даты", isOn: $relativeTime)
+                    Toggle("Дата в американском формате", isOn: $dateUS)
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("Размер миниатюр")
+                            Spacer()
+                            Text("\(Int(thumbSize)) pt")
+                                .monospacedDigit()
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        Slider(value: $thumbSize, in: 80...180, step: 10)
+                    }
+                    Toggle("Размывать миниатюры", isOn: $blurThumbs)
+                    Toggle("Показывать реакции", isOn: $showReactions)
                 }
                 .appearanceCard(palette: palette)
 

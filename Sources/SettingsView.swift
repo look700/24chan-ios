@@ -13,9 +13,6 @@ private enum StorageConfirmation: Equatable {
 private struct SettingsCategoryView: View {
     let category: SettingsCategory
     @Environment(\.readerAppearance) private var appearance
-    @AppStorage("fontStep") private var fontStep = 2
-    @AppStorage("thumbSize") private var thumbSize = 110.0
-    @AppStorage("blurThumbs") private var blurThumbs = false
     @AppStorage("hideNSFW") private var hideNSFW = false
     @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("autoRefreshCatalog") private var autoRefreshCatalog = false
@@ -28,10 +25,6 @@ private struct SettingsCategoryView: View {
     @State private var isClearingDownloads = false
     @State private var info: String?
     @AppStorage("appLock") private var appLock = false
-    @AppStorage("postFontSize") private var postFontSize = 17.0
-    @AppStorage("lightFont") private var lightFont = false
-    @AppStorage("relativeTime") private var relativeTime = false
-    @AppStorage("dateUS") private var dateUS = false
     @AppStorage("catalogGrid") private var catalogGrid = false
     @AppStorage("catalogColumns") private var catalogColumns = 2
     @AppStorage("expandThreads") private var expandThreads = false
@@ -40,7 +33,6 @@ private struct SettingsCategoryView: View {
     @AppStorage("showMediaExt") private var showExt = false
     @AppStorage("showMediaSize") private var showSize = false
     @AppStorage("disableMedia") private var disableMedia = false
-    @AppStorage("showReactions") private var showReactions = true
     @AppStorage("videoInline") private var videoInline = false
     @AppStorage("muteVideosByDefault") private var muteVideosByDefault = false
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
@@ -50,7 +42,6 @@ private struct SettingsCategoryView: View {
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("disableAnimations") private var disableAnimations = false
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
-    @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @AppStorage("postName") private var postName = ""
     @AppStorage("fourChanPostName") private var fourChanPostName = ""
     @State private var isClearingFourChanSession = false
@@ -70,35 +61,6 @@ private struct SettingsCategoryView: View {
 
     var body: some View {
         Form {
-            if category == .appearance {
-                Section {
-                    Stepper("Размер шрифта: \(fontStep + 1) из 7", value: $fontStep, in: 0...6)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Размер текста постов: \(Int(postFontSize))")
-                        Slider(value: $postFontSize, in: 12...26, step: 1)
-                        Text("№ 12345678 · Так выглядит текст поста. Когда у меня был iPhone, и я заходил в App Store...")
-                            .font(.system(size: CGFloat(postFontSize) * bodyScale / 17, weight: lightFont ? .light : .regular))
-                    }
-                    Toggle("Тонкий шрифт в постах", isOn: $lightFont)
-                    Toggle("Время «5 мин. назад» вместо даты", isOn: $relativeTime)
-                    Toggle("Дата в американском формате", isOn: $dateUS)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Размер миниатюр: \(Int(thumbSize))")
-                        Slider(value: $thumbSize, in: 80...180, step: 10)
-                    }
-                    Toggle("Размывать миниатюры", isOn: $blurThumbs)
-                } header: {
-                    Label("Текст и отображение", systemImage: "textformat.size")
-                }
-
-                Section {
-                    Toggle("Показывать реакции", isOn: $showReactions)
-                } header: {
-                    Label("Посты", systemImage: "text.bubble")
-                }
-            }
-
             if category == .catalog {
                 Section {
                     Toggle("Режим сетки по умолчанию", isOn: $catalogGrid)
@@ -623,11 +585,10 @@ private struct SettingsCategoryView: View {
 }
 
 private enum SettingsCategory {
-    case appearance, catalog, media, reading, filters, privacy, security, storage, backup, about, posting
+    case catalog, media, reading, filters, privacy, security, storage, backup, about, posting
 
     var title: String {
         switch self {
-        case .appearance: return "Текст и отображение"
         case .catalog: return "Каталог"
         case .media: return "Медиа"
         case .reading: return "Чтение"
@@ -657,11 +618,6 @@ struct SettingsView: View {
                         AppearanceSettingsView()
                     } label: {
                         Label("Темы и оформление", systemImage: "paintpalette")
-                    }
-                    NavigationLink {
-                        SettingsCategoryView(category: .appearance)
-                    } label: {
-                        Label("Текст и отображение", systemImage: "textformat.size")
                     }
                     NavigationLink {
                         SettingsCategoryView(category: .catalog)
