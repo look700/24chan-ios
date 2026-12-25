@@ -22,6 +22,9 @@ struct ComposeView: View {
     @StateObject private var vm = ComposeVM()
     @StateObject private var controller = TextController()
     @AppStorage("postName") private var name = ""
+    @AppStorage("postFontSize") private var postFontSize = 17.0
+    @AppStorage("lightFont") private var lightFont = false
+    @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @AppStorage("emojiBase") private var emojiBase = 0
     @AppStorage("paranoia") private var paranoia = false
     @State private var text: String
@@ -448,7 +451,15 @@ struct ComposeView: View {
             }
             Section {
                 formatBar
-                FormatTextView(text: $text, controller: controller)
+                FormatTextView(
+                    text: $text,
+                    controller: controller,
+                    fontFamily: appearance.resolvedFontFamily,
+                    fontSize: CGFloat(postFontSize) * bodyScale / 17,
+                    light: lightFont,
+                    textColor: UIColor(appearance.palette.primaryText),
+                    tintColor: UIColor(appearance.palette.accent)
+                )
                     .frame(height: 190)
             } footer: {
                 limits
