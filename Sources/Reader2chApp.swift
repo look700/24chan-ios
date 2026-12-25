@@ -20,6 +20,8 @@ struct Reader2chApp: App {
 
 struct RootView: View {
     @AppStorage("theme") private var theme = 0
+    @AppStorage("appearanceStyle") private var appearanceStyle = ReaderStyle.modern.rawValue
+    @AppStorage("appearanceFontFamily") private var appearanceFontFamily = ReaderFontFamily.styleDefault.rawValue
     @AppStorage("fontStep") private var fontStep = 2
     @AppStorage("appLock") private var appLock = false
     @AppStorage("hideNSFW") private var hideNSFW = false
@@ -36,6 +38,7 @@ struct RootView: View {
     @State private var systemTabBarHidden = false
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var systemColorScheme
     @State private var locked = true
     @State private var authenticating = false
 
@@ -49,6 +52,14 @@ struct RootView: View {
         case 2: return .dark
         default: return nil
         }
+    }
+
+    private var readerAppearance: ReaderAppearance {
+        ReaderAppearance(
+            style: ReaderStyle(rawValue: appearanceStyle) ?? .modern,
+            colorScheme: scheme ?? systemColorScheme,
+            fontFamily: ReaderFontFamily(rawValue: appearanceFontFamily) ?? .styleDefault
+        )
     }
 
     private var orderedTabs: [AppTab] {
@@ -98,8 +109,11 @@ struct RootView: View {
 
     var body: some View {
         rootTabs
+            .environment(\.readerAppearance, readerAppearance)
             .environment(\.readerTabBarAutoHideEnabled, autoHideTabBar)
-            .tint(Color(red: 0.30, green: 0.52, blue: 0.94))
+            .tint(readerAppearance.palette.accent)
+            .fontDesign(readerAppearance.resolvedFontFamily.fontDesign)
+            .background(readerAppearance.palette.canvas.ignoresSafeArea())
             .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
             .preferredColorScheme(scheme)
             .transaction { transaction in
@@ -190,6 +204,12 @@ struct RootView: View {
                     // inside that stack so SwiftUI updates the actual hosting toolbar
                     // on both the legacy and the newer system tab-bar implementations.
                     .toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
+                    .toolbarBackground(readerAppearance.palette.barSurface, for: .tabBar)
+                    .toolbarBackground(.visible, for: .tabBar)
+                    .toolbarColorScheme(readerAppearance.colorScheme, for: .tabBar)
+                    .toolbarBackground(readerAppearance.palette.barSurface, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbarColorScheme(readerAppearance.colorScheme, for: .navigationBar)
                     .environment(\.isActiveAppTab, selectedTab == tab)
                     .tabItem {
                         Label(tab.title, systemImage: tab.symbol)
@@ -221,8 +241,18 @@ struct RootView: View {
         .padding(.horizontal, 3)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) { Divider().opacity(0.6) }
+        .background {
+            if readerAppearance.palette.usesMaterialBar {
+                Rectangle().fill(.ultraThinMaterial)
+            } else {
+                readerAppearance.palette.barSurface
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(readerAppearance.palette.separator)
+                .frame(height: readerAppearance.palette.borderWidth)
+        }
         // Сохраняем место панели в safe area даже в скрытом состоянии:
         // контент не меняет высоту и не прыгает при прокрутке.
         .offset(y: tabBarHidden ? 60 : 0)
@@ -260,7 +290,7 @@ struct RootView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+            .foregroundStyle(selectedTab == tab ? readerAppearance.palette.accent : readerAppearance.palette.secondaryText)
             .frame(maxWidth: .infinity)
             .frame(height: 54)
             .contentShape(Rectangle())
@@ -314,6 +344,7 @@ struct RootView: View {
 }
 
 private struct RetainedTabContent: View {
+    @Environment(\.readerAppearance) private var appearance
     let isSelected: Bool
     let content: AnyView
     @State private var isLoaded = false
@@ -322,6 +353,9 @@ private struct RetainedTabContent: View {
         Group {
             if isSelected || isLoaded {
                 content
+                    .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
                     .environment(\.isActiveAppTab, isSelected)
                     .opacity(isSelected ? 1 : 0)
                     .allowsHitTesting(isSelected)

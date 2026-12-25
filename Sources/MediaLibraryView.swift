@@ -328,6 +328,7 @@ private enum MediaLibrarySheet: Identifiable {
 }
 
 struct MediaLibraryView: View {
+    @Environment(\.readerAppearance) private var appearance
     @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var index = MediaLibraryIndex()
     @ObservedObject private var savedMedia = SavedMediaStore.shared
@@ -600,10 +601,10 @@ struct MediaLibraryView: View {
                 }
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(appearance.palette.secondaryText)
             .padding(.horizontal)
             .padding(.vertical, 7)
-            .background(.bar)
+            .background(appearance.palette.barSurface)
         }
         .sheet(item: $sheet) { destination in
             Group {
@@ -671,6 +672,7 @@ struct MediaLibraryView: View {
                 await index.refresh()
             }
         }
+        .background(appearance.palette.canvas.ignoresSafeArea())
         .background(TabBarAutoHide(suspended: !isActiveAppTab).id(section.rawValue))
     }
 

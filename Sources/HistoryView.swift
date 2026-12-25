@@ -20,6 +20,7 @@ private enum HistorySection: String, CaseIterable, Identifiable {
 }
 
 struct HistoryView: View {
+    @Environment(\.readerAppearance) private var appearance
     @ObservedObject private var store = AppStore.shared
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("historyShowHistory") private var showHistorySection = true
@@ -105,7 +106,7 @@ struct HistoryView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(appearance.palette.canvas)
         }
     }
 

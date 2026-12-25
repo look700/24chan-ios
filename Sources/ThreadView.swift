@@ -28,6 +28,7 @@ enum ThreadSheet: Identifiable {
 }
 
 struct ThreadView: View {
+    @Environment(\.readerAppearance) private var appearance
     let ref: ThreadRef
     var showsCloseButton = false
     @Environment(\.dismiss) private var dismiss
@@ -89,7 +90,7 @@ struct ThreadView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(.bar)
+        .background(appearance.palette.barSurface)
     }
 
     private var translationKey: String { "\(ref.board)-\(ref.num)" }
@@ -205,6 +206,7 @@ struct ThreadView: View {
     var body: some View {
         ScrollViewReader { proxy in
             content(proxy: proxy)
+                .background(appearance.palette.canvas.ignoresSafeArea())
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
                         if searchPresented { threadSearchField }

@@ -11,6 +11,7 @@ private enum BookmarkFolderFilter {
 }
 
 struct OpenThreadsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @ObservedObject private var store = AppStore.shared
     @State private var search = ""
     @State private var navigationPath = NavigationPath()
@@ -371,7 +372,7 @@ struct OpenThreadsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(appearance.palette.canvas)
         }
     }
 }

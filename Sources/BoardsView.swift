@@ -58,6 +58,7 @@ final class BoardsVM: ObservableObject {
 }
 
 struct BoardsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @StateObject private var vm = BoardsVM()
     @State private var navigationPath = NavigationPath()
     @ObservedObject private var store = AppStore.shared
@@ -207,7 +208,7 @@ struct BoardsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(appearance.palette.canvas)
             .background(TabBarAutoHide(suspended: !isActiveAppTab))
             .navigationTitle(source == 1 ? "4chan" : "2ch.su")
             .navigationBarTitleDisplayMode(.inline)

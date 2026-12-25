@@ -37,6 +37,7 @@ private final class FavoritesBoardsVM: ObservableObject {
 }
 
 struct FavoritesView: View {
+    @Environment(\.readerAppearance) private var appearance
     @StateObject private var vm = FavoritesBoardsVM()
     @ObservedObject private var store = AppStore.shared
     @State private var section: FavoritesSection = .boards
@@ -181,13 +182,14 @@ struct FavoritesView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appearance.palette.canvas)
         .compactSearch(text: $search, prompt: "Поиск по избранным доскам")
     }
 }
 
 
 private struct FavoriteBoardGroupsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @ObservedObject private var store = AppStore.shared
     @State private var creating = false
     @State private var name = ""
@@ -222,7 +224,7 @@ private struct FavoriteBoardGroupsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appearance.palette.canvas)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { name = ""; creating = true } label: { Image(systemName: "plus") }
@@ -238,6 +240,7 @@ private struct FavoriteBoardGroupsView: View {
 }
 
 private struct FavoriteBoardGroupDetailView: View {
+    @Environment(\.readerAppearance) private var appearance
     let groupName: String
     @ObservedObject private var store = AppStore.shared
     @State private var showingPicker = false
@@ -267,7 +270,7 @@ private struct FavoriteBoardGroupDetailView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle(groupName)
         .navigationBarTitleDisplayMode(.inline)

@@ -9,6 +9,9 @@ struct SelectableText: UIViewRepresentable {
     let hasSpoiler: Bool
     let size: CGFloat
     let light: Bool
+    var fontFamily: ReaderFontFamily = .system
+    var palette: ReaderPalette = .fallback
+    var appearanceKey: String = "default"
     let onReveal: () -> Void
     let onLink: (Int) -> Void
     @Binding var requestSelection: Bool
@@ -23,7 +26,7 @@ struct SelectableText: UIViewRepresentable {
         tv.backgroundColor = .clear
         tv.textContainerInset = .zero
         tv.textContainer.lineFragmentPadding = 0
-        tv.linkTextAttributes = [.foregroundColor: UIColor.systemBlue]
+        tv.linkTextAttributes = [.foregroundColor: UIColor(palette.link)]
         tv.setContentHuggingPriority(.required, for: .vertical)
         tv.setContentCompressionResistancePriority(.required, for: .vertical)
         tv.delegate = context.coordinator
@@ -39,6 +42,7 @@ struct SelectableText: UIViewRepresentable {
         let c = context.coordinator
         c.onLink = onLink
         c.onReveal = onReveal
+        tv.linkTextAttributes = [.foregroundColor: UIColor(palette.link)]
         c.needsReveal = hasSpoiler && !revealed
         if requestSelection {
             DispatchQueue.main.async {
@@ -50,12 +54,22 @@ struct SelectableText: UIViewRepresentable {
             }
         }
 
-        if c.html != html || c.revealed != revealed || c.size != size || c.light != light {
+        if c.html != html || c.revealed != revealed || c.size != size || c.light != light
+            || c.fontFamily != fontFamily || c.appearanceKey != appearanceKey {
             c.html = html
             c.revealed = revealed
             c.size = size
             c.light = light
-            tv.attributedText = Self.render(html: html, revealed: revealed, size: size, light: light)
+            c.fontFamily = fontFamily
+            c.appearanceKey = appearanceKey
+            tv.attributedText = Self.render(
+                html: html,
+                revealed: revealed,
+                size: size,
+                light: light,
+                fontFamily: fontFamily,
+                palette: palette
+            )
         }
     }
 
@@ -67,9 +81,29 @@ struct SelectableText: UIViewRepresentable {
     }
 
     /// Переводит разметку поста (SwiftUI AttributedString) в NSAttributedString для UITextView.
-    static func render(html: String, revealed: Bool, size: CGFloat, light: Bool) -> NSAttributedString {
-        let source = styledComment(html: html, revealSpoilers: revealed)
-        let baseFont = UIFont.systemFont(ofSize: size, weight: light ? .light : .regular)
+    static func render(
+        html: String,
+        revealed: Bool,
+        size: CGFloat,
+        light: Bool,
+        fontFamily: ReaderFontFamily = .system,
+        palette: ReaderPalette = .fallback
+    ) -> NSAttributedString {
+        let source = styledComment(html: html, revealSpoilers: revealed, palette: palette)
+        let weight: UIFont.Weight = light ? .light : .regular
+        let baseFont: UIFont
+        switch fontFamily {
+        case .monospaced:
+            baseFont = UIFont.monospacedSystemFont(ofSize: size, weight: weight)
+        case .rounded:
+            let system = UIFont.systemFont(ofSize: size, weight: weight)
+            baseFont = UIFont(descriptor: system.fontDescriptor.withDesign(.rounded) ?? system.fontDescriptor, size: size)
+        case .serif:
+            let system = UIFont.systemFont(ofSize: size, weight: weight)
+            baseFont = UIFont(descriptor: system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor, size: size)
+        case .styleDefault, .system:
+            baseFont = UIFont.systemFont(ofSize: size, weight: weight)
+        }
         let out = NSMutableAttributedString()
 
         for run in source.runs {
@@ -85,7 +119,7 @@ struct SelectableText: UIViewRepresentable {
             }
             var attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
-                .foregroundColor: UIColor.label
+                .foregroundColor: UIColor(palette.primaryText)
             ]
             if let c = run.foregroundColor { attrs[.foregroundColor] = UIColor(c) }
             if let bg = run.backgroundColor { attrs[.backgroundColor] = UIColor(bg) }
@@ -106,6 +140,8 @@ struct SelectableText: UIViewRepresentable {
         var revealed: Bool?
         var size: CGFloat?
         var light: Bool?
+        var fontFamily: ReaderFontFamily?
+        var appearanceKey: String?
         var needsReveal = false
         var onLink: (Int) -> Void = { _ in }
         var onReveal: () -> Void = {}

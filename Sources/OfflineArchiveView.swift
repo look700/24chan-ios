@@ -17,6 +17,7 @@ private struct ArchiveIntegritySnapshot: Sendable {
 
 /// Полноценные локальные копии тредов, независимые от доступности сайта.
 struct OfflineArchiveView: View {
+    @Environment(\.readerAppearance) private var appearance
     @StateObject private var archive = OfflineArchiveStore.shared
     @ObservedObject private var downloads = OfflineDownloadManager.shared
     @State private var archiveMessage: String?
@@ -68,6 +69,8 @@ struct OfflineArchiveView: View {
     var body: some View {
         archiveList
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(appearance.palette.canvas)
             .readerAutoHidesTabBar()
             .task(id: archive.entries) { await refreshIntegrity() }
             .onChange(of: paranoia) { _ in

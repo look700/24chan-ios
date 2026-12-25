@@ -1,0 +1,225 @@
+import SwiftUI
+
+struct AppearanceSettingsView: View {
+    @AppStorage("appearanceStyle") private var styleRaw = ReaderStyle.modern.rawValue
+    @AppStorage("theme") private var theme = 0
+    @AppStorage("appearanceFontFamily") private var fontFamilyRaw = ReaderFontFamily.styleDefault.rawValue
+    @Environment(\.colorScheme) private var systemColorScheme
+
+    private var selectedStyle: ReaderStyle {
+        ReaderStyle(rawValue: styleRaw) ?? .modern
+    }
+
+    private var selectedFontFamily: ReaderFontFamily {
+        ReaderFontFamily(rawValue: fontFamilyRaw) ?? .styleDefault
+    }
+
+    private var previewColorScheme: ColorScheme {
+        switch theme {
+        case 1: return .light
+        case 2: return .dark
+        default: return systemColorScheme
+        }
+    }
+
+    private var palette: ReaderPalette {
+        ReaderPalette(style: selectedStyle, colorScheme: previewColorScheme)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionTitle("ГОТОВЫЕ СТИЛИ")
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(ReaderStyle.allCases) { style in
+                            AppearanceStyleOption(
+                                style: style,
+                                palette: ReaderPalette(style: style, colorScheme: previewColorScheme),
+                                isSelected: selectedStyle == style
+                            ) {
+                                styleRaw = style.rawValue
+                            }
+                        }
+                    }
+                    Text("Стили меняют визуальное оформление, но не функции, навигацию и поведение приложения.")
+                        .font(.footnote)
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .appearanceCard(palette: palette)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionTitle("ЦВЕТОВАЯ СХЕМА")
+                    Picker("Цветовая схема", selection: $theme) {
+                        Text("Системная").tag(0)
+                        Text("Светлая").tag(1)
+                        Text("Тёмная").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .appearanceCard(palette: palette)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionTitle("ТИПОГРАФИКА")
+                    HStack {
+                        Text("Шрифт интерфейса")
+                            .foregroundStyle(palette.primaryText)
+                        Spacer()
+                        Picker("Шрифт интерфейса", selection: $fontFamilyRaw) {
+                            ForEach(ReaderFontFamily.allCases) { family in
+                                Text(family.title).tag(family.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                    }
+                    Text("Пример текста поста: >>123456 — это цитата, а обычный текст остаётся читаемым и на русском языке.")
+                        .font(.system(size: 16, design: selectedFontFamily == .styleDefault ? selectedStyle.defaultFontFamily.fontDesign : selectedFontFamily.fontDesign))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.opPostSurface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: palette.cardCornerRadius)
+                                .stroke(palette.separator, lineWidth: palette.borderWidth)
+                        }
+                }
+                .appearanceCard(palette: palette)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionTitle("ПРЕДПРОСМОТР")
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("№ 123456 · Аноним")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(palette.secondaryText)
+                            Spacer()
+                            Text("OP")
+                                .font(.caption2.bold())
+                                .foregroundStyle(palette.accent)
+                        }
+                        Text("Пример первого поста в треде. Здесь будет виден выбранный стиль оформления.")
+                            .foregroundStyle(palette.primaryText)
+                        Text("> Цитата из другого поста")
+                            .foregroundStyle(palette.quote)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.opPostSurface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: palette.cardCornerRadius)
+                            .stroke(palette.separator, lineWidth: palette.borderWidth)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("№ 123457 · Аноним")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(palette.secondaryText)
+                        Text("Пример ответа. Ссылки и цитаты будут оформляться в цветах выбранной темы.")
+                            .foregroundStyle(palette.primaryText)
+                        Text(">>123456")
+                            .foregroundStyle(palette.link)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.replyPostSurface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: palette.cardCornerRadius)
+                            .stroke(palette.separator, lineWidth: palette.borderWidth)
+                    }
+                }
+                .appearanceCard(palette: palette)
+            }
+            .padding(16)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .background(palette.canvas.ignoresSafeArea())
+        .fontDesign(selectedFontFamily == .styleDefault ? selectedStyle.defaultFontFamily.fontDesign : selectedFontFamily.fontDesign)
+        .navigationTitle("Темы и оформление")
+        .navigationBarTitleDisplayMode(.inline)
+        .readerAutoHidesTabBar()
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .tracking(0.7)
+            .foregroundStyle(palette.secondaryText)
+    }
+}
+
+private struct AppearanceStyleOption: View {
+    let style: ReaderStyle
+    let palette: ReaderPalette
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("№ 123456")
+                            .font(.system(size: 9, weight: .semibold, design: style.defaultFontFamily.fontDesign))
+                        Spacer()
+                        Circle()
+                            .fill(palette.accent)
+                            .frame(width: 7, height: 7)
+                    }
+                    Text("Пример поста")
+                        .font(.system(size: 11, weight: .medium, design: style.defaultFontFamily.fontDesign))
+                    Text("> цитата")
+                        .font(.system(size: 9, design: style.defaultFontFamily.fontDesign))
+                        .foregroundStyle(palette.quote)
+                }
+                .foregroundStyle(palette.primaryText)
+                .padding(9)
+                .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+                .background(palette.opPostSurface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: palette.cardCornerRadius)
+                        .stroke(palette.separator, lineWidth: palette.borderWidth)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(style.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.primaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(style.subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .topLeading)
+                }
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius + 3))
+            .overlay {
+                RoundedRectangle(cornerRadius: palette.cardCornerRadius + 3)
+                    .stroke(isSelected ? palette.accent : palette.separator, lineWidth: isSelected ? 2 : max(palette.borderWidth, 0.5))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(style.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private extension View {
+    func appearanceCard(palette: ReaderPalette) -> some View {
+        self
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius + 4))
+            .overlay {
+                RoundedRectangle(cornerRadius: palette.cardCornerRadius + 4)
+                    .stroke(palette.separator, lineWidth: palette.borderWidth)
+            }
+    }
+}

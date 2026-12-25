@@ -1,0 +1,315 @@
+import SwiftUI
+
+enum ReaderStyle: String, CaseIterable, Identifiable {
+    case dvach
+    case fourChan
+    case modern
+    case amoled
+    case terminal
+    case paper
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dvach: return "Двач — классический"
+        case .fourChan: return "4chan — классический"
+        case .modern: return "Modern iOS"
+        case .amoled: return "AMOLED / Midnight"
+        case .terminal: return "Terminal / Retro"
+        case .paper: return "Paper / Editorial"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .dvach: return "Знакомое оформление 2ch.su"
+        case .fourChan: return "Классическая палитра 4chan"
+        case .modern: return "Современный нативный интерфейс"
+        case .amoled: return "Минимализм и глубокий чёрный"
+        case .terminal: return "Моноширинная ретро-эстетика"
+        case .paper: return "Тёплая бумага и спокойная типографика"
+        }
+    }
+
+    var defaultFontFamily: ReaderFontFamily {
+        switch self {
+        case .terminal: return .monospaced
+        case .paper: return .serif
+        default: return .system
+        }
+    }
+}
+
+enum ReaderFontFamily: String, CaseIterable, Identifiable {
+    case styleDefault
+    case system
+    case rounded
+    case serif
+    case monospaced
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .styleDefault: return "Как задумано в стиле"
+        case .system: return "Системный"
+        case .rounded: return "Округлый"
+        case .serif: return "С засечками"
+        case .monospaced: return "Моноширинный"
+        }
+    }
+
+    var fontDesign: Font.Design {
+        switch self {
+        case .styleDefault, .system: return .default
+        case .rounded: return .rounded
+        case .serif: return .serif
+        case .monospaced: return .monospaced
+        }
+    }
+}
+
+struct ReaderAppearance: Equatable {
+    let style: ReaderStyle
+    let colorScheme: ColorScheme
+    let fontFamily: ReaderFontFamily
+
+    init(
+        style: ReaderStyle = .modern,
+        colorScheme: ColorScheme = .light,
+        fontFamily: ReaderFontFamily = .styleDefault
+    ) {
+        self.style = style
+        self.colorScheme = colorScheme
+        self.fontFamily = fontFamily
+    }
+
+    var palette: ReaderPalette {
+        ReaderPalette(style: style, colorScheme: colorScheme)
+    }
+
+    var resolvedFontFamily: ReaderFontFamily {
+        fontFamily == .styleDefault ? style.defaultFontFamily : fontFamily
+    }
+
+    var cacheKey: String {
+        "\(style.rawValue)|\(colorScheme == .dark ? "dark" : "light")|\(resolvedFontFamily.rawValue)"
+    }
+}
+
+struct ReaderPalette {
+    let canvas: Color
+    let surface: Color
+    let opPostSurface: Color
+    let replyPostSurface: Color
+    let primaryText: Color
+    let secondaryText: Color
+    let separator: Color
+    let accent: Color
+    let link: Color
+    let quote: Color
+    let barSurface: Color
+    let cardCornerRadius: CGFloat
+    let borderWidth: CGFloat
+    let usesMaterialBar: Bool
+
+    static var fallback: ReaderPalette {
+        ReaderPalette(style: .modern, colorScheme: .light)
+    }
+
+    init(style: ReaderStyle, colorScheme: ColorScheme) {
+        let dark = colorScheme == .dark
+
+        switch style {
+        case .modern:
+            canvas = Color(uiColor: .systemGroupedBackground)
+            surface = Color(uiColor: .secondarySystemGroupedBackground)
+            opPostSurface = Color(uiColor: .secondarySystemBackground)
+            replyPostSurface = Color(uiColor: .secondarySystemBackground)
+            primaryText = .primary
+            secondaryText = .secondary
+            separator = Color(uiColor: .separator)
+            accent = Color(red: 0.30, green: 0.52, blue: 0.94)
+            link = .blue
+            quote = .green
+            barSurface = Color(uiColor: .systemBackground)
+            cardCornerRadius = 14
+            borderWidth = 0
+            usesMaterialBar = true
+
+        case .dvach:
+            if dark {
+                canvas = Color(hex: 0x151923)
+                surface = Color(hex: 0x202838)
+                opPostSurface = Color(hex: 0x222C3E)
+                replyPostSurface = Color(hex: 0x1D2636)
+                primaryText = Color(hex: 0xE9EDF6)
+                secondaryText = Color(hex: 0xAAB4C8)
+                separator = Color(hex: 0x3B4962)
+                accent = Color(hex: 0xAAB8F2)
+                link = Color(hex: 0xAAB8F2)
+                quote = Color(hex: 0x9CCB78)
+                barSurface = Color(hex: 0x202838)
+            } else {
+                canvas = Color(hex: 0xEEF2FF)
+                surface = Color(hex: 0xD6DAF0)
+                opPostSurface = Color(hex: 0xD6DAF0)
+                replyPostSurface = Color(hex: 0xDCE0F2)
+                primaryText = Color(hex: 0x000000)
+                secondaryText = Color(hex: 0x55566A)
+                separator = Color(hex: 0xB7C5D9)
+                accent = Color(hex: 0x34345C)
+                link = Color(hex: 0x34345C)
+                quote = Color(hex: 0x789922)
+                barSurface = Color(hex: 0xD6DAF0)
+            }
+            cardCornerRadius = 0
+            borderWidth = 1
+            usesMaterialBar = false
+
+        case .fourChan:
+            if dark {
+                canvas = Color(hex: 0x171820)
+                surface = Color(hex: 0x252633)
+                opPostSurface = Color(hex: 0x292A3B)
+                replyPostSurface = Color(hex: 0x242532)
+                primaryText = Color(hex: 0xE9E9F0)
+                secondaryText = Color(hex: 0xB0B0C0)
+                separator = Color(hex: 0x45465A)
+                accent = Color(hex: 0xB5B7E8)
+                link = Color(hex: 0xB5B7E8)
+                quote = Color(hex: 0x9CCB78)
+                barSurface = Color(hex: 0x252633)
+            } else {
+                canvas = Color(hex: 0xEEF2FF)
+                surface = Color(hex: 0xD6DAF0)
+                opPostSurface = Color(hex: 0xD6DAF0)
+                replyPostSurface = Color(hex: 0xD6DAF0)
+                primaryText = Color(hex: 0x000000)
+                secondaryText = Color(hex: 0x55556A)
+                separator = Color(hex: 0xB7C5D9)
+                accent = Color(hex: 0x34345C)
+                link = Color(hex: 0x34345C)
+                quote = Color(hex: 0x789922)
+                barSurface = Color(hex: 0xD6DAF0)
+            }
+            cardCornerRadius = 0
+            borderWidth = 1
+            usesMaterialBar = false
+
+        case .amoled:
+            if dark {
+                canvas = Color(hex: 0x000000)
+                surface = Color(hex: 0x101010)
+                opPostSurface = Color(hex: 0x111111)
+                replyPostSurface = Color(hex: 0x090909)
+                primaryText = Color(hex: 0xF2F2F2)
+                secondaryText = Color(hex: 0xA5A5A5)
+                separator = Color(hex: 0x292929)
+                accent = Color(hex: 0x83A9FF)
+                link = Color(hex: 0x83A9FF)
+                quote = Color(hex: 0x8ACB7A)
+                barSurface = Color(hex: 0x050505)
+            } else {
+                canvas = Color(hex: 0xF4F4F4)
+                surface = Color(hex: 0xFFFFFF)
+                opPostSurface = Color(hex: 0xFFFFFF)
+                replyPostSurface = Color(hex: 0xFAFAFA)
+                primaryText = Color(hex: 0x151515)
+                secondaryText = Color(hex: 0x686868)
+                separator = Color(hex: 0xDDDDDD)
+                accent = Color(hex: 0x315FB5)
+                link = Color(hex: 0x315FB5)
+                quote = Color(hex: 0x397A36)
+                barSurface = Color(hex: 0xFFFFFF)
+            }
+            cardCornerRadius = 10
+            borderWidth = 0.5
+            usesMaterialBar = false
+
+        case .terminal:
+            if dark {
+                canvas = Color(hex: 0x06100B)
+                surface = Color(hex: 0x0D1C13)
+                opPostSurface = Color(hex: 0x102117)
+                replyPostSurface = Color(hex: 0x0B1810)
+                primaryText = Color(hex: 0xD3F2DA)
+                secondaryText = Color(hex: 0x8BB79A)
+                separator = Color(hex: 0x285039)
+                accent = Color(hex: 0x5FE08B)
+                link = Color(hex: 0x76E6A1)
+                quote = Color(hex: 0xA0D77E)
+                barSurface = Color(hex: 0x0D1C13)
+            } else {
+                canvas = Color(hex: 0xE7F1E9)
+                surface = Color(hex: 0xF3FAF4)
+                opPostSurface = Color(hex: 0xF3FAF4)
+                replyPostSurface = Color(hex: 0xEAF5EC)
+                primaryText = Color(hex: 0x183323)
+                secondaryText = Color(hex: 0x52725C)
+                separator = Color(hex: 0xB7D0BE)
+                accent = Color(hex: 0x236A3C)
+                link = Color(hex: 0x1F7040)
+                quote = Color(hex: 0x527F3A)
+                barSurface = Color(hex: 0xF3FAF4)
+            }
+            cardCornerRadius = 2
+            borderWidth = 1
+            usesMaterialBar = false
+
+        case .paper:
+            if dark {
+                canvas = Color(hex: 0x211F1A)
+                surface = Color(hex: 0x2B2822)
+                opPostSurface = Color(hex: 0x302C25)
+                replyPostSurface = Color(hex: 0x28251F)
+                primaryText = Color(hex: 0xEFE6D6)
+                secondaryText = Color(hex: 0xB9AD99)
+                separator = Color(hex: 0x51483A)
+                accent = Color(hex: 0xD0A57D)
+                link = Color(hex: 0xDAB28A)
+                quote = Color(hex: 0xA9C27E)
+                barSurface = Color(hex: 0x2B2822)
+            } else {
+                canvas = Color(hex: 0xF3EEE3)
+                surface = Color(hex: 0xFBF8F0)
+                opPostSurface = Color(hex: 0xF8F3E9)
+                replyPostSurface = Color(hex: 0xFBF8F0)
+                primaryText = Color(hex: 0x332D24)
+                secondaryText = Color(hex: 0x756B5D)
+                separator = Color(hex: 0xD8CDBA)
+                accent = Color(hex: 0x805B3B)
+                link = Color(hex: 0x805B3B)
+                quote = Color(hex: 0x647C4A)
+                barSurface = Color(hex: 0xFBF8F0)
+            }
+            cardCornerRadius = 8
+            borderWidth = 0.75
+            usesMaterialBar = false
+        }
+    }
+}
+
+private extension Color {
+    init(hex: UInt32) {
+        self.init(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: 1
+        )
+    }
+}
+
+private struct ReaderAppearanceEnvironmentKey: EnvironmentKey {
+    static let defaultValue = ReaderAppearance()
+}
+
+extension EnvironmentValues {
+    var readerAppearance: ReaderAppearance {
+        get { self[ReaderAppearanceEnvironmentKey.self] }
+        set { self[ReaderAppearanceEnvironmentKey.self] = newValue }
+    }
+}

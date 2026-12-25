@@ -12,6 +12,7 @@ private enum ComposeSheet: String, Identifiable {
 }
 
 struct ComposeView: View {
+    @Environment(\.readerAppearance) private var appearance
     let board: String
     let thread: Int          // 0 — новый тред
     let onPosted: (Int) -> Void
@@ -101,8 +102,12 @@ struct ComposeView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .background(appearance.palette.canvas.ignoresSafeArea())
+            .foregroundStyle(appearance.palette.primaryText)
             .navigationTitle(isNew ? "Новый тред" : "Ответ в тред")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
+            .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Отмена") {
@@ -566,7 +571,7 @@ struct ComposeView: View {
                         .font(.callout)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
             }
@@ -585,7 +590,7 @@ struct ComposeView: View {
                 .strikethrough(strike)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
     }
@@ -618,8 +623,8 @@ struct ComposeView: View {
                                     .frame(height: 52)
                                     .padding(8)
                                     .frame(maxWidth: .infinity)
-                                    .background(Color(.secondarySystemBackground),
-                                                in: RoundedRectangle(cornerRadius: 10))
+                                    .background(appearance.palette.surface,
+                                                in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
                             }
                             .buttonStyle(.plain)
                             .disabled(vm.busy)

@@ -19,6 +19,7 @@ private enum GalleryFilter: String, CaseIterable, Identifiable {
 }
 
 struct GalleryView: View {
+    @Environment(\.readerAppearance) private var appearance
     let files: [MediaFile]
     let folder: String
     var isOffline: Bool = false
@@ -137,8 +138,12 @@ struct GalleryView: View {
                     .padding(4)
                 }
             }
+            .background(appearance.palette.canvas.ignoresSafeArea())
             .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Файлы: \(displayedFiles.count) / \(files.count)")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
+            .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
+            .toolbarBackground(appearance.palette.barSurface, for: .bottomBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     if selecting {

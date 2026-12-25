@@ -12,7 +12,7 @@ private enum StorageConfirmation: Equatable {
 
 private struct SettingsCategoryView: View {
     let category: SettingsCategory
-    @AppStorage("theme") private var theme = 0
+    @Environment(\.readerAppearance) private var appearance
     @AppStorage("fontStep") private var fontStep = 2
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("blurThumbs") private var blurThumbs = false
@@ -72,13 +72,6 @@ private struct SettingsCategoryView: View {
         Form {
             if category == .appearance {
                 Section {
-                    Picker("Тема", selection: $theme) {
-                        Text("Системная").tag(0)
-                        Text("Светлая").tag(1)
-                        Text("Тёмная").tag(2)
-                    }
-                    .pickerStyle(.segmented)
-
                     Stepper("Размер шрифта: \(fontStep + 1) из 7", value: $fontStep, in: 0...6)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Размер текста постов: \(Int(postFontSize))")
@@ -96,7 +89,7 @@ private struct SettingsCategoryView: View {
                     }
                     Toggle("Размывать миниатюры", isOn: $blurThumbs)
                 } header: {
-                    Label("Внешний вид", systemImage: "paintbrush")
+                    Label("Текст и отображение", systemImage: "textformat.size")
                 }
 
                 Section {
@@ -469,7 +462,7 @@ private struct SettingsCategoryView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -632,7 +625,7 @@ private enum SettingsCategory {
 
     var title: String {
         switch self {
-        case .appearance: return "Внешний вид"
+        case .appearance: return "Текст и отображение"
         case .catalog: return "Каталог"
         case .media: return "Медиа"
         case .reading: return "Чтение"
@@ -648,6 +641,7 @@ private enum SettingsCategory {
 }
 
 struct SettingsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
     @AppStorage("tabBarStyle") private var tabBarStyle = "system"
     @AppStorage("autoHideTabBar") private var autoHideTabBar = true
@@ -658,9 +652,14 @@ struct SettingsView: View {
             List {
                 Section {
                     NavigationLink {
+                        AppearanceSettingsView()
+                    } label: {
+                        Label("Темы и оформление", systemImage: "paintpalette")
+                    }
+                    NavigationLink {
                         SettingsCategoryView(category: .appearance)
                     } label: {
-                        Label("Внешний вид и текст", systemImage: "paintbrush")
+                        Label("Текст и отображение", systemImage: "textformat.size")
                     }
                     NavigationLink {
                         SettingsCategoryView(category: .catalog)
@@ -770,7 +769,7 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(appearance.palette.canvas)
             .navigationTitle("Настройки")
         .readerAutoHidesTabBar()
             .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in

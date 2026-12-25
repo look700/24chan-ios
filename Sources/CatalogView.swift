@@ -133,6 +133,7 @@ final class CatalogVM: ObservableObject {
 }
 
 struct CatalogView: View {
+    @Environment(\.readerAppearance) private var appearance
     let board: Board
     let onOpenThread: ((ThreadRef) -> Void)?
     @Environment(\.isActiveAppTab) private var isActiveAppTab
@@ -627,9 +628,10 @@ struct CatalogView: View {
             }
             
         }
+        .listRowBackground(appearance.palette.canvas)
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appearance.palette.canvas)
         .readableWidth()
         .background(TabBarAutoHide(suspended: !isActiveAppTab))
     }
@@ -753,6 +755,7 @@ struct CatalogView: View {
 
 /// Карточка треда в режиме сетки.
 struct GridCard: View {
+    @Environment(\.readerAppearance) private var appearance
     let thread: CatalogThread
     var visited: Bool = false
 
@@ -780,11 +783,19 @@ struct GridCard: View {
             .font(.caption2)
             .foregroundStyle(.secondary)
         }
+        .foregroundStyle(appearance.palette.primaryText)
+        .padding(8)
+        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+        }
         .opacity(visited ? 0.6 : 1)
     }
 }
 
 struct ThreadCard: View {
+    @Environment(\.readerAppearance) private var appearance
     let thread: CatalogThread
     var visited: Bool = false
     var thumb: CGFloat = 84
@@ -847,7 +858,13 @@ struct ThreadCard: View {
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
+        .foregroundStyle(appearance.palette.primaryText)
+        .padding(8)
+        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+        }
         .opacity(visited ? 0.6 : 1)
     }
 }

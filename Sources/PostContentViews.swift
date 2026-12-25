@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct PostView: View {
+    @Environment(\.readerAppearance) private var appearance
     let post: Post
     var board: String = ""
     var threadNum: Int = 0
@@ -261,6 +262,9 @@ struct PostView: View {
                     hasSpoiler: translated == nil && hasSpoiler,
                     size: CGFloat(postFontSize) * bodyScale / 17,
                     light: lightFont,
+                    fontFamily: appearance.resolvedFontFamily,
+                    palette: appearance.palette,
+                    appearanceKey: appearance.cacheKey,
                     onReveal: { revealed = true },
                     onLink: onLink,
                     requestSelection: $selectionRequested
@@ -285,7 +289,15 @@ struct PostView: View {
         }
         .padding(density == 0 ? 7 : (density == 2 ? 14 : 10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .foregroundStyle(appearance.palette.primaryText)
+        .background(
+            isOP ? appearance.palette.opPostSurface : appearance.palette.replyPostSurface,
+            in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+        }
         .onChange(of: post.html) { _ in revealed = false }
         .onChange(of: post.files) { _ in inlineIdx = nil }
         

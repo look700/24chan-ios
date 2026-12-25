@@ -21,6 +21,7 @@ struct ThreadCollection: Codable, Hashable, Identifiable, Sendable {
 }
 
 struct FavoriteThreadCollectionsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @ObservedObject private var store = AppStore.shared
     @State private var showingCreate = false
     @State private var newName = ""
@@ -94,7 +95,7 @@ struct FavoriteThreadCollectionsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appearance.palette.canvas)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
@@ -132,6 +133,7 @@ struct FavoriteThreadCollectionsView: View {
 }
 
 private struct FavoriteThreadCollectionDetailView: View {
+    @Environment(\.readerAppearance) private var appearance
     let collectionID: String
     @ObservedObject private var store = AppStore.shared
     @State private var showingThreadPicker = false
@@ -190,7 +192,7 @@ private struct FavoriteThreadCollectionDetailView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle(collection?.name ?? "Подборка")
         .navigationBarTitleDisplayMode(.inline)
@@ -209,6 +211,7 @@ private struct FavoriteThreadCollectionDetailView: View {
 }
 
 private struct ThreadCollectionThreadPicker: View {
+    @Environment(\.readerAppearance) private var appearance
     let collectionID: String
     @ObservedObject private var store = AppStore.shared
     @Environment(\.dismiss) private var dismiss
@@ -276,7 +279,7 @@ private struct ThreadCollectionThreadPicker: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(appearance.palette.canvas)
             .navigationTitle("Добавить треды")
             .navigationBarTitleDisplayMode(.inline)
             .compactSearch(text: $search, prompt: "Поиск по закладкам")

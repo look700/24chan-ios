@@ -150,7 +150,7 @@ private func htmlAttribute(_ name: String, in attrs: String) -> String? {
 }
 
 /// Полная разметка поста из HTML. Спойлеры скрыты, пока revealSpoilers = false.
-func styledComment(html: String, revealSpoilers: Bool) -> AttributedString {
+func styledComment(html: String, revealSpoilers: Bool, palette: ReaderPalette = .fallback) -> AttributedString {
     var out = AttributedString()
     var style = MarkupStyle()
     var stack: [(name: String, saved: MarkupStyle)] = []
@@ -165,7 +165,7 @@ func styledComment(html: String, revealSpoilers: Bool) -> AttributedString {
         if !intent.isEmpty { a.inlinePresentationIntent = intent }
         if st.strike { a.strikethroughStyle = .single }
         if st.underline { a.underlineStyle = .single }
-        if quote { a.foregroundColor = Color.green }
+        if quote { a.foregroundColor = palette.quote }
         if st.spoiler {
             if revealSpoilers {
                 a.backgroundColor = Color.gray.opacity(0.25)
@@ -181,7 +181,7 @@ func styledComment(html: String, revealSpoilers: Bool) -> AttributedString {
         if let href = st.href {
             var a = decorate(text, st, quote: quote)
             a.link = href
-            a.foregroundColor = Color.blue
+            a.foregroundColor = palette.link
             a.underlineStyle = .single
             out += a
             return
@@ -201,7 +201,7 @@ func styledComment(html: String, revealSpoilers: Bool) -> AttributedString {
             }
             var a = decorate(ns.substring(with: range), st, quote: quote)
             a.link = url
-            a.foregroundColor = Color.blue
+            a.foregroundColor = palette.link
             a.underlineStyle = .single
             out += a
             cursor = range.location + range.length
@@ -225,7 +225,7 @@ func styledComment(html: String, revealSpoilers: Bool) -> AttributedString {
             }
             let num = ns.substring(with: m.range(at: 1))
             var a = decorate(ns.substring(with: m.range), st, quote: quote)
-            a.foregroundColor = Color.blue
+            a.foregroundColor = palette.link
             if let url = URL(string: "reply://\(num)") { a.link = url }
             out += a
             cursor = m.range.location + m.range.length
