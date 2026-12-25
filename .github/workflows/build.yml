@@ -74,8 +74,8 @@ jobs:
       - name: Build (no code signing)
         run: |
           xcodebuild \
-            -workspace Reader2ch.xcworkspace \
-            -scheme Reader2ch \
+            -workspace 24chan.xcworkspace \
+            -scheme 24chan \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -88,7 +88,7 @@ jobs:
       - name: Package IPA
         run: |
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/Reader2ch.app Payload/
+          cp -R build/Build/Products/Release-iphoneos/24chan.app Payload/
           zip -qr 24chan.ipa Payload
 
       - name: Upload IPA
@@ -168,7 +168,7 @@ jobs:
               xcrun simctl list devicetypes
               exit 1
             fi
-            device_id="$(xcrun simctl create "Reader2ch CI Simulator" "$device_type" "$runtime_id")"
+            device_id="$(xcrun simctl create "24chan CI Simulator" "$device_type" "$runtime_id")"
           fi
 
           echo "SIMULATOR_UDID=$device_id" >> "$GITHUB_ENV"
@@ -179,18 +179,18 @@ jobs:
       - name: Run unit tests
         run: |
           xcodebuild test \
-            -workspace Reader2ch.xcworkspace \
-            -scheme Reader2ch \
+            -workspace 24chan.xcworkspace \
+            -scheme 24chan \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -derivedDataPath build-tests \
-            -resultBundlePath "$RUNNER_TEMP/Reader2ch-tests.xcresult" \
+            -resultBundlePath "$RUNNER_TEMP/24chan-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Reader2ch-test-results
-          path: ${{ runner.temp }}/Reader2ch-tests.xcresult
+          name: 24chan-test-results
+          path: ${{ runner.temp }}/24chan-tests.xcresult
           if-no-files-found: warn
           retention-days: 14

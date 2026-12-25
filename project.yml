@@ -1,6 +1,6 @@
-name: Reader2ch
+name: 24chan
 options:
-  bundleIdPrefix: app.reader2ch
+  bundleIdPrefix: app.24chan
   deploymentTarget:
     iOS: "16.0"
 settings:
@@ -10,7 +10,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
 targets:
-  Reader2ch:
+  24chan:
     type: application
     platform: iOS
     sources:
@@ -31,27 +31,27 @@ targets:
           - UIInterfaceOrientationLandscapeRight
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.reader2ch.client
+        PRODUCT_BUNDLE_IDENTIFIER: app.24chan.client
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
-  Reader2chTests:
+  24chanTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - Tests
     dependencies:
-      - target: Reader2ch
+      - target: 24chan
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.reader2ch.client.tests
+        PRODUCT_BUNDLE_IDENTIFIER: app.24chan.client.tests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
-  Reader2ch:
+  24chan:
     build:
       targets:
-        Reader2ch: all
+        24chan: all
     test:
       config: Debug
       targets:
-        - Reader2chTests
+        - 24chanTests
