@@ -236,32 +236,33 @@ struct ReaderPalette {
             usesMaterialBar = true
 
         case .dvach:
-            // Тёплая нейтральная основа и контрастные блоки — отдельный
-            // визуальный язык Двача, не копия лавандовой палитры 4chan.
+            // Классическая Makaba-палитра: нейтральный серый фон,
+            // оранжевый акцент и зелёные цитаты. Она намеренно отличается
+            // от лавандовой Yotsuba-палитры 4chan.
             if dark {
-                canvas = Color(hex: 0x191817)
-                surface = Color(hex: 0x282522)
-                opPostSurface = Color(hex: 0x302A25)
-                replyPostSurface = Color(hex: 0x25221F)
-                primaryText = Color(hex: 0xF0E9E1)
-                secondaryText = Color(hex: 0xB9AA9B)
-                separator = Color(hex: 0x51463C)
-                accent = Color(hex: 0xD69B73)
-                link = Color(hex: 0xD9A17A)
-                quote = Color(hex: 0x9CCB78)
-                barSurface = Color(hex: 0x282522)
+                canvas = Color(hex: 0x1F1F1F)
+                surface = Color(hex: 0x232323)
+                opPostSurface = Color(hex: 0x232323)
+                replyPostSurface = Color(hex: 0x232323)
+                primaryText = Color(hex: 0xC8C8C8)
+                secondaryText = Color(hex: 0x8C8C8C)
+                separator = Color(hex: 0x5D5D5D)
+                accent = Color(hex: 0xFF6600)
+                link = Color(hex: 0x0077A6)
+                quote = Color(hex: 0x769070)
+                barSurface = Color(hex: 0x232323)
             } else {
-                canvas = Color(hex: 0xF0E9E1)
-                surface = Color(hex: 0xE8DED3)
-                opPostSurface = Color(hex: 0xF3E8DC)
-                replyPostSurface = Color(hex: 0xEAE0D6)
-                primaryText = Color(hex: 0x302820)
-                secondaryText = Color(hex: 0x786D63)
-                separator = Color(hex: 0xCFC1B2)
-                accent = Color(hex: 0x8A4936)
-                link = Color(hex: 0x8A4936)
-                quote = Color(hex: 0x789922)
-                barSurface = Color(hex: 0xE8DED3)
+                canvas = Color(hex: 0xEEEEEE)
+                surface = Color(hex: 0xCCCCCC)
+                opPostSurface = Color(hex: 0xCCCCCC)
+                replyPostSurface = Color(hex: 0xCCCCCC)
+                primaryText = Color(hex: 0x333333)
+                secondaryText = Color(hex: 0x4F4F4F)
+                separator = Color(hex: 0xB5B5B5)
+                accent = Color(hex: 0xFF6600)
+                link = Color(hex: 0x0077A6)
+                quote = Color(hex: 0x789A22)
+                barSurface = Color(hex: 0xCCCCCC)
             }
             cardCornerRadius = 0
             borderWidth = 1
