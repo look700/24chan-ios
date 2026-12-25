@@ -236,6 +236,8 @@ struct AppearanceSettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(palette.canvas.ignoresSafeArea())
+        .tint(palette.accent)
+        .foregroundStyle(palette.primaryText)
         .readerFontDesign(previewFontDesign)
         .navigationTitle("Темы и оформление")
         .navigationBarTitleDisplayMode(.inline)
@@ -315,12 +317,23 @@ private struct AppearanceStyleOption: View {
 private extension View {
     func appearanceCard(palette: ReaderPalette) -> some View {
         self
-            .padding(14)
+            .padding(.vertical, 14)
+            .padding(.horizontal, palette.usesMaterialBar ? 14 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius + 4))
-            .overlay {
-                RoundedRectangle(cornerRadius: palette.cardCornerRadius + 4)
-                    .stroke(palette.separator, lineWidth: palette.borderWidth)
+            .background {
+                if palette.usesMaterialBar {
+                    RoundedRectangle(cornerRadius: palette.cardCornerRadius + 4)
+                        .fill(palette.surface)
+                } else {
+                    Color.clear
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !palette.usesMaterialBar {
+                    Rectangle()
+                        .fill(palette.separator)
+                        .frame(height: 1)
+                }
             }
     }
 }
