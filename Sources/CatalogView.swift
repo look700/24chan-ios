@@ -765,7 +765,7 @@ struct GridCard: View {
             if let f = thread.files.first {
                 Thumb(file: f)
             } else {
-                Color.gray.opacity(0.15)
+                appearance.palette.separator.opacity(0.15)
                     .aspectRatio(1, contentMode: .fit)
                     .overlay(Image(systemName: "text.alignleft").foregroundStyle(appearance.palette.secondaryText))
                     .clipShape(RoundedRectangle(cornerRadius: 8))

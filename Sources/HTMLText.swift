@@ -55,7 +55,7 @@ func decodeEntities(_ s: String) -> String {
 }
 
 /// Раскрашивает цитаты (>текст — зелёным) и делает ссылки >>123 кликабельными.
-func styledComment(_ plain: String) -> AttributedString {
+func styledComment(_ plain: String, palette: ReaderPalette = .fallback) -> AttributedString {
     var result = AttributedString()
     let lines = plain.components(separatedBy: "\n")
     let re = replyReferenceRegex
@@ -65,7 +65,7 @@ func styledComment(_ plain: String) -> AttributedString {
 
         func segment(_ text: String) -> AttributedString {
             var a = AttributedString(text)
-            if isQuote { a.foregroundColor = Color.green }
+            if isQuote { a.foregroundColor = palette.quote }
             return a
         }
 
@@ -77,7 +77,7 @@ func styledComment(_ plain: String) -> AttributedString {
             }
             let num = ns.substring(with: m.range(at: 1))
             var link = AttributedString(ns.substring(with: m.range))
-            link.foregroundColor = Color.blue
+            link.foregroundColor = palette.link
             if let url = URL(string: "reply://\(num)") { link.link = url }
             result += link
             cursor = m.range.location + m.range.length
@@ -168,10 +168,10 @@ func styledComment(html: String, revealSpoilers: Bool, palette: ReaderPalette = 
         if quote { a.foregroundColor = palette.quote }
         if st.spoiler {
             if revealSpoilers {
-                a.backgroundColor = Color.gray.opacity(0.25)
+                a.backgroundColor = palette.separator.opacity(0.25)
             } else {
-                a.foregroundColor = Color.gray
-                a.backgroundColor = Color.gray
+                a.foregroundColor = palette.separator
+                a.backgroundColor = palette.separator
             }
         }
         return a

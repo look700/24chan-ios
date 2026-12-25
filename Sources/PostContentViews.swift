@@ -103,7 +103,7 @@ struct PostView: View {
                     }
                 }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(appearance.palette.secondaryText)
             .contextMenu {
                 Button {
                     let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -179,7 +179,7 @@ struct PostView: View {
                     }
                 }
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.secondaryText)
             }
 
             if !post.subject.isEmpty && !mediaOnly {
@@ -254,7 +254,7 @@ struct PostView: View {
                 if translated != nil {
                     Text("перевод")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 }
                 SelectableText(
                     html: translated ?? post.html,
@@ -307,6 +307,7 @@ struct PostView: View {
 /// Реакции доступны только на досках, где сервер явно включил голосование.
 /// Выбранная сторона хранится локально лишь как защита от повторного нажатия.
 private struct PostReactions: View {
+    @Environment(\.readerAppearance) private var appearance
     let board: String
     let post: Post
     @State private var likes: Int
@@ -333,7 +334,7 @@ private struct PostReactions: View {
                 if pending { ProgressView().controlSize(.mini) }
             }
             if let notice {
-                Text(notice).font(.caption2).foregroundStyle(.secondary)
+                Text(notice).font(.caption2).foregroundStyle(appearance.palette.secondaryText)
             }
         }
         .padding(.top, 2)
@@ -348,7 +349,7 @@ private struct PostReactions: View {
                 Text(count.formatted()).monospacedDigit()
             }
             .font(.caption.weight(.medium))
-            .foregroundStyle(voted == side ? tint : Color.secondary)
+            .foregroundStyle(voted == side ? tint : appearance.palette.secondaryText)
             .contentTransition(.numericText())
         }
         .buttonStyle(.plain)

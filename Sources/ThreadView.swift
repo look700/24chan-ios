@@ -67,7 +67,7 @@ struct ThreadView: View {
     private var threadSearchField: some View {
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.secondaryText)
             TextField("Поиск по тексту, автору и файлам", text: $search)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -75,12 +75,12 @@ struct ThreadView: View {
             if !search.isEmpty {
                 Button { search = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 }
                 .accessibilityLabel("Очистить поиск")
             }
             Button { searchPresented = false } label: {
-                Image(systemName: "xmark").foregroundStyle(.secondary)
+                Image(systemName: "xmark").foregroundStyle(appearance.palette.secondaryText)
             }
             .accessibilityLabel("Закрыть поиск")
         }
@@ -326,7 +326,7 @@ struct ThreadView: View {
                     if ref.isOffline {
                         ToolbarItem(placement: .navigationBarLeading) {
                             Image(systemName: "internaldrive.fill")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                                 .accessibilityLabel("Локальная копия")
                         }
                     }
@@ -468,7 +468,7 @@ struct ThreadView: View {
                                     .truncationMode(.middle)
                                 Image(systemName: "chevron.down")
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                             .frame(maxWidth: 150)
                             .contentShape(Rectangle())
