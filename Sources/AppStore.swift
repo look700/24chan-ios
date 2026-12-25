@@ -375,8 +375,7 @@ final class AppStore: ObservableObject {
 
     /// Обновляет активность закладки по серверному снимку, не меняя её положение в списке.
     func updateBookmarkActivity(_ ref: ThreadRef, posts: [Post]) {
-        guard !UserDefaults.standard.bool(forKey: "disableHistory"),
-              !UserDefaults.standard.bool(forKey: "paranoia"),
+        guard !UserDefaults.standard.bool(forKey: "paranoia"),
               let index = bookmarkedThreads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }),
               let latest = posts.last else { return }
 

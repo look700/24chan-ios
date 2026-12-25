@@ -322,8 +322,7 @@ struct OpenThreadsView: View {
 
     private func refreshBookmarkActivity(force: Bool = false) async {
         guard section == .bookmarks, !isRefreshingActivity,
-              !UserDefaults.standard.bool(forKey: "paranoia"),
-              !UserDefaults.standard.bool(forKey: "disableHistory") else { return }
+              !UserDefaults.standard.bool(forKey: "paranoia") else { return }
         let now = Date()
         guard force || now.timeIntervalSince(lastActivityRefresh) >= 900 else { return }
         isRefreshingActivity = true

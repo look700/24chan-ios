@@ -597,7 +597,7 @@ private enum SettingsCategory: CaseIterable, Hashable {
         case .security: return "безопасность пароль passcode блокировка"
         case .storage: return "хранилище очистка кэш загрузки"
         case .backup: return "резервная копия экспорт импорт восстановление"
-        case .about: return "о приложении помощь faq журнал ошибки лицензии сайт"
+        case .about: return "о приложении помощь faq журнал ошибки лицензии"
         case .posting: return "постинг публикация черновики 2ch 4chan"
         }
     }
@@ -791,7 +791,7 @@ struct SettingsView: View {
                         }
                     }
                     Section("Разделы настроек") {
-                        ForEach(matchingCategories, id: \\.self) { category in
+                        ForEach(matchingCategories, id: \.self) { category in
                             NavigationLink {
                                 SettingsCategoryView(category: category)
                             } label: {
