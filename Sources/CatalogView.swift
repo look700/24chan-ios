@@ -546,18 +546,14 @@ struct CatalogView: View {
     private func listView(threads: [CatalogThread]) -> some View {
         Group {
             if appearance.style == .modern {
-                // Modern остаётся на прежнем нативном List без визуальных изменений.
                 List(threads) { thread in
-                    catalogRow(thread)
+                    modernCatalogRow(thread)
                 }
-                .listRowBackground(appearance.palette.canvas)
                 .listStyle(.insetGrouped)
-                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                .listRowSeparator(.visible)
                 .scrollContentBackground(.hidden)
+                .background(Color(uiColor: .systemGroupedBackground))
+                .readableWidth()
             } else {
-                // Убираем системные List-ячейки: каталог становится непрерывной
-                // лентой тех же OP-поверхностей, что используются внутри треда.
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(threads) { thread in
@@ -571,14 +567,121 @@ struct CatalogView: View {
             }
         }
         .background(appearance.palette.canvas)
-        .readableWidth(for: appearance.style)
         .background(TabBarAutoHide(suspended: !isActiveAppTab))
     }
 
+    /// Исходная строка каталога до внедрения тем — оставлена отдельной,
+    /// чтобы изменения остальных стилей не могли затронуть Modern.
     @ViewBuilder
-    private func catalogRow(_ t: CatalogThread) -> some View {
+    private func modernCatalogRow(_ t: CatalogThread) -> some View {
         let r = ref(t)
         HStack(spacing: 8) {
+            if isCollapsed(t) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        store.toggleCollapsedThread(board: r.board, num: r.num)
+                    }
+                } label: {
+                    collapsedRow(t)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Развернуть тред № \(t.num)")
+            } else {
+                NavigationLink(value: r) {
+                    ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+                        .padding(.top, 29)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if isCollapsed(t) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        store.toggleCollapsedThread(board: r.board, num: r.num)
+                    }
+                } label: {
+                    Image(systemName: "eye")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                        .frame(width: 23, height: 23)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Развернуть тред")
+                .contextMenu {
+                    Button(role: .destructive) {
+                        store.hideThread(board: r.board, num: t.num)
+                    } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
+                }
+                .padding(.top, 2)
+                .padding(.trailing, 2)
+            } else {
+                HStack(spacing: 4) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            store.toggleCollapsedThread(board: r.board, num: r.num)
+                        }
+                    } label: {
+                        Image(systemName: "eye.slash")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.secondary)
+                            .frame(width: 23, height: 23)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Свернуть тред")
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            store.hideThread(board: r.board, num: t.num)
+                        } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
+                    }
+                    Button {
+                        store.toggleBookmarkedThread(r)
+                    } label: {
+                        Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? Color.accentColor : Color.secondary)
+                            .frame(width: 23, height: 23)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
+                    Button {
+                        offlineDownloads.request(r)
+                    } label: {
+                        Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(offlineDownloads.isDownloaded(r) ? Color.green : Color.secondary)
+                            .frame(width: 23, height: 23)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
+                    .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
+                }
+                .padding(.top, 2)
+                .padding(.trailing, 2)
+            }
+        }
+        .contextMenu {
+            Button {
+                store.toggleBookmarkedThread(r)
+            } label: {
+                Label(
+                    bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
+                    systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
+                )
+            }
+        }
+    }
+
+    /// Полноширинные строки классических тем и крупные скруглённые поверхности остальных тем.
+    private func catalogRow(_ t: CatalogThread) -> some View {
+        let r = ref(t)
+        return HStack(spacing: 8) {
             if isCollapsed(t) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -606,15 +709,9 @@ struct CatalogView: View {
                     }
                 } label: {
                     Image(systemName: "eye")
-                        .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(appearance.palette.secondaryText)
-                        .frame(width: appearance.style == .modern ? 23 : 26,
-                               height: appearance.style == .modern ? 23 : 24)
-                        .background {
-                            if appearance.style == .modern {
-                                Circle().fill(appearance.palette.surface)
-                            }
-                        }
+                        .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Развернуть тред")
@@ -623,25 +720,19 @@ struct CatalogView: View {
                         store.hideThread(board: r.board, num: t.num)
                     } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
                 }
-                .padding(.top, appearance.style == .modern ? 2 : 0)
-                .padding(.trailing, appearance.style == .modern ? 2 : appearance.metrics.cardPadding)
+                .padding(.top, 2)
+                .padding(.trailing, appearance.metrics.cardPadding)
             } else {
-                HStack(spacing: appearance.style == .modern ? 4 : 8) {
+                HStack(spacing: 8) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             store.toggleCollapsedThread(board: r.board, num: r.num)
                         }
                     } label: {
                         Image(systemName: "eye.slash")
-                            .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(appearance.palette.secondaryText)
-                            .frame(width: appearance.style == .modern ? 23 : 26,
-                                   height: appearance.style == .modern ? 23 : 24)
-                            .background {
-                                if appearance.style == .modern {
-                                    Circle().fill(appearance.palette.surface)
-                                }
-                            }
+                            .frame(width: 26, height: 26)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Свернуть тред")
@@ -655,15 +746,9 @@ struct CatalogView: View {
                         store.toggleBookmarkedThread(r)
                     } label: {
                         Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
-                            .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.secondaryText)
-                            .frame(width: appearance.style == .modern ? 23 : 26,
-                                   height: appearance.style == .modern ? 23 : 24)
-                            .background {
-                                if appearance.style == .modern {
-                                    Circle().fill(appearance.palette.surface)
-                                }
-                            }
+                            .frame(width: 26, height: 26)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
@@ -672,22 +757,16 @@ struct CatalogView: View {
                         offlineDownloads.request(r)
                     } label: {
                         Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
-                            .frame(width: appearance.style == .modern ? 23 : 26,
-                                   height: appearance.style == .modern ? 23 : 24)
-                            .background {
-                                if appearance.style == .modern {
-                                    Circle().fill(appearance.palette.surface)
-                                }
-                            }
+                            .frame(width: 26, height: 26)
                     }
                     .buttonStyle(.plain)
                     .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
                     .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                 }
-                        .padding(.top, appearance.style == .modern ? 2 : 0)
-                .padding(.trailing, appearance.style == .modern ? 2 : appearance.metrics.cardPadding)
+                .padding(.top, 2)
+                .padding(.trailing, appearance.metrics.cardPadding)
             }
         }
         .contextMenu {
@@ -698,6 +777,24 @@ struct CatalogView: View {
                     bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
                     systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
                 )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, appearance.style.isClassicBoardTheme ? 0 : 6)
+        .padding(.vertical, appearance.style.isClassicBoardTheme ? 0 : 3)
+        .background {
+            if appearance.style.isClassicBoardTheme {
+                appearance.palette.opPostSurface
+            } else {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .fill(appearance.palette.opPostSurface)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if appearance.style.isClassicBoardTheme {
+                Rectangle()
+                    .fill(appearance.palette.separator)
+                    .frame(height: 1)
             }
         }
     }
@@ -825,7 +922,7 @@ struct CatalogView: View {
                     }
                 }
             }
-            .padding(appearance.style.usesFullBleedThreadLayout ? 4 : 10)
+            .padding(appearance.style == .modern ? 10 : appearance.style.isClassicBoardTheme ? 0 : 6)
             .readableWidth(for: appearance.style)
         }
     }
@@ -836,6 +933,215 @@ struct CatalogView: View {
 }
 
 /// Карточка треда в режиме сетки.
+struct GridCard: View {
+    @Environment(\.readerAppearance) private var appearance
+    let thread: CatalogThread
+    var visited: Bool = false
+
+    @ViewBuilder
+    var body: some View {
+        if appearance.style == .modern {
+            VStack(alignment: .leading, spacing: 4) {
+                if let f = thread.files.first {
+                    Thumb(file: f)
+                } else {
+                    Color.gray.opacity(0.15)
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay(Image(systemName: "text.alignleft").foregroundStyle(.secondary))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                Text(thread.title)
+                    .font(.caption.bold())
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                HStack(spacing: 8) {
+                    Label("\(thread.postsCount)", systemImage: "bubble.left")
+                    Label("\(thread.filesCount)", systemImage: "photo")
+                    if thread.views > 0 {
+                        Label("\(thread.views)", systemImage: "eye")
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            .opacity(visited ? 0.6 : 1)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if let f = thread.files.first {
+                    Thumb(file: f)
+                } else {
+                    appearance.palette.separator.opacity(0.15)
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay(Image(systemName: "text.alignleft").foregroundStyle(appearance.palette.secondaryText))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                Text(thread.title)
+                    .font(.caption.bold())
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                HStack(spacing: 8) {
+                    Label("\(thread.postsCount)", systemImage: "bubble.left")
+                    Label("\(thread.filesCount)", systemImage: "photo")
+                    if thread.views > 0 {
+                        Label("\(thread.views)", systemImage: "eye")
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(appearance.palette.secondaryText)
+            }
+            .foregroundStyle(appearance.palette.primaryText)
+            .padding(appearance.metrics.cardPadding)
+            .background {
+                if appearance.style.isClassicBoardTheme {
+                    appearance.palette.opPostSurface
+                } else {
+                    RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                        .fill(appearance.palette.opPostSurface)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if appearance.style.isClassicBoardTheme {
+                    Rectangle().fill(appearance.palette.separator).frame(height: 1)
+                }
+            }
+            .opacity(visited ? 0.6 : 1)
+        }
+    }
+}
+
+struct ThreadCard: View {
+    @Environment(\.readerAppearance) private var appearance
+    let thread: CatalogThread
+    var visited: Bool = false
+    var thumb: CGFloat = 84
+
+    @ViewBuilder
+    var body: some View {
+        if appearance.style == .modern {
+            // Дословно сохраняем прежнюю компоновку каталога до появления тем.
+            VStack(alignment: .leading, spacing: 8) {
+                if !thread.subject.isEmpty {
+                    Text(thread.subject)
+                        .font(.headline)
+                        .lineLimit(2)
+                }
+                if !thread.files.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(thread.files.prefix(4)) { f in
+                            Thumb(file: f)
+                                .frame(maxWidth: thumb)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !thread.plain.isEmpty {
+                    Text(thread.plain)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(6)
+                }
+                HStack(spacing: 8) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bubble.left")
+                        Text("\(thread.postsCount)").monospacedDigit()
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    HStack(spacing: 4) {
+                        Image(systemName: "photo.on.rectangle")
+                        Text("\(thread.filesCount)").monospacedDigit()
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    if thread.views > 0 {
+                        HStack(spacing: 4) {
+                            Image(systemName: "eye")
+                            Text("\(thread.views)").monospacedDigit()
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    if visited {
+                        Image(systemName: "checkmark.circle.fill")
+                            .accessibilityLabel("Тред просмотрен")
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 4)
+                    Text("№ \(String(thread.num))")
+                        .font(.caption.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .font(.caption)
+                .lineLimit(1)
+                .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .opacity(visited ? 0.6 : 1)
+        } else {
+            VStack(alignment: .leading, spacing: appearance.metrics.postSpacing(readingDensity: 1)) {
+                HStack {
+                    Text("№ \(thread.num)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(appearance.palette.secondaryText)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 24)
+
+                if !thread.subject.isEmpty {
+                    Text(thread.subject)
+                        .font(.headline.weight(.semibold))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if !thread.files.isEmpty {
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach(thread.files.prefix(4)) { f in
+                            Thumb(file: f)
+                                .frame(maxWidth: thumb)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if !thread.plain.isEmpty {
+                    Text(thread.plain)
+                        .font(.subheadline)
+                        .foregroundStyle(appearance.palette.secondaryText)
+                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                HStack(spacing: 10) {
+                    Label("\(thread.postsCount)", systemImage: "bubble.left")
+                        .fixedSize(horizontal: true, vertical: false)
+                    Label("\(thread.filesCount)", systemImage: "photo.on.rectangle")
+                        .fixedSize(horizontal: true, vertical: false)
+                    if thread.views > 0 {
+                        Label("\(thread.views)", systemImage: "eye")
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    if visited {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(appearance.palette.accent)
+                            .accessibilityLabel("Тред просмотрен")
+                    }
+                    Spacer(minLength: 4)
+                }
+                .font(.caption)
+                .lineLimit(1)
+                .foregroundStyle(appearance.palette.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(appearance.palette.primaryText)
+            .padding(.horizontal, appearance.metrics.cardPadding)
+            .padding(.vertical, appearance.metrics.cardPadding)
+            .opacity(visited ? 0.68 : 1)
+        }
+    }
+}
+
 struct GridCard: View {
     @Environment(\.readerAppearance) private var appearance
     let thread: CatalogThread
