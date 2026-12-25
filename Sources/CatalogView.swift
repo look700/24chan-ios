@@ -546,13 +546,14 @@ struct CatalogView: View {
     private func listView(threads: [CatalogThread]) -> some View {
         Group {
             if appearance.style == .modern {
+                // Возвращаем исходный нативный List и его системные insetGrouped
+                // отступы/фон — именно так каталог выглядел до внедрения тем.
                 List(threads) { thread in
                     modernCatalogRow(thread)
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
                 .background(Color(uiColor: .systemGroupedBackground))
                 .readableWidth()
+                .background(TabBarAutoHide(suspended: !isActiveAppTab))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -564,10 +565,10 @@ struct CatalogView: View {
                 }
                 .scrollIndicators(.visible)
                 .background(appearance.palette.canvas)
+                .background(TabBarAutoHide(suspended: !isActiveAppTab))
             }
         }
         .background(appearance.palette.canvas)
-        .background(TabBarAutoHide(suspended: !isActiveAppTab))
     }
 
     /// Исходная строка каталога до внедрения тем — оставлена отдельной,
@@ -781,7 +782,7 @@ struct CatalogView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, appearance.style.isClassicBoardTheme ? 0 : 6)
-        .padding(.vertical, appearance.style.isClassicBoardTheme ? 0 : 3)
+        .padding(.vertical, appearance.style.isClassicBoardTheme ? 0 : 6)
         .background {
             if appearance.style.isClassicBoardTheme {
                 appearance.palette.opPostSurface

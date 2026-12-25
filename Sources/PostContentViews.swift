@@ -88,14 +88,14 @@ struct PostView: View {
                     Text(post.dateText)
                         .font(.system(size: postMetadataFontSize, design: appearance.resolvedFontFamily.fontDesign))
                 }
-                if let reply = onReply {
+                if appearance.style == .modern, let reply = onReply {
                     Button { showReplyOptions = true } label: {
                         Image(systemName: "arrowshape.turn.up.left")
                             .font(.caption)
                             .padding(.leading, 6)
                     }
                     .buttonStyle(.plain)
-                    .confirmationDialog("Ответить на пост №\(post.num)", isPresented: $showReplyOptions, titleVisibility: .visible) {
+                    .confirmationDialog("Ответить на пост №\\(post.num)", isPresented: $showReplyOptions, titleVisibility: .visible) {
                         Button("Ответить") { reply() }
                         if let onReplyWithQuote {
                             Button("Ответить с цитатой") { onReplyWithQuote() }
@@ -311,7 +311,46 @@ struct PostView: View {
         }
         .onChange(of: post.html) { _ in revealed = false }
         .onChange(of: post.files) { _ in inlineIdx = nil }
-        
+        .contextMenu {
+            if appearance.style != .modern {
+                if let reply = onReply {
+                    Button(action: reply) {
+                        Label("Ответить", systemImage: "arrowshape.turn.up.left")
+                    }
+                    if let onReplyWithQuote {
+                        Button(action: onReplyWithQuote) {
+                            Label("Ответить с цитатой", systemImage: "quote")
+                        }
+                    }
+                }
+                Button {
+                    let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\\n")
+                    UIPasteboard.general.string = content
+                } label: {
+                    Label("Копировать", systemImage: "doc.on.doc")
+                }
+                Button { selectionRequested = true } label: {
+                    Label("Выбрать часть текста", systemImage: "text.cursor")
+                }
+                if !isOffline, !board.isEmpty,
+                   let url = API.shared.webURL(
+                       board: board,
+                       threadNum: threadNum > 0 ? threadNum : post.num,
+                       postNum: post.num
+                   ) {
+                    Button {
+                        UIPasteboard.general.url = url
+                    } label: {
+                        Label("Скопировать ссылку на пост", systemImage: "link")
+                    }
+                }
+                if filtered, let allowPost = onAllowPost {
+                    Button(action: allowPost) {
+                        Label("Не скрывать этот пост", systemImage: "eye")
+                    }
+                }
+            }
+        }
     }
 }
 

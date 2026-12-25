@@ -195,27 +195,23 @@ final class ThreadVM: ObservableObject {
 
     private func apply(_ loaded: [Post], ref: ThreadRef, request: Int) async {
         let previousPosts = posts
-        let derived: ThreadDerivedData
-        if loaded.count >= 100 {
-            // Сравнение больших массивов, сбор медиа и построение индекса ответов
-            // не должны занимать главный поток во время открытия длинного треда.
-            let worker = Task.detached(priority: .userInitiated) { () -> ThreadDerivedData? in
-                guard !Task.isCancelled else { return nil }
-                let result = ThreadDerivedData(loaded: loaded, previous: previousPosts)
-                return Task.isCancelled ? nil : result
-            }
-            derivedTask = worker
-            let result = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
-            if loadGeneration.isCurrent(request) { derivedTask = nil }
-            guard let result else { return }
-            derived = result
-        } else {
-            derived = ThreadDerivedData(loaded: loaded, previous: previousPosts)
+        // Сравнение снимков, сбор медиа и построение индекса ответов всегда
+        // выполняются вне MainActor. Даже средние треды могут содержать тяжёлый
+        // HTML/медиа-массив, а переход назад не должен ждать эту работу на UI.
+        let worker = Task.detached(priority: .userInitiated) { () -> ThreadDerivedData? in
+            guard !Task.isCancelled else { return nil }
+            let result = ThreadDerivedData(loaded: loaded, previous: previousPosts)
+            return Task.isCancelled ? nil : result
         }
+        derivedTask = worker
+        let result = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        if loadGeneration.isCurrent(request) { derivedTask = nil }
+        guard let result else { return }
+        let derived = result
         guard !Task.isCancelled, loadGeneration.isCurrent(request) else { return }
 
         let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num)
