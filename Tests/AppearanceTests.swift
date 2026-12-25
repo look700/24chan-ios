@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import SwiftUI
 @testable import Reader2ch
 
 final class AppearanceTests: XCTestCase {

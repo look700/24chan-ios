@@ -380,6 +380,7 @@ struct OpenThreadsView: View {
 }
 
 private struct BookmarkedThreadRow: View {
+    @Environment(\.readerAppearance) private var appearance
     let thread: FavThread
     let activity: SavedThreadRecord?
     let folderName: String?

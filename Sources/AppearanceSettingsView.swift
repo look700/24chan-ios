@@ -29,6 +29,14 @@ struct AppearanceSettingsView: View {
         ReaderLayoutDensity(rawValue: layoutDensityRaw) ?? .styleDefault
     }
 
+    private var previewMetrics: ReaderLayoutMetrics {
+        ReaderLayoutMetrics(style: selectedStyle, density: selectedLayoutDensity)
+    }
+
+    private var previewFontDesign: Font.Design {
+        selectedFontFamily == .styleDefault ? selectedStyle.defaultFontFamily.fontDesign : selectedFontFamily.fontDesign
+    }
+
     private var previewColorScheme: ColorScheme {
         switch theme {
         case 1: return .light
@@ -177,22 +185,24 @@ struct AppearanceSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     sectionTitle("ПРЕДПРОСМОТР")
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: previewMetrics.postElementSpacing) {
                         HStack {
                             Text("№ 123456 · Аноним")
-                                .font(.caption.monospacedDigit())
+                                .font(.system(size: postMetadataFontSize, design: previewFontDesign).monospacedDigit())
                                 .foregroundStyle(palette.secondaryText)
                             Spacer()
                             Text("OP")
-                                .font(.caption2.bold())
+                                .font(.system(size: postMetadataFontSize * 0.85, weight: .bold, design: previewFontDesign))
                                 .foregroundStyle(palette.accent)
                         }
                         Text("Пример первого поста в треде. Здесь будет виден выбранный стиль оформления.")
+                            .font(.system(size: CGFloat(postFontSize) * bodyScale / 17, weight: lightFont ? .light : .regular, design: previewFontDesign))
                             .foregroundStyle(palette.primaryText)
                         Text("> Цитата из другого поста")
+                            .font(.system(size: CGFloat(postFontSize) * bodyScale / 17, weight: lightFont ? .light : .regular, design: previewFontDesign))
                             .foregroundStyle(palette.quote)
                     }
-                    .padding(12)
+                    .padding(previewMetrics.cardPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(palette.opPostSurface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius))
                     .overlay {
@@ -200,16 +210,18 @@ struct AppearanceSettingsView: View {
                             .stroke(palette.separator, lineWidth: palette.borderWidth)
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: previewMetrics.postElementSpacing) {
                         Text("№ 123457 · Аноним")
-                            .font(.caption.monospacedDigit())
+                            .font(.system(size: postMetadataFontSize, design: previewFontDesign).monospacedDigit())
                             .foregroundStyle(palette.secondaryText)
                         Text("Пример ответа. Ссылки и цитаты будут оформляться в цветах выбранной темы.")
+                            .font(.system(size: CGFloat(postFontSize) * bodyScale / 17, weight: lightFont ? .light : .regular, design: previewFontDesign))
                             .foregroundStyle(palette.primaryText)
                         Text(">>123456")
+                            .font(.system(size: CGFloat(postFontSize) * bodyScale / 17, weight: lightFont ? .light : .regular, design: previewFontDesign))
                             .foregroundStyle(palette.link)
                     }
-                    .padding(12)
+                    .padding(previewMetrics.cardPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(palette.replyPostSurface, in: RoundedRectangle(cornerRadius: palette.cardCornerRadius))
                     .overlay {
@@ -224,7 +236,7 @@ struct AppearanceSettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .fontDesign(selectedFontFamily == .styleDefault ? selectedStyle.defaultFontFamily.fontDesign : selectedFontFamily.fontDesign)
+        .readerFontDesign(previewFontDesign)
         .navigationTitle("Темы и оформление")
         .navigationBarTitleDisplayMode(.inline)
         .readerAutoHidesTabBar()

@@ -114,7 +114,7 @@ struct RootView: View {
             .environment(\.readerAppearance, readerAppearance)
             .environment(\.readerTabBarAutoHideEnabled, autoHideTabBar)
             .tint(readerAppearance.palette.accent)
-            .fontDesign(readerAppearance.resolvedFontFamily.fontDesign)
+            .readerFontDesign(readerAppearance.resolvedFontFamily.fontDesign)
             .background(readerAppearance.palette.canvas.ignoresSafeArea())
             .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
             .preferredColorScheme(scheme)

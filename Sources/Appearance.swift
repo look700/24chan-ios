@@ -413,3 +413,25 @@ extension EnvironmentValues {
         set { self[ReaderAppearanceEnvironmentKey.self] = newValue }
     }
 }
+
+
+/// Keeps custom font families available on the app's iOS 16.0 deployment target.
+/// SwiftUI's dedicated fontDesign modifier was introduced in iOS 16.1.
+private struct ReaderFontDesignModifier: ViewModifier {
+    let design: Font.Design
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 16.1, *) {
+            content.fontDesign(design)
+        } else {
+            content.environment(\.font, .system(.body, design: design))
+        }
+    }
+}
+
+extension View {
+    func readerFontDesign(_ design: Font.Design) -> some View {
+        modifier(ReaderFontDesignModifier(design: design))
+    }
+}
