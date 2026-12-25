@@ -324,7 +324,7 @@ struct PostView: View {
                     }
                 }
                 Button {
-                    let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\\n")
+                    let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\n")
                     UIPasteboard.general.string = content
                 } label: {
                     Label("Копировать", systemImage: "doc.on.doc")
