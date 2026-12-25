@@ -295,17 +295,11 @@ struct PostView: View {
             isOP ? appearance.palette.opPostSurface : appearance.palette.replyPostSurface,
             in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
         )
-        .overlay {
-            if appearance.style == .modern {
-                Rectangle()
-                    .fill(appearance.palette.separator.opacity(0.8))
-                    .frame(height: 0.5)
-                    .padding(.horizontal, appearance.metrics.cardPadding)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            } else {
-                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
-                    .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
-            }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.palette.separator.opacity(appearance.style == .modern ? 0.8 : 0.9))
+                .frame(height: appearance.style == .modern ? 0.5 : 1)
+                .padding(.horizontal, appearance.style == .modern ? appearance.metrics.cardPadding : 0)
         }
         .onChange(of: post.html) { _ in revealed = false }
         .onChange(of: post.files) { _ in inlineIdx = nil }

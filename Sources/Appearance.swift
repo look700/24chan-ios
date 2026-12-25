@@ -242,10 +242,10 @@ struct ReaderPalette {
             // оранжевый акцент и зелёные цитаты. Она намеренно отличается
             // от лавандовой Yotsuba-палитры 4chan.
             if dark {
-                canvas = Color(hex: 0x1F1F1F)
-                surface = Color(hex: 0x232323)
-                opPostSurface = Color(hex: 0x232323)
-                replyPostSurface = Color(hex: 0x232323)
+                canvas = Color(hex: 0x1D1D1D)
+                surface = Color(hex: 0x242424)
+                opPostSurface = Color(hex: 0x292929)
+                replyPostSurface = Color(hex: 0x202020)
                 primaryText = Color(hex: 0xC8C8C8)
                 secondaryText = Color(hex: 0x8C8C8C)
                 separator = Color(hex: 0x5D5D5D)
@@ -255,9 +255,9 @@ struct ReaderPalette {
                 barSurface = Color(hex: 0x232323)
             } else {
                 canvas = Color(hex: 0xEEEEEE)
-                surface = Color(hex: 0xCCCCCC)
-                opPostSurface = Color(hex: 0xCCCCCC)
-                replyPostSurface = Color(hex: 0xCCCCCC)
+                surface = Color(hex: 0xE5E5E5)
+                opPostSurface = Color(hex: 0xDADADA)
+                replyPostSurface = Color(hex: 0xE8E8E8)
                 primaryText = Color(hex: 0x333333)
                 secondaryText = Color(hex: 0x4F4F4F)
                 separator = Color(hex: 0xB5B5B5)
@@ -273,9 +273,9 @@ struct ReaderPalette {
         case .fourChan:
             if dark {
                 canvas = Color(hex: 0x171820)
-                surface = Color(hex: 0x252633)
+                surface = Color(hex: 0x222431)
                 opPostSurface = Color(hex: 0x292A3B)
-                replyPostSurface = Color(hex: 0x242532)
+                replyPostSurface = Color(hex: 0x20212D)
                 primaryText = Color(hex: 0xE9E9F0)
                 secondaryText = Color(hex: 0xB0B0C0)
                 separator = Color(hex: 0x45465A)
@@ -285,9 +285,9 @@ struct ReaderPalette {
                 barSurface = Color(hex: 0x252633)
             } else {
                 canvas = Color(hex: 0xEEF2FF)
-                surface = Color(hex: 0xD6DAF0)
+                surface = Color(hex: 0xE5E9F8)
                 opPostSurface = Color(hex: 0xD6DAF0)
-                replyPostSurface = Color(hex: 0xD6DAF0)
+                replyPostSurface = Color(hex: 0xE4E7F5)
                 primaryText = Color(hex: 0x000000)
                 secondaryText = Color(hex: 0x55556A)
                 separator = Color(hex: 0xB7C5D9)
@@ -374,10 +374,10 @@ struct ReaderPalette {
                 quote = Color(hex: 0xA9C27E)
                 barSurface = Color(hex: 0x2B2822)
             } else {
-                canvas = Color(hex: 0xF3EEE3)
-                surface = Color(hex: 0xFBF8F0)
-                opPostSurface = Color(hex: 0xF8F3E9)
-                replyPostSurface = Color(hex: 0xFBF8F0)
+                canvas = Color(hex: 0xF1EBDD)
+                surface = Color(hex: 0xF7F2E8)
+                opPostSurface = Color(hex: 0xE9E0CE)
+                replyPostSurface = Color(hex: 0xF5F0E6)
                 primaryText = Color(hex: 0x332D24)
                 secondaryText = Color(hex: 0x756B5D)
                 separator = Color(hex: 0xD8CDBA)

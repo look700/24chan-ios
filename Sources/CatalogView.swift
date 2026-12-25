@@ -631,9 +631,9 @@ struct CatalogView: View {
         .listRowBackground(appearance.palette.canvas)
         .readerCatalogListStyle(for: appearance.style)
         .listRowInsets(EdgeInsets(
-            top: 6,
+            top: appearance.style == .modern ? 6 : 2,
             leading: appearance.style.usesFullBleedThreadLayout ? 0 : 16,
-            bottom: 6,
+            bottom: appearance.style == .modern ? 6 : 2,
             trailing: appearance.style == .modern ? 16 : 0
         ))
         .listRowSeparator(appearance.style == .modern ? .visible : .hidden)
@@ -792,18 +792,18 @@ struct GridCard: View {
         }
         .foregroundStyle(appearance.palette.primaryText)
         .padding(appearance.metrics.cardPadding)
-        .background(appearance.palette.opPostSurface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
-        .overlay {
+        .background {
             if appearance.style == .modern {
-                Rectangle()
-                    .fill(appearance.palette.separator.opacity(0.8))
-                    .frame(height: 0.5)
-                    .padding(.horizontal, appearance.metrics.cardPadding)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            } else {
                 RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
-                    .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+                    .fill(appearance.palette.opPostSurface)
+            } else {
+                appearance.palette.opPostSurface
             }
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.palette.separator.opacity(0.9))
+                .frame(height: appearance.style == .modern ? 0.5 : 1)
         }
         .opacity(visited ? 0.6 : 1)
     }
@@ -815,58 +815,57 @@ struct ThreadCard: View {
     var visited: Bool = false
     var thumb: CGFloat = 84
 
+    private var isModern: Bool { appearance.style == .modern }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Color.clear.frame(height: 20)
+        VStack(alignment: .leading, spacing: appearance.metrics.postSpacing(readingDensity: 1)) {
+            // The action buttons occupy a predictable header lane instead of
+            // floating over the subject or being clipped by the row.
+            Color.clear.frame(height: 25)
+
             if !thread.subject.isEmpty {
                 Text(thread.subject)
-                    .font(.headline)
+                    .font(.headline.weight(.semibold))
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
             if !thread.files.isEmpty {
-                // Миниатюры сжимаются, чтобы 4 штуки всегда помещались в ширину экрана
-                HStack(spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
                     ForEach(thread.files.prefix(4)) { f in
                         Thumb(file: f)
                             .frame(maxWidth: thumb)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+
             if !thread.plain.isEmpty {
                 Text(thread.plain)
                     .font(.subheadline)
                     .foregroundStyle(appearance.palette.secondaryText)
                     .lineLimit(6)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    Image(systemName: "bubble.left")
-                    Text("\(thread.postsCount)").monospacedDigit()
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                HStack(spacing: 4) {
-                    Image(systemName: "photo.on.rectangle")
-                    Text("\(thread.filesCount)").monospacedDigit()
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                if thread.views > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "eye")
-                        Text("\(thread.views)").monospacedDigit()
-                    }
+
+            HStack(spacing: 10) {
+                Label("\(thread.postsCount)", systemImage: "bubble.left")
                     .fixedSize(horizontal: true, vertical: false)
+                Label("\(thread.filesCount)", systemImage: "photo.on.rectangle")
+                    .fixedSize(horizontal: true, vertical: false)
+                if thread.views > 0 {
+                    Label("\(thread.views)", systemImage: "eye")
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 if visited {
                     Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(appearance.palette.accent)
                         .accessibilityLabel("Тред просмотрен")
-                        .fixedSize()
                 }
                 Spacer(minLength: 4)
-                Text("№ \(String(thread.num))")
+                Text("№ \(thread.num)")
                     .font(.caption.monospacedDigit())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
                     .fixedSize(horizontal: true, vertical: false)
             }
             .font(.caption)
@@ -875,12 +874,21 @@ struct ThreadCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(appearance.palette.primaryText)
-        .padding(8)
-        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
-                .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+        .padding(.horizontal, appearance.metrics.cardPadding)
+        .padding(.vertical, appearance.metrics.cardPadding)
+        .background {
+            if isModern {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .fill(appearance.palette.opPostSurface)
+            } else {
+                appearance.palette.opPostSurface
+            }
         }
-        .opacity(visited ? 0.6 : 1)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(appearance.palette.separator.opacity(isModern ? 0.8 : 0.9))
+                .frame(height: isModern ? 0.5 : 1)
+        }
+        .opacity(visited ? 0.68 : 1)
     }
 }
