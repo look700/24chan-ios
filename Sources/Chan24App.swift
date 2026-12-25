@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 
 @main
-struct Reader2chApp: App {
+struct Chan24App: App {
     init() {
         // Звук видео должен играть даже при выключенном беззвучном режиме
         try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -88,7 +88,7 @@ struct RootView: View {
                 // On iOS 16–17, forward the same action through our public SwiftUI binding.
                 if #unavailable(iOS 18.0), reselectTabReturnsToRoot {
                     NotificationCenter.default.post(
-                        name: .reader2chTabReselected,
+                        name: .chan24TabReselected,
                         object: nextTab.rawValue
                     )
                 }
@@ -150,7 +150,7 @@ struct RootView: View {
                 enforceHistoryPreference()
             }
             .onChange(of: disableHistory) { handleHistoryPreference($0) }
-            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabBarVisibilityChanged)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .chan24TabBarVisibilityChanged)) { notification in
                 let hidden = autoHideTabBar && (notification.object as? Bool ?? false)
                 tabBarHidden = tabBarStyle == "custom" ? hidden : false
                 systemTabBarHidden = tabBarStyle == "system" ? hidden : false
@@ -267,7 +267,7 @@ struct RootView: View {
         Button {
             if selectedTab == tab {
                 if reselectTabReturnsToRoot {
-                    NotificationCenter.default.post(name: .reader2chTabReselected, object: tab.rawValue)
+                    NotificationCenter.default.post(name: .chan24TabReselected, object: tab.rawValue)
                 }
             } else {
                 selectedTab = tab
