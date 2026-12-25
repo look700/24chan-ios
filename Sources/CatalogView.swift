@@ -551,7 +551,6 @@ struct CatalogView: View {
                 } else {
                     NavigationLink(value: r) {
                         ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
-                            .padding(.top, 29)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -792,11 +791,19 @@ struct GridCard: View {
             .foregroundStyle(appearance.palette.secondaryText)
         }
         .foregroundStyle(appearance.palette.primaryText)
-        .padding(8)
-        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+        .padding(appearance.metrics.cardPadding)
+        .background(appearance.palette.opPostSurface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
         .overlay {
-            RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
-                .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+            if appearance.style == .modern {
+                Rectangle()
+                    .fill(appearance.palette.separator.opacity(0.8))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, appearance.metrics.cardPadding)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            } else {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+            }
         }
         .opacity(visited ? 0.6 : 1)
     }
@@ -810,6 +817,7 @@ struct ThreadCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Color.clear.frame(height: 20)
             if !thread.subject.isEmpty {
                 Text(thread.subject)
                     .font(.headline)
