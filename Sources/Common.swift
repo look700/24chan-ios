@@ -457,10 +457,19 @@ extension View {
 
     @ViewBuilder
     func readableWidth(for style: ReaderStyle) -> some View {
-        if style == .modern {
-            readableWidth()
-        } else {
+        if style.usesFullBleedThreadLayout {
             self
+        } else {
+            readableWidth()
+        }
+    }
+
+    @ViewBuilder
+    func readerCatalogListStyle(for style: ReaderStyle) -> some View {
+        if style.usesFullBleedThreadLayout {
+            listStyle(.plain)
+        } else {
+            listStyle(.insetGrouped)
         }
     }
 }

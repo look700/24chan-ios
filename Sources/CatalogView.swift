@@ -630,10 +630,10 @@ struct CatalogView: View {
             
         }
         .listRowBackground(appearance.palette.canvas)
-        .listStyle(appearance.style == .modern ? .insetGrouped : .plain)
+        .readerCatalogListStyle(for: appearance.style)
         .listRowInsets(EdgeInsets(
             top: 6,
-            leading: appearance.style == .modern ? 16 : 0,
+            leading: appearance.style.usesFullBleedThreadLayout ? 0 : 16,
             bottom: 6,
             trailing: appearance.style == .modern ? 16 : 0
         ))
@@ -751,7 +751,7 @@ struct CatalogView: View {
                     }
                 }
             }
-            .padding(appearance.style == .modern ? 10 : 4)
+            .padding(appearance.style.usesFullBleedThreadLayout ? 4 : 10)
             .readableWidth(for: appearance.style)
         }
     }

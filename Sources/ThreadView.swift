@@ -654,7 +654,7 @@ struct ThreadView: View {
             .frame(maxWidth: .infinity, minHeight: 320)
         } else {
             ScrollView(showsIndicators: visiblePosts.count <= 25) {
-                LazyVStack(alignment: .leading, spacing: appearance.style == .modern ? 0 : appearance.metrics.threadSpacing(readingDensity: readingDensity)) {
+                LazyVStack(alignment: .leading, spacing: appearance.style.usesFullBleedThreadLayout ? appearance.metrics.threadSpacing(readingDensity: readingDensity) : 0) {
                     ForEach(visiblePosts) { post in
                         let idx = visiblePostPositions[post.num] ?? 0
                         PostView(
@@ -704,8 +704,8 @@ struct ThreadView: View {
                         }
                     }
                 }
-                .padding(.horizontal, appearance.style == .modern ? 16 : 0)
-                .padding(.vertical, appearance.style == .modern ? 8 : 0)
+                .padding(.horizontal, appearance.style.usesFullBleedThreadLayout ? 0 : 16)
+                .padding(.vertical, appearance.style.usesFullBleedThreadLayout ? 0 : 8)
                 .readableWidth(for: appearance.style)
                 
                 .background(TabBarAutoHide(navBar: hideTopBar, suspended: scrubbing || !isActiveAppTab))
