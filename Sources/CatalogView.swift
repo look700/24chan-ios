@@ -802,9 +802,9 @@ struct CatalogView: View {
     private func gridView(threads: [CatalogThread]) -> some View {
         ScrollView {
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: appearance.metrics.catalogGridSpacing, alignment: .top),
+                columns: Array(repeating: GridItem(.flexible(), spacing: appearance.style == .modern ? 10 : appearance.metrics.catalogGridSpacing, alignment: .top),
                                count: min(max(catalogColumns, 2), 4)),
-                spacing: appearance.metrics.catalogGridSpacing
+                spacing: appearance.style == .modern ? 14 : appearance.metrics.catalogGridSpacing
             ) {
                 ForEach(threads) { t in
                     let r = ref(t)
@@ -839,7 +839,7 @@ struct CatalogView: View {
                                     .frame(width: 23, height: 23)
                                     .background {
                                         if appearance.style == .modern {
-                                            Circle().fill(appearance.palette.surface)
+                                            Circle().fill(.regularMaterial)
                                         }
                                     }
                             }
@@ -864,7 +864,7 @@ struct CatalogView: View {
                                         .frame(width: 23, height: 23)
                                         .background {
                                         if appearance.style == .modern {
-                                            Circle().fill(appearance.palette.surface)
+                                            Circle().fill(.regularMaterial)
                                         }
                                     }
                                 }
@@ -884,7 +884,7 @@ struct CatalogView: View {
                                         .frame(width: 23, height: 23)
                                         .background {
                                         if appearance.style == .modern {
-                                            Circle().fill(appearance.palette.surface)
+                                            Circle().fill(.regularMaterial)
                                         }
                                     }
                                 }
@@ -899,7 +899,7 @@ struct CatalogView: View {
                                         .frame(width: 23, height: 23)
                                         .background {
                                         if appearance.style == .modern {
-                                            Circle().fill(appearance.palette.surface)
+                                            Circle().fill(.regularMaterial)
                                         }
                                     }
                                 }
