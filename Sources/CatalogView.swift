@@ -782,8 +782,6 @@ struct CatalogView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, appearance.style.isClassicBoardTheme ? 0 : 6)
-        .padding(.vertical, appearance.style.isClassicBoardTheme ? 0 : 6)
         .background {
             if appearance.style.isClassicBoardTheme {
                 appearance.palette.opPostSurface
@@ -799,6 +797,8 @@ struct CatalogView: View {
                     .frame(height: 1)
             }
         }
+        .padding(.horizontal, appearance.style.isClassicBoardTheme ? 0 : 6)
+        .padding(.vertical, appearance.style.isClassicBoardTheme ? 0 : 6)
     }
 
     private func gridView(threads: [CatalogThread]) -> some View {
