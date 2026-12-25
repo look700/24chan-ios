@@ -880,6 +880,13 @@ struct CatalogView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("Свернуть тред")
+                                    .contextMenu {
+                                        Button(role: .destructive) {
+                                            store.hideThread(board: r.board, num: t.num)
+                                        } label: {
+                                            Label("Скрыть тред совсем", systemImage: "eye.slash")
+                                        }
+                                    }
                                     Button {
                                         store.toggleBookmarkedThread(r)
                                     } label: {
