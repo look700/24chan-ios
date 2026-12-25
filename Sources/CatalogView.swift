@@ -534,113 +534,156 @@ struct CatalogView: View {
     }
 
     private func listView(threads: [CatalogThread]) -> some View {
-        List(threads) { t in
-            let r = ref(t)
-            HStack(spacing: 8) {
-                if isCollapsed(t) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            store.toggleCollapsedThread(board: r.board, num: r.num)
+        Group {
+            if appearance.style == .modern {
+                // Modern остаётся на прежнем нативном List без визуальных изменений.
+                List(threads) { thread in
+                    catalogRow(thread)
+                }
+                .listRowBackground(appearance.palette.canvas)
+                .listStyle(.insetGrouped)
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                .listRowSeparator(.visible)
+                .scrollContentBackground(.hidden)
+            } else {
+                // Убираем системные List-ячейки: каталог становится непрерывной
+                // лентой тех же OP-поверхностей, что используются внутри треда.
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(threads) { thread in
+                            catalogRow(thread)
                         }
-                    } label: {
-                        collapsedRow(t)
                     }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("Развернуть тред № \(t.num)")
-                } else {
-                    NavigationLink(value: r) {
-                        ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
-                    }
-                    .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .scrollIndicators(.visible)
+                .background(appearance.palette.canvas)
             }
-            .overlay(alignment: .topTrailing) {
-                if isCollapsed(t) {
+        }
+        .background(appearance.palette.canvas)
+        .readableWidth(for: appearance.style)
+        .background(TabBarAutoHide(suspended: !isActiveAppTab))
+    }
+
+    @ViewBuilder
+    private func catalogRow(_ t: CatalogThread) -> some View {
+        let r = ref(t)
+        HStack(spacing: 8) {
+            if isCollapsed(t) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        store.toggleCollapsedThread(board: r.board, num: r.num)
+                    }
+                } label: {
+                    collapsedRow(t)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Развернуть тред № \(t.num)")
+            } else {
+                NavigationLink(value: r) {
+                    ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if isCollapsed(t) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        store.toggleCollapsedThread(board: r.board, num: r.num)
+                    }
+                } label: {
+                    Image(systemName: "eye")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(appearance.palette.secondaryText)
+                        .frame(width: 26, height: 24)
+                        .background {
+                            if appearance.style == .modern {
+                                Circle().fill(appearance.palette.surface)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Развернуть тред")
+                .contextMenu {
+                    Button(role: .destructive) {
+                        store.hideThread(board: r.board, num: t.num)
+                    } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
+                }
+                .padding(.trailing, appearance.style == .modern ? 2 : appearance.metrics.cardPadding)
+            } else {
+                HStack(spacing: 8) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             store.toggleCollapsedThread(board: r.board, num: r.num)
                         }
                     } label: {
-                        Image(systemName: "eye")
-                            .font(.caption2.weight(.semibold))
+                        Image(systemName: "eye.slash")
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(appearance.palette.secondaryText)
-                            .frame(width: 23, height: 23)
-                            .background(appearance.palette.surface, in: Circle())
+                            .frame(width: 26, height: 24)
+                            .background {
+                                if appearance.style == .modern {
+                                    Circle().fill(appearance.palette.surface)
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Развернуть тред")
+                    .accessibilityLabel("Свернуть тред")
                     .contextMenu {
                         Button(role: .destructive) {
                             store.hideThread(board: r.board, num: t.num)
                         } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
                     }
-                    .padding(.top, 2)
-                    .padding(.trailing, 2)
-                } else {
-                    HStack(spacing: 4) {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                store.toggleCollapsedThread(board: r.board, num: r.num)
+
+                    Button {
+                        store.toggleBookmarkedThread(r)
+                    } label: {
+                        Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.secondaryText)
+                            .frame(width: 26, height: 24)
+                            .background {
+                                if appearance.style == .modern {
+                                    Circle().fill(appearance.palette.surface)
+                                }
                             }
-                        } label: {
-                            Image(systemName: "eye.slash")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(appearance.palette.secondaryText)
-                                .frame(width: 23, height: 23)
-                                .background(appearance.palette.surface, in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Свернуть тред")
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                store.hideThread(board: r.board, num: t.num)
-                            } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
-                        }
-                        Button {
-                            store.toggleBookmarkedThread(r)
-                        } label: {
-                            Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.secondaryText)
-                                .frame(width: 23, height: 23)
-                                .background(appearance.palette.surface, in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
-                        Button {
-                            offlineDownloads.request(r)
-                        } label: {
-                            Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
-                                .frame(width: 23, height: 23)
-                                .background(appearance.palette.surface, in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
-                        .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                     }
-                    .padding(.top, 2)
-                    .padding(.trailing, 2)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
+
+                    Button {
+                        offlineDownloads.request(r)
+                    } label: {
+                        Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
+                            .frame(width: 26, height: 24)
+                            .background {
+                                if appearance.style == .modern {
+                                    Circle().fill(appearance.palette.surface)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
+                    .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                 }
+                .padding(.trailing, appearance.style == .modern ? 2 : appearance.metrics.cardPadding)
             }
-            
         }
-        .listRowBackground(appearance.palette.canvas)
-        .readerCatalogListStyle(for: appearance.style)
-        .listRowInsets(EdgeInsets(
-            top: appearance.style == .modern ? 6 : 2,
-            leading: appearance.style.usesFullBleedThreadLayout ? 0 : 16,
-            bottom: appearance.style == .modern ? 6 : 2,
-            trailing: appearance.style == .modern ? 16 : 0
-        ))
-        .listRowSeparator(appearance.style == .modern ? .visible : .hidden)
-        .scrollContentBackground(.hidden)
-        .background(appearance.palette.canvas)
-        .readableWidth(for: appearance.style)
-        .background(TabBarAutoHide(suspended: !isActiveAppTab))
+        .contextMenu {
+            Button {
+                store.toggleBookmarkedThread(r)
+            } label: {
+                Label(
+                    bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
+                    systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
+                )
+            }
+        }
     }
 
     private func gridView(threads: [CatalogThread]) -> some View {
@@ -819,9 +862,14 @@ struct ThreadCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: appearance.metrics.postSpacing(readingDensity: 1)) {
-            // The action buttons occupy a predictable header lane instead of
-            // floating over the subject or being clipped by the row.
-            Color.clear.frame(height: 25)
+            // Номер треда занимает ту же строку метаданных, что и номер OP-поста.
+            HStack {
+                Text("№ \(thread.num)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(appearance.palette.secondaryText)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 24)
 
             if !thread.subject.isEmpty {
                 Text(thread.subject)
@@ -864,9 +912,6 @@ struct ThreadCard: View {
                         .accessibilityLabel("Тред просмотрен")
                 }
                 Spacer(minLength: 4)
-                Text("№ \(thread.num)")
-                    .font(.caption.monospacedDigit())
-                    .fixedSize(horizontal: true, vertical: false)
             }
             .font(.caption)
             .lineLimit(1)
