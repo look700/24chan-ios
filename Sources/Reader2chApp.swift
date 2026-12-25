@@ -186,6 +186,10 @@ struct RootView: View {
         let tabs = TabView(selection: systemTabSelection) {
             ForEach(orderedTabs) { tab in
                 tabContent(for: tab)
+                    // Each tab owns its own NavigationStack. Apply tab-bar visibility
+                    // inside that stack so SwiftUI updates the actual hosting toolbar
+                    // on both the legacy and the newer system tab-bar implementations.
+                    .toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
                     .environment(\.isActiveAppTab, selectedTab == tab)
                     .tabItem {
                         Label(tab.title, systemImage: tab.symbol)
@@ -194,9 +198,7 @@ struct RootView: View {
                     .tag(tab)
             }
         }
-        // Используем совместимое со всем диапазоном iOS 16+ управление панелью.
-        // Автоскрытие по прокрутке выполняет TabBarHider, как и в прежней версии.
-        tabs.toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
+        tabs
     }
 
     private var tabPages: some View {
