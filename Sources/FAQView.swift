@@ -102,7 +102,7 @@ struct FAQView: View {
                         DisclosureGroup(item.title) {
                             Text(item.text)
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                                 .padding(.vertical, 4)
                         }
                     }

@@ -164,6 +164,7 @@ struct ContentFilterEvaluator: Sendable {
 }
 
 struct ContentFiltersView: View {
+    @Environment(\.readerAppearance) private var appearance
     @ObservedObject private var store = AppStore.shared
     @State private var pattern = ""
     @State private var field = ContentFilterField.postText
@@ -192,7 +193,7 @@ struct ContentFiltersView: View {
 
                 Text(field.explanation)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
 
                 if let validationMessage {
                     Text(validationMessage)
@@ -215,7 +216,7 @@ struct ContentFiltersView: View {
             Section {
                 if store.filterRules.isEmpty {
                     Text("Пока правил нет.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 } else {
                     ForEach($store.filterRules) { $rule in
                         VStack(alignment: .leading, spacing: 7) {
@@ -230,10 +231,10 @@ struct ContentFiltersView: View {
                                         if !rule.board.isEmpty { Text("· /\(rule.board)/") }
                                     }
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                                 }
                             }
-                            .tint(.accentColor)
+                            .tint(appearance.palette.accent)
                         }
                         .padding(.vertical, 3)
                     }
@@ -245,6 +246,10 @@ struct ContentFiltersView: View {
                 Text("Отключённые правила сохраняются. Смахните правило влево, чтобы удалить его.")
             }
         }
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .navigationTitle("Правила фильтрации")
         .navigationBarTitleDisplayMode(.inline)
     }

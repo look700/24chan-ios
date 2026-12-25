@@ -52,14 +52,14 @@ struct FavoriteThreadCollectionsView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "text.book.closed")
                                     .font(.title2)
-                                    .foregroundStyle(.tint)
+                                    .foregroundStyle(appearance.palette.accent)
                                     .frame(width: 34)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(collection.name)
                                         .lineLimit(1)
                                     Text("\(collection.threads.count) тредов")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(appearance.palette.secondaryText)
                                 }
                                 Spacer()
                                 Text(collection.createdAt, style: .date)
@@ -95,6 +95,8 @@ struct FavoriteThreadCollectionsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
         .background(appearance.palette.canvas)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -175,7 +177,7 @@ private struct FavoriteThreadCollectionDetailView: View {
                                     .lineLimit(2)
                                 Text("/\(thread.board)/ · № \(thread.num)")
                                     .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                         }
                     }
@@ -192,6 +194,8 @@ private struct FavoriteThreadCollectionDetailView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
         .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle(collection?.name ?? "Подборка")
@@ -261,13 +265,13 @@ private struct ThreadCollectionThreadPicker: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: selectedIDs.contains(thread.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selectedIDs.contains(thread.id) ? Color.accentColor : Color.secondary)
+                                    .foregroundStyle(selectedIDs.contains(thread.id) ? appearance.palette.accent : appearance.palette.secondaryText)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(thread.title.isEmpty ? "Тред №\(thread.num)" : thread.title)
                                         .lineLimit(2)
                                     Text("/\(thread.board)/ · № \(thread.num)")
                                         .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(appearance.palette.secondaryText)
                                 }
                                 Spacer()
                             }
@@ -279,6 +283,8 @@ private struct ThreadCollectionThreadPicker: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
             .background(appearance.palette.canvas)
             .navigationTitle("Добавить треды")
             .navigationBarTitleDisplayMode(.inline)

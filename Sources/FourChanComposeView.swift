@@ -50,6 +50,7 @@ struct FourChanComposeView: View {
     let onPosted: (Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.readerAppearance) private var appearance
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var postedNumber: Int?
@@ -144,7 +145,8 @@ struct FourChanComposeView: View {
                     ProgressView("Загрузка 4chan…")
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(.regularMaterial, in: Capsule())
+                        .background(appearance.palette.surface, in: Capsule())
+                        .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                         .padding(.top, 12)
                 }
 
@@ -154,7 +156,7 @@ struct FourChanComposeView: View {
                             .font(.headline)
                         Text(loadError)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .multilineTextAlignment(.center)
                         Button("Повторить") {
                             self.loadError = nil
@@ -164,7 +166,8 @@ struct FourChanComposeView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                     .padding()
                 }
 
@@ -176,7 +179,8 @@ struct FourChanComposeView: View {
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(.regularMaterial, in: Capsule())
+                    .background(appearance.palette.surface, in: Capsule())
+                        .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                     .padding(.top, isLoading ? 58 : 12)
                     .frame(maxWidth: .infinity, alignment: .center)
                 } else if isSubmitting {
@@ -184,7 +188,8 @@ struct FourChanComposeView: View {
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(.regularMaterial, in: Capsule())
+                        .background(appearance.palette.surface, in: Capsule())
+                        .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                         .padding(.top, isLoading ? 58 : 12)
                 } else if let submissionMessage {
                     Text(submissionMessage)
@@ -192,11 +197,16 @@ struct FourChanComposeView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                        .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                         .padding(.top, isLoading ? 58 : 12)
                         .padding(.horizontal)
                 }
             }
+            .background(appearance.palette.canvas.ignoresSafeArea())
+            .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
+            .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
+            .tint(appearance.palette.accent)
             .navigationTitle(thread == 0 ? "Новый тред /\(board)/" : "Ответ в /\(board)/")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
