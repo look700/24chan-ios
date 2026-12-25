@@ -698,6 +698,8 @@ struct CatalogView: View {
             } else {
                 NavigationLink(value: r) {
                     ThreadCard(thread: t, visited: visited(t), thumb: CGFloat(thumbSize) * 0.75)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
