@@ -57,7 +57,7 @@ struct PostView: View {
     private var hasSpoiler: Bool { post.html.contains("spoiler") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: appearance.metrics.postSpacing(readingDensity: density)) {
+        VStack(alignment: .leading, spacing: appearance.style == .modern ? (density == 0 ? 5 : (density == 2 ? 12 : 8)) : appearance.metrics.postSpacing(readingDensity: density)) {
             HStack {
                 HStack(spacing: 6) {
                     Text("№ \(String(post.num))")
@@ -288,22 +288,26 @@ struct PostView: View {
                 }
             }
         }
-        .padding(appearance.metrics.postPadding(readingDensity: density))
+        .padding(appearance.style == .modern ? (density == 0 ? 7 : (density == 2 ? 14 : 10)) : appearance.metrics.postPadding(readingDensity: density))
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(appearance.palette.primaryText)
         .background {
             if appearance.style == .modern {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(uiColor: .secondarySystemBackground))
+            } else if appearance.style.isClassicBoardTheme {
+                appearance.palette.opPostSurface
+            } else {
                 RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
                     .fill(isOP ? appearance.palette.opPostSurface : appearance.palette.replyPostSurface)
-            } else {
-                isOP ? appearance.palette.opPostSurface : appearance.palette.replyPostSurface
             }
         }
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(appearance.palette.separator.opacity(appearance.style == .modern ? 0.8 : 0.9))
-                .frame(height: appearance.style == .modern ? 0.5 : 1)
-                .padding(.horizontal, appearance.style == .modern ? appearance.metrics.cardPadding : 0)
+            if appearance.style.isClassicBoardTheme {
+                Rectangle()
+                    .fill(appearance.palette.separator)
+                    .frame(height: 1)
+            }
         }
         .onChange(of: post.html) { _ in revealed = false }
         .onChange(of: post.files) { _ in inlineIdx = nil }
