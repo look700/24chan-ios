@@ -75,7 +75,7 @@ struct PostView: View {
                     if toMine {
                         Text("→ вам")
                             .font(.system(size: postMetadataFontSize, weight: .bold, design: appearance.resolvedFontFamily.fontDesign))
-                            .foregroundStyle(appearance.palette.accent)
+                            .foregroundStyle(appearance.style == .modern ? Color.purple : appearance.palette.accent)
                     }
                     if filtered {
                         Text("Скрыт фильтром")
