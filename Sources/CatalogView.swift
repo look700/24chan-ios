@@ -274,7 +274,17 @@ struct CatalogView: View {
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+        .background {
+            if appearance.style == .modern {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .fill(appearance.palette.surface)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if appearance.style != .modern {
+                Rectangle().fill(appearance.palette.separator).frame(height: 1)
+            }
+        }
         .contentShape(Rectangle())
     }
 
@@ -596,9 +606,10 @@ struct CatalogView: View {
                     }
                 } label: {
                     Image(systemName: "eye")
-                        .font(.caption.weight(.medium))
+                        .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
                         .foregroundStyle(appearance.palette.secondaryText)
-                        .frame(width: 26, height: 24)
+                        .frame(width: appearance.style == .modern ? 23 : 26,
+                               height: appearance.style == .modern ? 23 : 24)
                         .background {
                             if appearance.style == .modern {
                                 Circle().fill(appearance.palette.surface)
@@ -612,18 +623,20 @@ struct CatalogView: View {
                         store.hideThread(board: r.board, num: t.num)
                     } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
                 }
+                .padding(.top, appearance.style == .modern ? 2 : 0)
                 .padding(.trailing, appearance.style == .modern ? 2 : appearance.metrics.cardPadding)
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: appearance.style == .modern ? 4 : 8) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             store.toggleCollapsedThread(board: r.board, num: r.num)
                         }
                     } label: {
                         Image(systemName: "eye.slash")
-                            .font(.caption.weight(.medium))
+                            .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
                             .foregroundStyle(appearance.palette.secondaryText)
-                            .frame(width: 26, height: 24)
+                            .frame(width: appearance.style == .modern ? 23 : 26,
+                                   height: appearance.style == .modern ? 23 : 24)
                             .background {
                                 if appearance.style == .modern {
                                     Circle().fill(appearance.palette.surface)
@@ -642,9 +655,10 @@ struct CatalogView: View {
                         store.toggleBookmarkedThread(r)
                     } label: {
                         Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
-                            .font(.caption.weight(.medium))
+                            .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
                             .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.secondaryText)
-                            .frame(width: 26, height: 24)
+                            .frame(width: appearance.style == .modern ? 23 : 26,
+                                   height: appearance.style == .modern ? 23 : 24)
                             .background {
                                 if appearance.style == .modern {
                                     Circle().fill(appearance.palette.surface)
@@ -658,9 +672,10 @@ struct CatalogView: View {
                         offlineDownloads.request(r)
                     } label: {
                         Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .font(.caption.weight(.medium))
+                            .font(appearance.style == .modern ? .caption2.weight(.semibold) : .caption.weight(.medium))
                             .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
-                            .frame(width: 26, height: 24)
+                            .frame(width: appearance.style == .modern ? 23 : 26,
+                                   height: appearance.style == .modern ? 23 : 24)
                             .background {
                                 if appearance.style == .modern {
                                     Circle().fill(appearance.palette.surface)
@@ -671,6 +686,7 @@ struct CatalogView: View {
                     .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
                     .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                 }
+                        .padding(.top, appearance.style == .modern ? 2 : 0)
                 .padding(.trailing, appearance.style == .modern ? 2 : appearance.metrics.cardPadding)
             }
         }
@@ -862,14 +878,17 @@ struct ThreadCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: appearance.metrics.postSpacing(readingDensity: 1)) {
-            // Номер треда занимает ту же строку метаданных, что и номер OP-поста.
-            HStack {
-                Text("№ \(thread.num)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(appearance.palette.secondaryText)
-                Spacer(minLength: 0)
+            if isModern {
+                Color.clear.frame(height: 25)
+            } else {
+                HStack {
+                    Text("№ \(thread.num)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(appearance.palette.secondaryText)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 24)
             }
-            .frame(height: 24)
 
             if !thread.subject.isEmpty {
                 Text(thread.subject)
@@ -912,6 +931,11 @@ struct ThreadCard: View {
                         .accessibilityLabel("Тред просмотрен")
                 }
                 Spacer(minLength: 4)
+                if isModern {
+                    Text("№ \(thread.num)")
+                        .font(.caption.monospacedDigit())
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
             .font(.caption)
             .lineLimit(1)
