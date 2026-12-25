@@ -205,10 +205,10 @@ struct RootView: View {
                     // inside that stack so SwiftUI updates the actual hosting toolbar
                     // on both the legacy and the newer system tab-bar implementations.
                     .toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
-                    .toolbarBackground(readerAppearance.palette.barSurface, for: .tabBar)
+                    .toolbarBackground(readerAppearance.style == .modern ? AnyShapeStyle(.bar) : AnyShapeStyle(readerAppearance.palette.barSurface), for: .tabBar)
                     .toolbarBackground(.visible, for: .tabBar)
                     .toolbarColorScheme(readerAppearance.colorScheme, for: .tabBar)
-                    .toolbarBackground(readerAppearance.palette.barSurface, for: .navigationBar)
+                    .toolbarBackground(readerAppearance.style == .modern ? AnyShapeStyle(.bar) : AnyShapeStyle(readerAppearance.palette.barSurface), for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbarColorScheme(readerAppearance.colorScheme, for: .navigationBar)
                     .environment(\.isActiveAppTab, selectedTab == tab)
