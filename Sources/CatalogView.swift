@@ -546,11 +546,12 @@ struct CatalogView: View {
     private func listView(threads: [CatalogThread]) -> some View {
         Group {
             if appearance.style == .modern {
-                // Возвращаем исходный нативный List и его системные insetGrouped
-                // отступы/фон — именно так каталог выглядел до внедрения тем.
+                // Точная системная конфигурация каталога Modern до внедрения тем.
                 List(threads) { thread in
                     modernCatalogRow(thread)
                 }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
                 .background(Color(uiColor: .systemGroupedBackground))
                 .readableWidth()
                 .background(TabBarAutoHide(suspended: !isActiveAppTab))

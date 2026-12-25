@@ -105,44 +105,6 @@ struct PostView: View {
                 }
             }
             .foregroundStyle(appearance.palette.secondaryText)
-            .contextMenu {
-                if appearance.style != .modern, let reply = onReply {
-                    Button(action: reply) {
-                        Label("Ответить", systemImage: "arrowshape.turn.up.left")
-                    }
-                    if let onReplyWithQuote {
-                        Button(action: onReplyWithQuote) {
-                            Label("Ответить с цитатой", systemImage: "quote")
-                        }
-                    }
-                }
-                Button {
-                    let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\n")
-                    UIPasteboard.general.string = content
-                } label: {
-                    Label("Скопировать целиком", systemImage: "doc.on.doc")
-                }
-                Button { selectionRequested = true } label: {
-                    Label("Выбрать часть текста", systemImage: "text.cursor")
-                }
-                if !isOffline, !board.isEmpty,
-                   let url = API.shared.webURL(
-                       board: board,
-                       threadNum: threadNum > 0 ? threadNum : post.num,
-                       postNum: post.num
-                   ) {
-                    Button {
-                        UIPasteboard.general.url = url
-                    } label: {
-                        Label("Скопировать ссылку на пост", systemImage: "link")
-                    }
-                }
-                if filtered, let allowPost = onAllowPost {
-                    Button(action: allowPost) {
-                        Label("Не скрывать этот пост", systemImage: "eye")
-                    }
-                }
-            }
 
             if post.displayName != nil || post.trip != nil || post.posterID != nil || post.countryFlagEmoji != nil || post.countryName != nil || post.boardFlagCode != nil || (!isOffline && !PrivacyMode.isEnabled && post.iconPath != nil) || post.capcode != nil {
                 HStack(spacing: 6) {
