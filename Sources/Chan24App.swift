@@ -114,6 +114,14 @@ struct RootView: View {
             .tint(readerAppearance.palette.accent)
             .readerFontDesign(readerAppearance.resolvedFontFamily.fontDesign)
             .background(readerAppearance.palette.canvas.ignoresSafeArea())
+            // Reserve the custom tab bar at the root, after the themed background.
+            // This keeps the inset effective for every retained tab and nested
+            // NavigationStack, regardless of which appearance background is active.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if tabBarStyle == "custom" {
+                    bottomTabBar
+                }
+            }
             .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
             .preferredColorScheme(scheme)
             .transaction { transaction in
@@ -190,9 +198,6 @@ struct RootView: View {
             systemTabView
         } else {
             tabPages
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bottomTabBar
-                }
         }
     }
 
