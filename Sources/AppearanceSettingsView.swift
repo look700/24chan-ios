@@ -4,6 +4,7 @@ struct AppearanceSettingsView: View {
     @AppStorage("appearanceStyle") private var styleRaw = ReaderStyle.modern.rawValue
     @AppStorage("theme") private var theme = 0
     @AppStorage("appearanceFontFamily") private var fontFamilyRaw = ReaderFontFamily.styleDefault.rawValue
+    @AppStorage("appearanceLayoutDensity") private var layoutDensityRaw = ReaderLayoutDensity.styleDefault.rawValue
     @Environment(\.colorScheme) private var systemColorScheme
 
     private var selectedStyle: ReaderStyle {
@@ -12,6 +13,10 @@ struct AppearanceSettingsView: View {
 
     private var selectedFontFamily: ReaderFontFamily {
         ReaderFontFamily(rawValue: fontFamilyRaw) ?? .styleDefault
+    }
+
+    private var selectedLayoutDensity: ReaderLayoutDensity {
+        ReaderLayoutDensity(rawValue: layoutDensityRaw) ?? .styleDefault
     }
 
     private var previewColorScheme: ColorScheme {
@@ -56,6 +61,22 @@ struct AppearanceSettingsView: View {
                         Text("Тёмная").tag(2)
                     }
                     .pickerStyle(.segmented)
+                }
+                .appearanceCard(palette: palette)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionTitle("ПЛОТНОСТЬ И КОМПОНОВКА")
+                    Picker("Плотность интерфейса", selection: $layoutDensityRaw) {
+                        ForEach(ReaderLayoutDensity.allCases) { density in
+                            Text(density.title).tag(density.rawValue)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    Text(selectedLayoutDensity == .styleDefault
+                         ? "Используется компоновка, предусмотренная выбранным стилем."
+                         : "Переопределяет плотность карточек и расстояния между элементами, не меняя функции экранов.")
+                        .font(.footnote)
+                        .foregroundStyle(palette.secondaryText)
                 }
                 .appearanceCard(palette: palette)
 

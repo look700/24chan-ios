@@ -22,6 +22,7 @@ struct RootView: View {
     @AppStorage("theme") private var theme = 0
     @AppStorage("appearanceStyle") private var appearanceStyle = ReaderStyle.modern.rawValue
     @AppStorage("appearanceFontFamily") private var appearanceFontFamily = ReaderFontFamily.styleDefault.rawValue
+    @AppStorage("appearanceLayoutDensity") private var appearanceLayoutDensity = ReaderLayoutDensity.styleDefault.rawValue
     @AppStorage("fontStep") private var fontStep = 2
     @AppStorage("appLock") private var appLock = false
     @AppStorage("hideNSFW") private var hideNSFW = false
@@ -58,7 +59,8 @@ struct RootView: View {
         ReaderAppearance(
             style: ReaderStyle(rawValue: appearanceStyle) ?? .modern,
             colorScheme: scheme ?? systemColorScheme,
-            fontFamily: ReaderFontFamily(rawValue: appearanceFontFamily) ?? .styleDefault
+            fontFamily: ReaderFontFamily(rawValue: appearanceFontFamily) ?? .styleDefault,
+            layoutDensity: ReaderLayoutDensity(rawValue: appearanceLayoutDensity) ?? .styleDefault
         )
     }
 

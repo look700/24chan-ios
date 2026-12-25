@@ -56,7 +56,7 @@ struct PostView: View {
     private var hasSpoiler: Bool { post.html.contains("spoiler") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: density == 0 ? 5 : (density == 2 ? 12 : 8)) {
+        VStack(alignment: .leading, spacing: appearance.metrics.postSpacing(readingDensity: density)) {
             HStack {
                 HStack(spacing: 6) {
                     Text("№ \(String(post.num))")
@@ -64,22 +64,22 @@ struct PostView: View {
                     if isOP {
                         Text("# OP")
                             .font(.caption.bold())
-                            .foregroundStyle(Color.green)
+                            .foregroundStyle(appearance.palette.quote)
                     }
                     if mine {
                         Text("# Вы")
                             .font(.caption.bold())
-                            .foregroundStyle(Color.blue)
+                            .foregroundStyle(appearance.palette.link)
                     }
                     if toMine {
                         Text("→ вам")
                             .font(.caption.bold())
-                            .foregroundStyle(Color.purple)
+                            .foregroundStyle(appearance.palette.accent)
                     }
                     if filtered {
                         Text("Скрыт фильтром")
                             .font(.caption2.bold())
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(appearance.palette.secondaryText)
                     }
                 }
                 Spacer()
@@ -287,7 +287,7 @@ struct PostView: View {
                 }
             }
         }
-        .padding(density == 0 ? 7 : (density == 2 ? 14 : 10))
+        .padding(appearance.metrics.postPadding(readingDensity: density))
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(appearance.palette.primaryText)
         .background(

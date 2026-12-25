@@ -639,9 +639,9 @@ struct CatalogView: View {
     private func gridView(threads: [CatalogThread]) -> some View {
         ScrollView {
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
+                columns: Array(repeating: GridItem(.flexible(), spacing: appearance.metrics.catalogGridSpacing, alignment: .top),
                                count: min(max(catalogColumns, 2), 4)),
-                spacing: 14
+                spacing: appearance.metrics.catalogGridSpacing
             ) {
                 ForEach(threads) { t in
                     let r = ref(t)

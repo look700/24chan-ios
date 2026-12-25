@@ -643,7 +643,7 @@ struct ThreadView: View {
             .frame(maxWidth: .infinity, minHeight: 320)
         } else {
             ScrollView(showsIndicators: visiblePosts.count <= 25) {
-                LazyVStack(alignment: .leading, spacing: readingDensity == 0 ? 5 : (readingDensity == 2 ? 14 : 10)) {
+                LazyVStack(alignment: .leading, spacing: appearance.metrics.threadSpacing(readingDensity: readingDensity)) {
                     ForEach(visiblePosts) { post in
                         let idx = visiblePostPositions[post.num] ?? 0
                         PostView(

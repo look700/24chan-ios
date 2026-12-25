@@ -39,6 +39,14 @@ enum ReaderStyle: String, CaseIterable, Identifiable {
         default: return .system
         }
     }
+
+    var defaultLayoutDensity: ReaderLayoutDensity {
+        switch self {
+        case .dvach, .fourChan, .amoled, .terminal: return .compact
+        case .modern: return .standard
+        case .paper: return .spacious
+        }
+    }
 }
 
 enum ReaderFontFamily: String, CaseIterable, Identifiable {
@@ -70,23 +78,48 @@ enum ReaderFontFamily: String, CaseIterable, Identifiable {
     }
 }
 
+enum ReaderLayoutDensity: String, CaseIterable, Identifiable {
+    case styleDefault
+    case compact
+    case standard
+    case spacious
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .styleDefault: return "Как задумано в стиле"
+        case .compact: return "Компактная"
+        case .standard: return "Стандартная"
+        case .spacious: return "Свободная"
+        }
+    }
+}
+
 struct ReaderAppearance: Equatable {
     let style: ReaderStyle
     let colorScheme: ColorScheme
     let fontFamily: ReaderFontFamily
+    let layoutDensity: ReaderLayoutDensity
 
     init(
         style: ReaderStyle = .modern,
         colorScheme: ColorScheme = .light,
-        fontFamily: ReaderFontFamily = .styleDefault
+        fontFamily: ReaderFontFamily = .styleDefault,
+        layoutDensity: ReaderLayoutDensity = .styleDefault
     ) {
         self.style = style
         self.colorScheme = colorScheme
         self.fontFamily = fontFamily
+        self.layoutDensity = layoutDensity
     }
 
     var palette: ReaderPalette {
         ReaderPalette(style: style, colorScheme: colorScheme)
+    }
+
+    var metrics: ReaderLayoutMetrics {
+        ReaderLayoutMetrics(style: style, density: layoutDensity)
     }
 
     var resolvedFontFamily: ReaderFontFamily {
@@ -94,7 +127,51 @@ struct ReaderAppearance: Equatable {
     }
 
     var cacheKey: String {
-        "\(style.rawValue)|\(colorScheme == .dark ? "dark" : "light")|\(resolvedFontFamily.rawValue)"
+        "\(style.rawValue)|\(colorScheme == .dark ? "dark" : "light")|\(resolvedFontFamily.rawValue)|\(layoutDensity.rawValue)"
+    }
+}
+
+struct ReaderLayoutMetrics {
+    let cardPadding: CGFloat
+    let postElementSpacing: CGFloat
+    let threadPostSpacing: CGFloat
+    let catalogContentSpacing: CGFloat
+    let catalogGridSpacing: CGFloat
+
+    init(style: ReaderStyle, density: ReaderLayoutDensity) {
+        let resolved = density == .styleDefault ? style.defaultLayoutDensity : density
+        switch resolved {
+        case .styleDefault, .standard:
+            cardPadding = 10
+            postElementSpacing = 8
+            threadPostSpacing = 10
+            catalogContentSpacing = 7
+            catalogGridSpacing = 10
+        case .compact:
+            cardPadding = 7
+            postElementSpacing = 5
+            threadPostSpacing = 6
+            catalogContentSpacing = 4
+            catalogGridSpacing = 7
+        case .spacious:
+            cardPadding = 14
+            postElementSpacing = 11
+            threadPostSpacing = 14
+            catalogContentSpacing = 10
+            catalogGridSpacing = 14
+        }
+    }
+
+    func postPadding(readingDensity: Int) -> CGFloat {
+        max(5, cardPadding + (readingDensity == 0 ? -2 : readingDensity == 2 ? 3 : 0))
+    }
+
+    func postSpacing(readingDensity: Int) -> CGFloat {
+        max(3, postElementSpacing + (readingDensity == 0 ? -2 : readingDensity == 2 ? 3 : 0))
+    }
+
+    func threadSpacing(readingDensity: Int) -> CGFloat {
+        max(4, threadPostSpacing + (readingDensity == 0 ? -3 : readingDensity == 2 ? 4 : 0))
     }
 }
 
@@ -139,30 +216,32 @@ struct ReaderPalette {
             usesMaterialBar = true
 
         case .dvach:
+            // Тёплая нейтральная основа и контрастные блоки — отдельный
+            // визуальный язык Двача, не копия лавандовой палитры 4chan.
             if dark {
-                canvas = Color(hex: 0x151923)
-                surface = Color(hex: 0x202838)
-                opPostSurface = Color(hex: 0x222C3E)
-                replyPostSurface = Color(hex: 0x1D2636)
-                primaryText = Color(hex: 0xE9EDF6)
-                secondaryText = Color(hex: 0xAAB4C8)
-                separator = Color(hex: 0x3B4962)
-                accent = Color(hex: 0xAAB8F2)
-                link = Color(hex: 0xAAB8F2)
+                canvas = Color(hex: 0x191817)
+                surface = Color(hex: 0x282522)
+                opPostSurface = Color(hex: 0x302A25)
+                replyPostSurface = Color(hex: 0x25221F)
+                primaryText = Color(hex: 0xF0E9E1)
+                secondaryText = Color(hex: 0xB9AA9B)
+                separator = Color(hex: 0x51463C)
+                accent = Color(hex: 0xD69B73)
+                link = Color(hex: 0xD9A17A)
                 quote = Color(hex: 0x9CCB78)
-                barSurface = Color(hex: 0x202838)
+                barSurface = Color(hex: 0x282522)
             } else {
-                canvas = Color(hex: 0xEEF2FF)
-                surface = Color(hex: 0xD6DAF0)
-                opPostSurface = Color(hex: 0xD6DAF0)
-                replyPostSurface = Color(hex: 0xDCE0F2)
-                primaryText = Color(hex: 0x000000)
-                secondaryText = Color(hex: 0x55566A)
-                separator = Color(hex: 0xB7C5D9)
-                accent = Color(hex: 0x34345C)
-                link = Color(hex: 0x34345C)
+                canvas = Color(hex: 0xF0E9E1)
+                surface = Color(hex: 0xE8DED3)
+                opPostSurface = Color(hex: 0xF3E8DC)
+                replyPostSurface = Color(hex: 0xEAE0D6)
+                primaryText = Color(hex: 0x302820)
+                secondaryText = Color(hex: 0x786D63)
+                separator = Color(hex: 0xCFC1B2)
+                accent = Color(hex: 0x8A4936)
+                link = Color(hex: 0x8A4936)
                 quote = Color(hex: 0x789922)
-                barSurface = Color(hex: 0xD6DAF0)
+                barSurface = Color(hex: 0xE8DED3)
             }
             cardCornerRadius = 0
             borderWidth = 1
