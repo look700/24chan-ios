@@ -84,8 +84,6 @@ final class TabBarHideView: UIView {
         }
     }
     private var wasSuspended = false
-    private let popDelegate = PopGestureDelegate()
-    private weak var originalPopDelegate: UIGestureRecognizerDelegate?
 
     var hidesNavBar = false {
         didSet {
@@ -274,9 +272,7 @@ final class TabBarHideView: UIView {
         barHidden = hide
         ignoreUntil = Date().addingTimeInterval(0.6)
         if hidesNavBar {
-            navController?.setNavigationBarHidden(hide, animated: true)
-            // Сохраняем системный жест «назад», когда скрыта верхняя панель.
-            enablePopGesture(hide)
+            setNavigationBarVisuallyHidden(hide, animated: true)
         }
         if hidesTabBar { publishVisibility(hide) }
     }
@@ -286,8 +282,7 @@ final class TabBarHideView: UIView {
         barHidden = false
         if wasHidden && hidesTabBar { publishVisibility(false) }
         if hidesNavBar {
-            navController?.setNavigationBarHidden(false, animated: false)
-            enablePopGesture(false)
+            setNavigationBarVisuallyHidden(false, animated: false)
         }
     }
 
@@ -300,15 +295,20 @@ final class TabBarHideView: UIView {
         }
     }
 
-    private func enablePopGesture(_ on: Bool) {
-        guard let nav = navController, let g = nav.interactivePopGestureRecognizer else { return }
-        if on {
-            if g.delegate !== popDelegate { originalPopDelegate = g.delegate }
-            popDelegate.nav = nav
-            g.delegate = popDelegate
-            g.isEnabled = true
-        } else if g.delegate === popDelegate {
-            g.delegate = originalPopDelegate
+    /// Скрывает панель визуально, не меняя её место в layout и safe area.
+    private func setNavigationBarVisuallyHidden(_ hidden: Bool, animated: Bool) {
+        guard let bar = navController?.navigationBar else { return }
+        let height = max(bar.bounds.height, 1)
+        bar.isUserInteractionEnabled = !hidden
+        bar.accessibilityElementsHidden = hidden
+        let changes = {
+            bar.transform = hidden ? CGAffineTransform(translationX: 0, y: -(height + 2)) : .identity
+            bar.alpha = hidden ? 0 : 1
+        }
+        if animated {
+            UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut], animations: changes)
+        } else {
+            UIView.performWithoutAnimation(changes)
         }
     }
 }
