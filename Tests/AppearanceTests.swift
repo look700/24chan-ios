@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import Reader2ch
 
 final class AppearanceTests: XCTestCase {
@@ -18,9 +19,51 @@ final class AppearanceTests: XCTestCase {
         let light = ReaderAppearance(style: .dvach, colorScheme: .light, fontFamily: .styleDefault)
         let dark = ReaderAppearance(style: .dvach, colorScheme: .dark, fontFamily: .styleDefault)
         let serif = ReaderAppearance(style: .dvach, colorScheme: .light, fontFamily: .serif)
+        let compact = ReaderAppearance(style: .dvach, colorScheme: .light, layoutDensity: .compact)
+        let spacious = ReaderAppearance(style: .dvach, colorScheme: .light, layoutDensity: .spacious)
 
         XCTAssertNotEqual(light.cacheKey, dark.cacheKey)
         XCTAssertNotEqual(light.cacheKey, serif.cacheKey)
+        XCTAssertNotEqual(compact.cacheKey, spacious.cacheKey)
+    }
+
+    func testClassicBoardPalettesAreDistinct() {
+        let dvach = ReaderPalette(style: .dvach, colorScheme: .light)
+        let fourChan = ReaderPalette(style: .fourChan, colorScheme: .light)
+
+        XCTAssertFalse(UIColor(dvach.canvas).isEqual(UIColor(fourChan.canvas)))
+        XCTAssertFalse(UIColor(dvach.accent).isEqual(UIColor(fourChan.accent)))
+        XCTAssertFalse(UIColor(dvach.link).isEqual(UIColor(fourChan.link)))
+    }
+
+    func testStyleDefaultDensityIsDistinctAndUserCanOverrideIt() {
+        XCTAssertEqual(ReaderStyle.dvach.defaultLayoutDensity, .compact)
+        XCTAssertEqual(ReaderStyle.fourChan.defaultLayoutDensity, .compact)
+        XCTAssertEqual(ReaderStyle.modern.defaultLayoutDensity, .standard)
+        XCTAssertEqual(ReaderStyle.paper.defaultLayoutDensity, .spacious)
+
+        let paperDefault = ReaderLayoutMetrics(style: .paper, density: .styleDefault)
+        let paperCompact = ReaderLayoutMetrics(style: .paper, density: .compact)
+        XCTAssertEqual(paperDefault.cardPadding, 14)
+        XCTAssertEqual(paperCompact.cardPadding, 7)
+        XCTAssertLessThan(paperCompact.catalogGridSpacing, paperDefault.catalogGridSpacing)
+    }
+
+    func testDensityKeepsBothBottomPanelsAtStableHeight() {
+        let compact = ReaderLayoutMetrics(style: .terminal, density: .compact)
+        let standard = ReaderLayoutMetrics(style: .modern, density: .standard)
+        let spacious = ReaderLayoutMetrics(style: .paper, density: .spacious)
+
+        XCTAssertEqual(compact.tabBarHeight, standard.tabBarHeight)
+        XCTAssertEqual(standard.tabBarHeight, spacious.tabBarHeight)
+    }
+
+    func testReadingDensityStillOverridesStyleSpacing() {
+        let metrics = ReaderLayoutMetrics(style: .modern, density: .standard)
+
+        XCTAssertLessThan(metrics.postPadding(readingDensity: 0), metrics.postPadding(readingDensity: 1))
+        XCTAssertGreaterThan(metrics.postPadding(readingDensity: 2), metrics.postPadding(readingDensity: 1))
+        XCTAssertLessThan(metrics.threadSpacing(readingDensity: 0), metrics.threadSpacing(readingDensity: 2))
     }
 
     func testAppearanceResolvesStyleDefaultFont() {
