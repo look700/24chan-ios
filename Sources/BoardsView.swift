@@ -239,7 +239,7 @@ struct BoardsView: View {
             }
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
             .combinedCatalogNavigationDestinations()
-            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .chan24TabReselected)) { notification in
                 guard notification.object as? String == AppTab.boards.rawValue else { return }
                 navigationPath = NavigationPath()
                 search = ""

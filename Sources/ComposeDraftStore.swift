@@ -112,7 +112,7 @@ actor ComposeDraftStore {
             ).first else {
                 throw ComposeDraftStoreError.fileWrite("Не найден каталог приложения")
             }
-            root = base.appendingPathComponent("Reader2chDrafts", isDirectory: true)
+            root = base.appendingPathComponent("24chanDrafts", isDirectory: true)
         }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: nil)
         // Черновики исключены из iCloud/iTunes backup: индекс и вложения

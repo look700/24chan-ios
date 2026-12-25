@@ -118,7 +118,7 @@ struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 /// Избранное, история, скрытые слова и треды. Хранится в UserDefaults.
 final class AppStore: ObservableObject {
     static let shared = AppStore()
-    private static let persistenceQueue = DispatchQueue(label: "app.reader2ch.store-persistence", qos: .utility)
+    private static let persistenceQueue = DispatchQueue(label: "app.chan24.store-persistence", qos: .utility)
 
     // Индексы часто запрашиваются из ячеек SwiftUI. Перестраиваем их только
     // при изменении исходных списков, а не выполняем линейный поиск на каждый render.

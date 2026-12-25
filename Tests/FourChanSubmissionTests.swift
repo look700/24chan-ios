@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import Reader2ch
+@testable import Chan24
 
 final class FourChanSubmissionTests: XCTestCase {
     func testReplyRequiresNewPostFragment() throws {

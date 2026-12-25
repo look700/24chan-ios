@@ -127,7 +127,7 @@ struct FavoritesView: View {
             }
             .navigationDestination(for: ThreadRef.self) { ThreadView(ref: $0) }
             .combinedCatalogNavigationDestinations()
-            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .chan24TabReselected)) { notification in
                 guard notification.object as? String == AppTab.favorites.rawValue else { return }
                 navigationPath = NavigationPath()
             }

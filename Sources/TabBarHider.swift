@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 extension Notification.Name {
-    static let reader2chTabBarVisibilityChanged = Notification.Name("Reader2ch.TabBarVisibilityChanged")
-    static let reader2chTabReselected = Notification.Name("Reader2ch.TabReselected")
+    static let chan24TabBarVisibilityChanged = Notification.Name("Chan24.TabBarVisibilityChanged")
+    static let chan24TabReselected = Notification.Name("Chan24.TabReselected")
 }
 
 private struct ReaderTabBarAutoHideEnabledKey: EnvironmentKey {
@@ -294,7 +294,7 @@ final class TabBarHideView: UIView {
     private func publishVisibility(_ hidden: Bool) {
         DispatchQueue.main.async {
             NotificationCenter.default.post(
-                name: .reader2chTabBarVisibilityChanged,
+                name: .chan24TabBarVisibilityChanged,
                 object: hidden
             )
         }

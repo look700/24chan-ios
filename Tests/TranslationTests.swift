@@ -1,5 +1,5 @@
 import XCTest
-@testable import Reader2ch
+@testable import Chan24
 
 final class TranslationTests: XCTestCase {
     func testAnchorWithSingleQuotedHrefAndNestedFormattingIsPreserved() {

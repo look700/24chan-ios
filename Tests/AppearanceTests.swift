@@ -1,7 +1,7 @@
 import XCTest
 import UIKit
 import SwiftUI
-@testable import Reader2ch
+@testable import Chan24
 
 final class AppearanceTests: XCTestCase {
     func testSixBuiltInStylesAreAvailable() {

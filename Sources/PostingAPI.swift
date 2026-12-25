@@ -332,7 +332,7 @@ enum PostingAPI {
         }
 
         cleanupAbandonedUploadBodies()
-        let boundary = "----Reader2ch" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let boundary = "----24chan" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         var body = Data()
         func add(_ field: String, _ value: String) {
             body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -375,7 +375,7 @@ enum PostingAPI {
         // Multipart-тело временно держим на диске: при отправке больших видео
         // URLSession не должен удерживать вторую полную копию всех вложений в памяти.
         let uploadURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-post-\(UUID().uuidString).body")
+            .appendingPathComponent("24chan-post-\(UUID().uuidString).body")
         do {
             try body.write(to: uploadURL, options: .atomic)
         } catch {
@@ -430,7 +430,7 @@ enum PostingAPI {
             includingPropertiesForKeys: [.contentModificationDateKey]
         ) else { return }
         let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
-        for file in files where file.lastPathComponent.hasPrefix("reader2ch-post-")
+        for file in files where file.lastPathComponent.hasPrefix("24chan-post-")
             && file.pathExtension == "body" {
             guard let values = try? file.resourceValues(forKeys: [.contentModificationDateKey]),
                   let modified = values.contentModificationDate,

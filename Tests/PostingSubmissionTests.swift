@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import Reader2ch
+@testable import Chan24
 
 final class PostingSubmissionTests: XCTestCase {
     private func response(status: Int = 200, host: String = "2ch.su") throws -> HTTPURLResponse {

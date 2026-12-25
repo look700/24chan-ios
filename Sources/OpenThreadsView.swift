@@ -311,7 +311,7 @@ struct OpenThreadsView: View {
                 Text("Название должно быть непустым и уникальным.")
             }
             .appDestinations()
-            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .chan24TabReselected)) { notification in
                 guard notification.object as? String == AppTab.bookmarks.rawValue else { return }
                 navigationPath = NavigationPath()
             }

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import Reader2ch
+@testable import Chan24
 
 final class FourChanDraftStoreTests: XCTestCase {
     func testDraftRoundTripsAndClearRemovesOnlyItsEntry() {

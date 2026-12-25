@@ -1,5 +1,5 @@
 import XCTest
-@testable import Reader2ch
+@testable import Chan24
 
 final class DiskCacheTests: XCTestCase {
     func testPruningIsDeferredUntilBatchThreshold() {
@@ -24,7 +24,7 @@ final class DiskCacheTests: XCTestCase {
     func testWriteFilePreservesSourceByDefault() throws {
         let key = "saved-media-copy-test-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-source-\(UUID().uuidString).tmp")
+            .appendingPathComponent("24chan-source-\(UUID().uuidString).tmp")
         let payload = Data("source-must-remain-available".utf8)
         try payload.write(to: source)
         defer {
@@ -42,8 +42,8 @@ final class DiskCacheTests: XCTestCase {
     func testWriteFileStoresDownloadedFileInCache() throws {
         let key = "disk-cache-test-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-\(UUID().uuidString).tmp")
-        let payload = Data("reader2ch-cache-test".utf8)
+            .appendingPathComponent("24chan-\(UUID().uuidString).tmp")
+        let payload = Data("24chan-cache-test".utf8)
         try payload.write(to: source)
         defer {
             try? FileManager.default.removeItem(at: source)
@@ -172,7 +172,7 @@ final class DiskCacheTests: XCTestCase {
     func testWriteFileRejectsEmptySource() throws {
         let key = "disk-cache-empty-source-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-empty-\(UUID().uuidString).tmp")
+            .appendingPathComponent("24chan-empty-\(UUID().uuidString).tmp")
         XCTAssertTrue(FileManager.default.createFile(atPath: source.path, contents: Data()))
         defer {
             try? FileManager.default.removeItem(at: source)
@@ -186,7 +186,7 @@ final class DiskCacheTests: XCTestCase {
     func testWriteFileReplacesExistingEmptyCacheEntry() throws {
         let key = "disk-cache-empty-replace-\(UUID().uuidString)"
         let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-valid-\(UUID().uuidString).tmp")
+            .appendingPathComponent("24chan-valid-\(UUID().uuidString).tmp")
         let payload = Data("valid-media-payload".utf8)
         try payload.write(to: source)
         defer {

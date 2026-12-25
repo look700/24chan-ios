@@ -58,7 +58,7 @@ final class OpenThreadStore: ObservableObject {
     private let storageKey = "openThreadTabs"
     private let maximumTabs = 30
     private static let persistenceQueue = DispatchQueue(
-        label: "app.reader2ch.open-threads-persistence",
+        label: "app.chan24.open-threads-persistence",
         qos: .utility
     )
 

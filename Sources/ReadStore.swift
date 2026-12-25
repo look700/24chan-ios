@@ -4,7 +4,7 @@ final class ReadStore {
     static let shared = ReadStore()
 
     private static let persistenceQueue = DispatchQueue(
-        label: "app.reader2ch.read-progress-persistence",
+        label: "app.chan24.read-progress-persistence",
         qos: .utility
     )
     // Доступ к persistedGeneration происходит только внутри persistenceQueue.

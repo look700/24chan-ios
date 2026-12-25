@@ -32,7 +32,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.24chan.client
-        PRODUCT_MODULE_NAME: Reader2ch
+        PRODUCT_MODULE_NAME: Chan24
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   24chanTests:
@@ -45,7 +45,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.24chan.client.tests
-        PRODUCT_MODULE_NAME: Reader2chTests
+        PRODUCT_MODULE_NAME: Chan24Tests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:

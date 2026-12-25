@@ -148,7 +148,7 @@ struct HistoryView: View {
             .onChange(of: showHistorySection) { _ in normalizeSection() }
             .onChange(of: showMyPostsSection) { _ in normalizeSection() }
             .onChange(of: showRepliesSection) { _ in normalizeSection() }
-            .onReceive(NotificationCenter.default.publisher(for: .reader2chTabReselected)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .chan24TabReselected)) { notification in
                 guard notification.object as? String == AppTab.history.rawValue else { return }
                 navigationPath = NavigationPath()
             }

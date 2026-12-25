@@ -43,14 +43,14 @@ enum DiskCache {
 
     private static let cacheRoot: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("reader2ch", isDirectory: true)
+        let dir = base.appendingPathComponent("24chan", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
 
     private static let offlineRoot: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("reader2ch/Offline", isDirectory: true)
+        return base.appendingPathComponent("24chan/Offline", isDirectory: true)
     }()
 
     /// Вызывается и после очистки: заново созданная папка тоже должна быть

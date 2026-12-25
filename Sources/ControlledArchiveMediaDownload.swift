@@ -171,7 +171,7 @@ final class ControlledArchiveMediaDownload: NSObject, URLSessionDownloadDelegate
             return
         }
         let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reader2ch-archive-\(UUID().uuidString)")
+            .appendingPathComponent("24chan-archive-\(UUID().uuidString)")
         do {
             try FileManager.default.moveItem(at: location, to: destination)
             lock.lock()

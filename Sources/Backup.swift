@@ -48,7 +48,7 @@ enum Backup {
         guard data.count <= maximumImportSize,
               let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
               let root = obj as? [String: Any],
-              ["24chan", "Reader2ch"].contains(root["app"] as? String ?? ""),
+              ["24chan"].contains(root["app"] as? String ?? ""),
               (root["format"] as? Int) == 1,
               let values = root["values"] as? [String: Any],
               values.count <= maximumValueCount else { return nil }

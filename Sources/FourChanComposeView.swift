@@ -356,7 +356,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let contentController = WKUserContentController()
-        contentController.add(context.coordinator, name: "reader2chFourChan")
+        contentController.add(context.coordinator, name: "chan24FourChan")
         contentController.addUserScript(WKUserScript(
             source: Coordinator.draftObserverScript,
             injectionTime: .atDocumentEnd,
@@ -383,7 +383,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         NotificationCenter.default.removeObserver(coordinator)
         webView.stopLoading()
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "reader2chFourChan")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "chan24FourChan")
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
     }
@@ -391,8 +391,8 @@ private struct FourChanPostingWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         static let draftObserverScript = #"""
         (() => {
-          if (window.__reader2chFourChanObserver) return;
-          window.__reader2chFourChanObserver = true;
+          if (window.__chan24FourChanObserver) return;
+          window.__chan24FourChanObserver = true;
           const selectors = 'textarea[name="com"], textarea#com, input[name="name"], input[name="sub"]';
           const report = () => {
             const comment = document.querySelector('textarea[name="com"], textarea#com');
@@ -404,7 +404,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 size: file.size
               })));
             const maxLength = comment && comment.maxLength > 0 ? comment.maxLength : null;
-            window.webkit.messageHandlers.reader2chFourChan.postMessage({
+            window.webkit.messageHandlers.chan24FourChan.postMessage({
               text: comment ? comment.value : '',
               name: name ? name.value : '',
               subject: subject ? subject.value : '',
@@ -593,7 +593,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\(actionTitle)\"]"
             let script = """
             (() => {
-              if (window.__reader2chComposerOpened) return;
+              if (window.__chan24ComposerOpened) return;
               const visible = element => {
                 if (!element || !element.getClientRects().length) return false;
                 const style = window.getComputedStyle(element);
@@ -601,7 +601,7 @@ private struct FourChanPostingWebView: UIViewRepresentable {
               };
               const comment = document.querySelector('textarea[name="com"], textarea#com');
               if (visible(comment)) {
-                window.__reader2chComposerOpened = true;
+                window.__chan24ComposerOpened = true;
                 return;
               }
               const title = \(encodedTitle)[0];
@@ -613,16 +613,16 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                   .find(element => normalize(element.textContent || element.value) === title);
               };
               const open = () => {
-                if (window.__reader2chComposerOpened) return true;
+                if (window.__chan24ComposerOpened) return true;
                 const field = document.querySelector('textarea[name="com"], textarea#com');
                 if (visible(field)) {
-                  window.__reader2chComposerOpened = true;
+                  window.__chan24ComposerOpened = true;
                   return true;
                 }
                 const button = findButton();
                 if (!button) return false;
                 button.click();
-                window.__reader2chComposerOpened = true;
+                window.__chan24ComposerOpened = true;
                 return true;
               };
               if (open()) return;
@@ -657,9 +657,9 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 const field = document.querySelector('textarea[name="com"], textarea#com');
                 if (!field) {
                   complete = false;
-                } else if (field.dataset.reader2chPrefilled !== '1') {
+                } else if (field.dataset.chan24Prefilled !== '1') {
                   if (!field.value.trim() && initialText) field.value = initialText;
-                  field.dataset.reader2chPrefilled = '1';
+                  field.dataset.chan24Prefilled = '1';
                   field.dispatchEvent(new Event('input', { bubbles: true }));
                   field.dispatchEvent(new Event('change', { bubbles: true }));
                   if (initialText) field.focus();

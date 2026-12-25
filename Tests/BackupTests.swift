@@ -1,10 +1,23 @@
 import XCTest
-@testable import Reader2ch
+@testable import Chan24
 
 final class BackupTests: XCTestCase {
-    func testRestoreRejectsUnsupportedFormat() throws {
+
+    func testRestoreRejectsFormerApplicationIdentifier() throws {
         let payload: [String: Any] = [
             "app": "Reader2ch",
+            "format": 1,
+            "values": ["backup-validation-sentinel": "must-not-import"]
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: payload, format: .xml, options: 0)
+
+        XCTAssertNil(Backup.restore(data))
+        XCTAssertNil(UserDefaults.standard.object(forKey: "backup-validation-sentinel"))
+    }
+
+    func testRestoreRejectsUnsupportedFormat() throws {
+        let payload: [String: Any] = [
+            "app": "24chan",
             "format": 99,
             "values": ["backup-validation-sentinel": "must-not-import"]
         ]
@@ -16,7 +29,7 @@ final class BackupTests: XCTestCase {
 
     func testRestoreRejectsMissingFormatVersion() throws {
         let payload: [String: Any] = [
-            "app": "Reader2ch",
+            "app": "24chan",
             "values": ["backup-validation-sentinel": "must-not-import"]
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: payload, format: .xml, options: 0)
@@ -49,7 +62,7 @@ final class BackupTests: XCTestCase {
             ThreadCollection(id: "two", name: "Вторая", threads: [])
         ]
         let payload: [String: Any] = [
-            "app": "Reader2ch",
+            "app": "24chan",
             "format": 1,
             "values": ["threadCollections": try JSONEncoder().encode(collections)]
         ]

@@ -4,8 +4,6 @@ import AVFoundation
 @main
 struct Reader2chApp: App {
     init() {
-        // Миграция старой настройки: приложение теперь работает только с 2ch.su.
-        UserDefaults.standard.removeObject(forKey: "host")
         // Звук видео должен играть даже при выключенном беззвучном режиме
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         PrivacyShield.install()

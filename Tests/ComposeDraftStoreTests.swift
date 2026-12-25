@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import Reader2ch
+@testable import Chan24
 
 final class ComposeDraftStoreTests: XCTestCase {
     private func makeStore() throws -> (ComposeDraftStore, UserDefaults, URL, String) {
