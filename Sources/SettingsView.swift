@@ -629,6 +629,7 @@ struct SettingsView: View {
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
     @AppStorage("tabBarStyle") private var tabBarStyle = "system"
     @AppStorage("autoHideTabBar") private var autoHideTabBar = true
+    @AppStorage("hideTopBar") private var hideTopBar = true
     @State private var navigationPath = NavigationPath()
     @State private var settingsSearch = ""
 
@@ -672,6 +673,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Toggle("Автоматически скрывать нижнюю панель", isOn: $autoHideTabBar)
+                    Toggle("Автоматически скрывать верхнюю панель в тредах", isOn: $hideTopBar)
                     if tabBarStyle == "custom" {
                         Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
                     } else {
@@ -694,7 +696,7 @@ struct SettingsView: View {
                 } header: {
                     Label("Навигация", systemImage: "square.grid.2x2")
                 } footer: {
-                    Text("Порядок и скрытие вкладок общие для обоих вариантов. Автоскрытие можно включить или выключить для обеих панелей. Системная панель iOS — рекомендуемый и более стабильный вариант.")
+                    Text("Здесь включается автоскрытие верхней панели в тредах и нижней панели приложения. Для нижней панели настройка общая для системного и пользовательского вариантов. Системная панель iOS — рекомендуемый и более стабильный вариант.")
                 }
 
                 Section {
