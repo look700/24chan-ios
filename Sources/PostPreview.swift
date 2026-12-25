@@ -10,6 +10,7 @@ struct PostPreviewView: View {
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage("postFontSize") private var postFontSize = 17.0
+    @AppStorage("postMetadataFontSize") private var postMetadataFontSize = 12.0
     @AppStorage("lightFont") private var lightFont = false
     @ScaledMetric(relativeTo: .body) private var bodyScale = 17.0
     @State private var revealed = false
@@ -23,12 +24,12 @@ struct PostPreviewView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("№ — ")
-                            .font(.caption.monospacedDigit())
+                            .font(.system(size: postMetadataFontSize, design: appearance.resolvedFontFamily.fontDesign).monospacedDigit())
                         Text("# Вы")
-                            .font(.caption.bold())
+                            .font(.system(size: postMetadataFontSize, weight: .bold, design: appearance.resolvedFontFamily.fontDesign))
                             .foregroundStyle(appearance.palette.accent)
                         Spacer()
-                        Text("сейчас").font(.caption)
+                        Text("сейчас").font(.system(size: postMetadataFontSize, design: appearance.resolvedFontFamily.fontDesign))
                     }
                     .foregroundStyle(appearance.palette.secondaryText)
 

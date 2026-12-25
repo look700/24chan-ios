@@ -26,6 +26,7 @@ struct PostView: View {
     var onAllowPost: (() -> Void)? = nil
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @AppStorage("postFontSize") private var postFontSize = 17.0
+    @AppStorage("postMetadataFontSize") private var postMetadataFontSize = 12.0
     @AppStorage("lightFont") private var lightFont = false
     @AppStorage("disableMedia") private var disableMedia = false
     @AppStorage("showReactions") private var showReactions = true
@@ -60,20 +61,20 @@ struct PostView: View {
             HStack {
                 HStack(spacing: 6) {
                     Text("№ \(String(post.num))")
-                        .font(.caption.monospacedDigit())
+                        .font(.system(size: postMetadataFontSize, design: appearance.resolvedFontFamily.fontDesign).monospacedDigit())
                     if isOP {
                         Text("# OP")
-                            .font(.caption.bold())
+                            .font(.system(size: postMetadataFontSize, weight: .bold, design: appearance.resolvedFontFamily.fontDesign))
                             .foregroundStyle(appearance.palette.quote)
                     }
                     if mine {
                         Text("# Вы")
-                            .font(.caption.bold())
+                            .font(.system(size: postMetadataFontSize, weight: .bold, design: appearance.resolvedFontFamily.fontDesign))
                             .foregroundStyle(appearance.palette.link)
                     }
                     if toMine {
                         Text("→ вам")
-                            .font(.caption.bold())
+                            .font(.system(size: postMetadataFontSize, weight: .bold, design: appearance.resolvedFontFamily.fontDesign))
                             .foregroundStyle(appearance.palette.accent)
                     }
                     if filtered {
@@ -85,7 +86,7 @@ struct PostView: View {
                 Spacer()
                 if density != 0 {
                     Text(post.dateText)
-                        .font(.caption)
+                        .font(.system(size: postMetadataFontSize, design: appearance.resolvedFontFamily.fontDesign))
                 }
                 if let reply = onReply {
                     Button { showReplyOptions = true } label: {
@@ -157,7 +158,7 @@ struct PostView: View {
                                 .accessibilityLabel(post.boardFlagName ?? "Флаг доски")
                         } else {
                             Text(post.boardFlagName ?? boardFlagCode)
-                                .font(.caption2)
+                                .font(.system(size: postMetadataFontSize * 0.85, design: appearance.resolvedFontFamily.fontDesign))
                         }
                     }
                     if !isOffline, !PrivacyMode.isEnabled, post.flagPath == nil, let iconPath = post.iconPath, let iconURL = API.shared.url(iconPath) {
@@ -178,7 +179,7 @@ struct PostView: View {
                         Text(capcode.replacingOccurrences(of: "_", with: " ").capitalized).fontWeight(.semibold)
                     }
                 }
-                .font(.caption.weight(.medium))
+                .font(.system(size: postMetadataFontSize, weight: .medium, design: appearance.resolvedFontFamily.fontDesign))
                 .foregroundStyle(appearance.palette.secondaryText)
             }
 
@@ -253,7 +254,7 @@ struct PostView: View {
             if !post.plain.isEmpty && !mediaOnly {
                 if translated != nil {
                     Text("перевод")
-                        .font(.caption2)
+                        .font(.system(size: postMetadataFontSize * 0.85, design: appearance.resolvedFontFamily.fontDesign))
                         .foregroundStyle(appearance.palette.secondaryText)
                 }
                 SelectableText(
@@ -308,6 +309,7 @@ struct PostView: View {
 /// Выбранная сторона хранится локально лишь как защита от повторного нажатия.
 private struct PostReactions: View {
     @Environment(\.readerAppearance) private var appearance
+    @AppStorage("postMetadataFontSize") private var postMetadataFontSize = 12.0
     let board: String
     let post: Post
     @State private var likes: Int
@@ -348,7 +350,7 @@ private struct PostReactions: View {
                 Image(systemName: symbol)
                 Text(count.formatted()).monospacedDigit()
             }
-            .font(.caption.weight(.medium))
+            .font(.system(size: postMetadataFontSize, weight: .medium, design: appearance.resolvedFontFamily.fontDesign))
             .foregroundStyle(voted == side ? tint : appearance.palette.secondaryText)
             .contentTransition(.numericText())
         }

@@ -7,6 +7,7 @@ struct AppearanceSettingsView: View {
     @AppStorage("appearanceLayoutDensity") private var layoutDensityRaw = ReaderLayoutDensity.styleDefault.rawValue
     @AppStorage("fontStep") private var fontStep = 2
     @AppStorage("postFontSize") private var postFontSize = 17.0
+    @AppStorage("postMetadataFontSize") private var postMetadataFontSize = 12.0
     @AppStorage("lightFont") private var lightFont = false
     @AppStorage("relativeTime") private var relativeTime = false
     @AppStorage("dateUS") private var dateUS = false
@@ -128,6 +129,14 @@ struct AppearanceSettingsView: View {
                                 .foregroundStyle(palette.secondaryText)
                         }
                         Slider(value: $postFontSize, in: 12...26, step: 1)
+                        HStack {
+                            Text("Размер метаданных постов")
+                            Spacer()
+                            Text("\(Int(postMetadataFontSize)) pt")
+                                .monospacedDigit()
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        Slider(value: $postMetadataFontSize, in: 9...16, step: 1)
                         Text("Пример текста поста с выбранным размером и насыщенностью.")
                             .font(.system(
                                 size: CGFloat(postFontSize) * bodyScale / 17,
