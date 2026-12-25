@@ -95,7 +95,7 @@ struct PostView: View {
                             .padding(.leading, 6)
                     }
                     .buttonStyle(.plain)
-                    .confirmationDialog("Ответить на пост №\\(post.num)", isPresented: $showReplyOptions, titleVisibility: .visible) {
+                    .confirmationDialog("Ответить на пост №\(post.num)", isPresented: $showReplyOptions, titleVisibility: .visible) {
                         Button("Ответить") { reply() }
                         if let onReplyWithQuote {
                             Button("Ответить с цитатой") { onReplyWithQuote() }
