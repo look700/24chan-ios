@@ -268,7 +268,7 @@ private struct SettingsCategoryView: View {
                     LabeledContent("Адрес", value: "2ch.su")
                     Label("Используется единственный рабочий адрес сайта.", systemImage: "lock.fill")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 } header: {
                     Label("Сайт", systemImage: "globe")
                 }
@@ -297,7 +297,7 @@ private struct SettingsCategoryView: View {
                     LabeledContent("Версия кода", value: BuildStamp.commit)
                     Text("Неофициальный клиент. Не связан с администрацией сайтов.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 } header: {
                     Label("О приложении", systemImage: "info.circle")
                 }
@@ -305,7 +305,7 @@ private struct SettingsCategoryView: View {
                 Section {
                     Text("Кнопка «Сохранить медиа в Файлы» в треде сохраняет вложения в папку приложения. Её видно в приложении «Файлы» → «На iPhone» → «\(AppInfo.name)».")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 } header: {
                     Label("Файлы", systemImage: "folder")
                 }
@@ -394,11 +394,11 @@ private struct SettingsCategoryView: View {
                             systemImage: fourChanHasWebsiteData ? "checkmark.circle" : "circle"
                         )
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                     } else if isCheckingFourChanSession {
                         Label("Проверяю данные сайта…", systemImage: "hourglass")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                     }
                     Button("Проверить состояние сессии") { refreshFourChanSessionStatus() }
                         .disabled(isCheckingFourChanSession)
@@ -414,7 +414,7 @@ private struct SettingsCategoryView: View {
                     }
                     Text("Форма, CAPTCHA и вложения работают через официальный сайт внутри приложения. Cookies сохраняются между открытиями. Имя подставляется только в пустое поле или вместо Anonymous. Введённое имя запоминается отдельно для каждой доски. Текст, тема и имя черновика сохраняются отдельно для каждой доски и треда; вложения и CAPTCHA не сохраняются.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 } header: {
                     Label("4chan", systemImage: "globe")
                 } footer: {
@@ -646,12 +646,12 @@ struct SettingsView: View {
                         if #available(iOS 18.0, *) {
                             Text("На iOS 18 и новее повторное нажатие системной вкладки возвращает вложенную навигацию к корню штатными средствами системы.")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                         } else {
                             Toggle("Повторное нажатие вкладки возвращает к началу", isOn: $reselectTabReturnsToRoot)
                             Text("На iOS 16–17 это поведение обрабатывается через привязку SwiftUI; его можно отключить переключателем выше.")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                         }
                     }
                     NavigationLink {
@@ -727,6 +727,8 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
             .background(appearance.palette.canvas)
             .navigationTitle("Настройки")
         .readerAutoHidesTabBar()
@@ -837,7 +839,7 @@ struct MediaLibrarySettingsView: View {
                         Text("Размер карточек")
                         Spacer()
                         Text("\(Int(gridSize)) pt")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .monospacedDigit()
                     }
                     Slider(value: $gridSize, in: 88...160, step: 8)
@@ -847,7 +849,7 @@ struct MediaLibrarySettingsView: View {
                         Text("Крупно")
                     }
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
                 }
                 Toggle("Показывать имена файлов", isOn: $showFileNames)
                 Toggle("Показывать доску и источник", isOn: $showSourceInfo)
@@ -956,13 +958,13 @@ struct TabOrderSettingsView: View {
                     HStack(spacing: 12) {
                         Image(systemName: tab.symbol)
                             .frame(width: 24)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         Text(tab.title)
                         Spacer()
                         if tab == .settings {
                             Text("Всегда доступна")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                         } else {
                             Toggle("Показывать вкладку \(tab.title)", isOn: Binding(
                                 get: { isVisible(tab) },

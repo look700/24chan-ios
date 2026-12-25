@@ -85,6 +85,7 @@ enum ImageCache {
 }
 
 struct RemoteImage: View {
+    @Environment(\.readerAppearance) private var appearance
     let url: URL?
     var contentMode: ContentMode = .fill
     var showsBackground: Bool = true
@@ -98,18 +99,18 @@ struct RemoteImage: View {
 
     var body: some View {
         ZStack {
-            if showsBackground { Color.gray.opacity(0.15) }
+            if showsBackground { appearance.palette.separator.opacity(0.15) }
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             } else if failed {
                 VStack(spacing: 4) {
-                    Image(systemName: "photo").foregroundStyle(.secondary)
+                    Image(systemName: "photo").foregroundStyle(appearance.palette.secondaryText)
                     if !allowsNetwork {
                         Text("Нет локальной копии")
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                     }
@@ -148,6 +149,7 @@ struct RemoteImage: View {
 
 /// Генерирует постер из уже скачанного видео. Не скачивает видео целиком ради миниатюры.
 struct LocalVideoThumbnail: View {
+    @Environment(\.readerAppearance) private var appearance
     let url: URL
     var fallbackURL: URL? = nil
     var allowsNetwork = false
@@ -157,7 +159,7 @@ struct LocalVideoThumbnail: View {
 
     var body: some View {
         ZStack {
-            Color.gray.opacity(0.15)
+            appearance.palette.surface
             if let image {
                 Image(uiImage: image)
                     .resizable()
@@ -172,7 +174,7 @@ struct LocalVideoThumbnail: View {
             } else {
                 Image(systemName: "play.rectangle")
                     .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
             }
         }
         .clipped()
@@ -232,6 +234,7 @@ struct LocalVideoThumbnail: View {
 
 /// Понятная заглушка для аудио и форматов, для которых нельзя получить постер.
 struct MediaFileThumbnailFallback: View {
+    @Environment(\.readerAppearance) private var appearance
     let file: MediaFile
 
     private var symbol: String {
@@ -245,20 +248,21 @@ struct MediaFileThumbnailFallback: View {
 
     var body: some View {
         ZStack {
-            Color.gray.opacity(0.15)
+            appearance.palette.surface
             VStack(spacing: 5) {
                 Image(systemName: symbol)
                     .font(.title2)
                 Text(file.ext.uppercased())
                     .font(.caption2.bold())
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(appearance.palette.secondaryText)
         }
     }
 }
 
 /// Общий визуальный стиль загрузки для изображений и видеоплееров.
 struct MediaLoadingPlaceholder: View {
+    @Environment(\.readerAppearance) private var appearance
     let title: String
     var compact = false
 
@@ -279,10 +283,13 @@ struct MediaLoadingPlaceholder: View {
         }
         .padding(compact ? 7 : 18)
         .frame(maxWidth: compact ? nil : 220)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 9 : 16))
+        .background(
+            compact ? appearance.palette.surface : Color.black.opacity(0.72),
+            in: RoundedRectangle(cornerRadius: compact ? appearance.palette.cardCornerRadius : 16)
+        )
         .overlay {
-            RoundedRectangle(cornerRadius: compact ? 9 : 16)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: compact ? appearance.palette.cardCornerRadius : 16)
+                .strokeBorder(compact ? appearance.palette.separator : Color.white.opacity(0.12), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
     }
