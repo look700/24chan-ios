@@ -106,6 +106,16 @@ struct PostView: View {
             }
             .foregroundStyle(appearance.palette.secondaryText)
             .contextMenu {
+                if appearance.style != .modern, let reply = onReply {
+                    Button(action: reply) {
+                        Label("Ответить", systemImage: "arrowshape.turn.up.left")
+                    }
+                    if let onReplyWithQuote {
+                        Button(action: onReplyWithQuote) {
+                            Label("Ответить с цитатой", systemImage: "quote")
+                        }
+                    }
+                }
                 Button {
                     let content = [post.subject, post.plain].filter { !$0.isEmpty }.joined(separator: "\n")
                     UIPasteboard.general.string = content
