@@ -3,9 +3,9 @@ import XCTest
 
 final class BackupTests: XCTestCase {
 
-    func testRestoreRejectsFormerApplicationIdentifier() throws {
+    func testRestoreRejectsForeignApplicationIdentifier() throws {
         let payload: [String: Any] = [
-            "app": "Reader2ch",
+            "app": "another.application",
             "format": 1,
             "values": ["backup-validation-sentinel": "must-not-import"]
         ]
