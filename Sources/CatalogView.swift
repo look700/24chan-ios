@@ -727,61 +727,24 @@ struct CatalogView: View {
                 .padding(.top, 2)
                 .padding(.trailing, appearance.metrics.cardPadding)
             } else {
-                HStack(spacing: 8) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            store.toggleCollapsedThread(board: r.board, num: r.num)
-                        }
-                    } label: {
-                        Image(systemName: "eye.slash")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(appearance.palette.secondaryText)
-                            .frame(width: 26, height: 26)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        store.toggleCollapsedThread(board: r.board, num: r.num)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Свернуть тред")
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            store.hideThread(board: r.board, num: t.num)
-                        } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
-                    }
-
-                    Button {
-                        store.toggleBookmarkedThread(r)
-                    } label: {
-                        Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.secondaryText)
-                            .frame(width: 26, height: 26)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
-
-                    Button {
-                        offlineDownloads.request(r)
-                    } label: {
-                        Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
-                            .frame(width: 26, height: 26)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
-                    .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
+                } label: {
+                    Image(systemName: "eye.slash")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(appearance.palette.secondaryText)
+                        .frame(width: 26, height: 26)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Свернуть тред")
                 .padding(.top, 2)
                 .padding(.trailing, appearance.metrics.cardPadding)
             }
         }
         .contextMenu {
-            Button {
-                store.toggleBookmarkedThread(r)
-            } label: {
-                Label(
-                    bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
-                    systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
-                )
-            }
+            threadContextMenuItems(t)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -801,6 +764,52 @@ struct CatalogView: View {
         }
         .padding(.horizontal, appearance.style.isClassicBoardTheme ? 0 : 6)
         .padding(.vertical, appearance.style.isClassicBoardTheme ? 0 : 6)
+    }
+
+    @ViewBuilder
+    private func threadContextMenuItems(_ thread: CatalogThread) -> some View {
+        let threadRef = ref(thread)
+        let isBookmarked = bookmarkedThreadIDs.contains("\(threadRef.board)/\(threadRef.num)")
+        let isDownloaded = offlineDownloads.isDownloaded(threadRef)
+
+        Button {
+            store.toggleBookmarkedThread(threadRef)
+        } label: {
+            Label(
+                isBookmarked ? "Убрать из закладок" : "Добавить в закладки",
+                systemImage: isBookmarked ? "bookmark.slash" : "bookmark"
+            )
+        }
+
+        Button {
+            offlineDownloads.request(threadRef)
+        } label: {
+            Label(
+                offlineDownloads.isPreparing(threadRef) ? "Подготавливаю загрузку…" :
+                    (isDownloaded ? "Обновить офлайн-копию" : "Скачать тред"),
+                systemImage: isDownloaded ? "arrow.clockwise.circle" : "arrow.down.circle"
+            )
+        }
+        .disabled(offlineDownloads.isActive(threadRef) || offlineDownloads.isPreparing(threadRef) || PrivacyMode.isEnabled)
+
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                store.toggleCollapsedThread(board: threadRef.board, num: threadRef.num)
+            }
+        } label: {
+            Label(
+                isCollapsed(thread) ? "Развернуть тред" : "Свернуть тред",
+                systemImage: isCollapsed(thread) ? "eye" : "eye.slash"
+            )
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            store.hideThread(board: threadRef.board, num: threadRef.num)
+        } label: {
+            Label("Скрыть тред", systemImage: "eye.slash")
+        }
     }
 
     private func gridView(threads: [CatalogThread]) -> some View {
@@ -856,7 +865,47 @@ struct CatalogView: View {
                             }
                             .padding(4)
                         } else {
-                            HStack(spacing: 3) {
+                            if appearance.style == .modern {
+                                HStack(spacing: 3) {
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            store.toggleCollapsedThread(board: r.board, num: t.num)
+                                        }
+                                    } label: {
+                                        Image(systemName: "eye.slash")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(appearance.palette.secondaryText)
+                                            .frame(width: 23, height: 23)
+                                            .background { Circle().fill(.regularMaterial) }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Свернуть тред")
+                                    Button {
+                                        store.toggleBookmarkedThread(r)
+                                    } label: {
+                                        Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.primaryText)
+                                            .frame(width: 23, height: 23)
+                                            .background { Circle().fill(.regularMaterial) }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
+                                    Button {
+                                        offlineDownloads.request(r)
+                                    } label: {
+                                        Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
+                                            .frame(width: 23, height: 23)
+                                            .background { Circle().fill(.regularMaterial) }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
+                                    .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
+                                }
+                                .padding(4)
+                            } else {
                                 Button {
                                     withAnimation(.easeInOut(duration: 0.2)) {
                                         store.toggleCollapsedThread(board: r.board, num: t.num)
@@ -866,62 +915,25 @@ struct CatalogView: View {
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(appearance.palette.secondaryText)
                                         .frame(width: 23, height: 23)
-                                        .background {
-                                        if appearance.style == .modern {
-                                            Circle().fill(.regularMaterial)
-                                        }
-                                    }
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Свернуть тред")
-                                .contextMenu {
-                                    Button(role: .destructive) {
-                                        store.hideThread(board: r.board, num: t.num)
-                                    } label: { Label("Скрыть тред совсем", systemImage: "eye.slash") }
-                                }
-                                Button {
-                                    store.toggleBookmarkedThread(r)
-                                } label: {
-                                    Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.primaryText)
-                                        .frame(width: 23, height: 23)
-                                        .background {
-                                        if appearance.style == .modern {
-                                            Circle().fill(.regularMaterial)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
-                                Button {
-                                    offlineDownloads.request(r)
-                                } label: {
-                                    Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
-                                        .frame(width: 23, height: 23)
-                                        .background {
-                                        if appearance.style == .modern {
-                                            Circle().fill(.regularMaterial)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
-                                .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
+                                .padding(4)
                             }
-                            .padding(4)
                         }
                     }
                     .contextMenu {
-                        Button {
-                            store.toggleBookmarkedThread(r)
-                        } label: {
-                            Label(
-                                bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
-                                systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
-                            )
+                        if appearance.style == .modern {
+                            Button {
+                                store.toggleBookmarkedThread(r)
+                            } label: {
+                                Label(
+                                    bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки",
+                                    systemImage: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.slash" : "bookmark"
+                                )
+                            }
+                        } else {
+                            threadContextMenuItems(t)
                         }
                     }
                 }
