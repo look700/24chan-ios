@@ -740,7 +740,11 @@ struct CatalogView: View {
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(appearance.palette.secondaryText)
                                     .frame(width: 23, height: 23)
-                                    .background(appearance.palette.surface, in: Circle())
+                                    .background {
+                                        if appearance.style == .modern {
+                                            Circle().fill(appearance.palette.surface)
+                                        }
+                                    }
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Развернуть тред")
@@ -761,7 +765,11 @@ struct CatalogView: View {
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(appearance.palette.secondaryText)
                                         .frame(width: 23, height: 23)
-                                        .background(appearance.palette.surface, in: Circle())
+                                        .background {
+                                        if appearance.style == .modern {
+                                            Circle().fill(appearance.palette.surface)
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Свернуть тред")
@@ -777,7 +785,11 @@ struct CatalogView: View {
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.primaryText)
                                         .frame(width: 23, height: 23)
-                                        .background(appearance.palette.surface, in: Circle())
+                                        .background {
+                                        if appearance.style == .modern {
+                                            Circle().fill(appearance.palette.surface)
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
@@ -788,7 +800,11 @@ struct CatalogView: View {
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
                                         .frame(width: 23, height: 23)
-                                        .background(appearance.palette.surface, in: Circle())
+                                        .background {
+                                        if appearance.style == .modern {
+                                            Circle().fill(appearance.palette.surface)
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
