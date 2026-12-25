@@ -233,7 +233,7 @@ struct ReaderPalette {
             primaryText = .primary
             secondaryText = .secondary
             separator = Color(uiColor: .separator)
-            accent = Color(red: 0.30, green: 0.52, blue: 0.94)
+            accent = Color.accentColor
             link = .blue
             quote = .green
             barSurface = Color(uiColor: .systemBackground)
