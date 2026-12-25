@@ -462,6 +462,8 @@ private struct SettingsCategoryView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
         .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle(category.title)
@@ -781,6 +783,7 @@ struct SettingsView: View {
 }
 
 struct MediaLibrarySettingsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @AppStorage("mediaLibraryShowSaved") private var showSavedSection = true
     @AppStorage("mediaLibraryShowDownloadedThreads") private var showDownloadedThreadsSection = true
     @AppStorage("mediaLibraryShowCache") private var showCacheSection = true
@@ -907,7 +910,9 @@ struct MediaLibrarySettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle("Медиатека")
         .navigationBarTitleDisplayMode(.inline)
@@ -929,6 +934,7 @@ struct MediaLibrarySettingsView: View {
 }
 
 struct HiddenWordsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @ObservedObject private var store = AppStore.shared
     @State private var newWord = ""
 
@@ -952,6 +958,11 @@ struct HiddenWordsView: View {
                     .onDelete { store.hiddenWords.remove(atOffsets: $0) }
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle("Скрытые слова")
         .navigationBarTitleDisplayMode(.inline)
@@ -967,6 +978,7 @@ struct HiddenWordsView: View {
 
 
 struct TabOrderSettingsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @AppStorage("tabOrder") private var storedOrder = AppTab.defaultOrder
     @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @AppStorage("disableHistory") private var disableHistory = false
@@ -1035,7 +1047,9 @@ struct TabOrderSettingsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle("Навигация")
         .navigationBarTitleDisplayMode(.inline)
@@ -1071,6 +1085,7 @@ struct TabOrderSettingsView: View {
 }
 
 struct TabSectionsSettingsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @AppStorage("boardsShowRecent") private var boardsShowRecent = true
     @AppStorage("boardsShowPinned") private var boardsShowPinned = true
     @AppStorage("hideFavBoards") private var hideFavBoards = false
@@ -1158,7 +1173,9 @@ struct TabSectionsSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle("Внутренние разделы")
         .navigationBarTitleDisplayMode(.inline)

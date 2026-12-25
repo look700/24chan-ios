@@ -87,7 +87,12 @@ struct ThreadView: View {
         .font(.subheadline)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
+        .foregroundStyle(appearance.palette.primaryText)
+        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+        }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(appearance.palette.barSurface)
@@ -216,7 +221,8 @@ struct ThreadView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
-                                .background(.ultraThinMaterial, in: Capsule())
+                                .background(appearance.palette.surface, in: Capsule())
+                                .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                                 .padding(.horizontal, 12)
                                 .padding(.bottom, 5)
                         }
@@ -239,7 +245,8 @@ struct ThreadView: View {
                                 .font(.footnote.bold())
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(.thinMaterial, in: Capsule())
+                                .background(appearance.palette.surface, in: Capsule())
+                                .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                         }
                         .padding(.leading)
                         .padding(.vertical)
@@ -258,7 +265,8 @@ struct ThreadView: View {
                                 .accessibilityLabel("Следующее совпадение")
                         }
                         .buttonStyle(.bordered)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .background(appearance.palette.surface, in: Capsule())
+                                .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                         .padding(.leading, 14)
                         .padding(.bottom, 12)
                     }
@@ -587,7 +595,8 @@ struct ThreadView: View {
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                     .padding(.bottom, 60)
             }
         }
@@ -597,7 +606,8 @@ struct ThreadView: View {
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                     .padding()
             }
         }
@@ -607,7 +617,8 @@ struct ThreadView: View {
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                     .padding(.bottom, 72)
             }
         }
@@ -795,7 +806,7 @@ struct ThreadView: View {
                 let y = frac * max(h - thumbH, 0)
                 ZStack(alignment: .topTrailing) {
                     Capsule()
-                        .fill(Color.secondary.opacity(scrubbing ? 0.9 : 0.4))
+                        .fill(appearance.palette.secondaryText.opacity(scrubbing ? 0.9 : 0.4))
                         .frame(width: scrubbing ? 8 : 5, height: thumbH)
                         .padding(.trailing, 3)
                         .offset(y: y)
@@ -805,7 +816,8 @@ struct ThreadView: View {
                             .font(.caption.monospacedDigit())
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .background(appearance.palette.surface, in: Capsule())
+                                .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                             .offset(x: -22, y: y + 8)
                             .allowsHitTesting(false)
                     }

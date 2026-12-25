@@ -452,6 +452,7 @@ extension View {
 // MARK: - Пустые состояния
 
 struct EmptyStateView: View {
+    @Environment(\.readerAppearance) private var appearance
     let icon: String
     let title: String
     let message: String
@@ -460,15 +461,16 @@ struct EmptyStateView: View {
         VStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(.tint)
+                .foregroundStyle(appearance.palette.accent)
                 .frame(width: 76, height: 76)
-                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 24))
+                .background(appearance.palette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius + 10))
             Text(title)
                 .font(.headline)
+                .foregroundStyle(appearance.palette.primaryText)
                 .multilineTextAlignment(.center)
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -481,6 +483,7 @@ struct EmptyStateView: View {
 // MARK: - Ошибка с кнопкой «Повторить»
 
 struct ErrorView: View {
+    @Environment(\.readerAppearance) private var appearance
     let text: String
     let retry: () -> Void
 
@@ -488,12 +491,13 @@ struct ErrorView: View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.accent)
             Text(text)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.secondaryText)
             Button("Повторить", action: retry)
                 .buttonStyle(.borderedProminent)
+                .tint(appearance.palette.accent)
         }
         .padding()
     }
@@ -538,6 +542,7 @@ struct RefreshButton: View {
 /// только по запросу пользователя. Само значение остаётся у экрана-владельца,
 /// поэтому существующая фильтрация и сохранённые запросы не меняют поведения.
 private struct CompactSearchModifier: ViewModifier {
+    @Environment(\.readerAppearance) private var appearance
     @Binding var text: String
     let prompt: String
     @State private var isPresented = false
@@ -549,7 +554,7 @@ private struct CompactSearchModifier: ViewModifier {
                 if isPresented {
                     HStack(spacing: 9) {
                         Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         TextField(prompt, text: $text)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -558,7 +563,7 @@ private struct CompactSearchModifier: ViewModifier {
                         if !text.isEmpty {
                             Button { text = "" } label: {
                                 Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                             .accessibilityLabel("Очистить поиск")
                         }
@@ -569,17 +574,22 @@ private struct CompactSearchModifier: ViewModifier {
                             }
                         } label: {
                             Image(systemName: "xmark")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                         }
                         .accessibilityLabel("Закрыть поиск")
                     }
                     .font(.subheadline)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
+                    .foregroundStyle(appearance.palette.primaryText)
+                    .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                            .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+                    }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(.bar)
+                    .background(appearance.palette.barSurface)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }

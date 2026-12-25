@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct MyPostsView: View {
+    @Environment(\.readerAppearance) private var appearance
     @Binding var search: String
     @State private var entries = MyPosts.entries()
     @State private var confirmClear = false
@@ -43,10 +44,10 @@ struct MyPostsView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("\(displayBoard(entry.board)) · № \(entry.num)")
                                     .font(.body.monospaced())
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(appearance.palette.primaryText)
                                 Text("Открыть тред на своём посте")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
@@ -79,6 +80,10 @@ struct MyPostsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -99,6 +104,7 @@ struct MyPostsView: View {
 }
 
 struct MyPostRepliesView: View {
+    @Environment(\.readerAppearance) private var appearance
     @Binding var search: String
     @State private var entries = MyPosts.replies()
     @State private var confirmClear = false
@@ -144,13 +150,13 @@ struct MyPostRepliesView: View {
                                     Spacer()
                                     Text(entry.date, style: .relative)
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(appearance.palette.secondaryText)
                                 }
                                 Text("Ответ №\(entry.replyNum) на мой пост №\(entry.targetPostNum)")
                                     .font(.body.weight(.medium))
                                 Text("Открыть тред на ответе")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                             .contentShape(Rectangle())
                         }
@@ -165,7 +171,7 @@ struct MyPostRepliesView: View {
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(.tint)
                                 .padding(8)
-                                .background(Color(.tertiarySystemFill), in: Circle())
+                                .background(appearance.palette.surface, in: Circle())
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Открыть свой пост")
@@ -201,6 +207,10 @@ struct MyPostRepliesView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {

@@ -240,7 +240,7 @@ struct RootView: View {
                 tabButton(for: tab)
             }
         }
-        .padding(.horizontal, 3)
+        .padding(.horizontal, readerAppearance.metrics.tabBarHorizontalInset)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
         .background {
@@ -257,7 +257,7 @@ struct RootView: View {
         }
         // Сохраняем место панели в safe area даже в скрытом состоянии:
         // контент не меняет высоту и не прыгает при прокрутке.
-        .offset(y: tabBarHidden ? 60 : 0)
+        .offset(y: tabBarHidden ? readerAppearance.metrics.tabBarHeight + 6 : 0)
         .opacity(tabBarHidden ? 0 : 1)
         .allowsHitTesting(!tabBarHidden)
         .accessibilityHidden(tabBarHidden)
@@ -274,10 +274,10 @@ struct RootView: View {
                 selectedTab = tab
             }
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: readerAppearance.metrics.tabItemSpacing) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: tab.symbol)
-                        .font(.system(size: 18, weight: selectedTab == tab ? .semibold : .regular))
+                        .font(.system(size: readerAppearance.metrics.tabIconSize, weight: selectedTab == tab ? .semibold : .regular, design: readerAppearance.resolvedFontFamily.fontDesign))
                     if tab == .bookmarks && offlineDownloads.activeCount > 0 {
                         Text("\(offlineDownloads.activeCount)")
                             .font(.system(size: 9, weight: .bold))
@@ -288,13 +288,13 @@ struct RootView: View {
                     }
                 }
                 Text(tab.title)
-                    .font(.system(size: 10, weight: selectedTab == tab ? .semibold : .regular))
+                    .font(.system(size: readerAppearance.metrics.tabLabelSize, weight: selectedTab == tab ? .semibold : .regular, design: readerAppearance.resolvedFontFamily.fontDesign))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .foregroundStyle(selectedTab == tab ? readerAppearance.palette.accent : readerAppearance.palette.secondaryText)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
+            .frame(height: readerAppearance.metrics.tabBarHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

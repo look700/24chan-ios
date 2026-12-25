@@ -110,6 +110,8 @@ struct FAQView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .foregroundStyle(appearance.palette.primaryText)
         .background(appearance.palette.canvas)
         .navigationTitle("FAQ")
         .navigationBarTitleDisplayMode(.inline)

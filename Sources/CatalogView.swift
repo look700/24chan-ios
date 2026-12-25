@@ -262,19 +262,19 @@ struct CatalogView: View {
         return HStack(spacing: 7) {
             Image(systemName: "eye.slash")
                 .font(.caption2)
-                .foregroundStyle(.secondary.opacity(0.55))
+                .foregroundStyle(appearance.palette.secondaryText.opacity(0.7))
             Text(preview.isEmpty ? "Тред свёрнут" : preview)
                 .font(.caption)
                 .lineLimit(1)
-                .foregroundStyle(.secondary.opacity(0.48))
+                .foregroundStyle(appearance.palette.secondaryText.opacity(0.65))
             Spacer(minLength: 4)
             Text("№ \(thread.num)")
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(appearance.palette.secondaryText)
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-        .background(Color.secondary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
         .contentShape(Rectangle())
     }
 
@@ -325,7 +325,8 @@ struct CatalogView: View {
                 .font(.footnote)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background(appearance.palette.surface, in: Capsule())
+                .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                 .padding(.top, 6)
         }
     }
@@ -465,7 +466,7 @@ struct CatalogView: View {
                         .truncationMode(.middle)
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 }
                 .frame(maxWidth: 150)
                 .contentShape(Rectangle())
@@ -565,9 +566,9 @@ struct CatalogView: View {
                     } label: {
                         Image(systemName: "eye")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .frame(width: 23, height: 23)
-                            .background(.regularMaterial, in: Circle())
+                            .background(appearance.palette.surface, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Развернуть тред")
@@ -587,9 +588,9 @@ struct CatalogView: View {
                         } label: {
                             Image(systemName: "eye.slash")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                                 .frame(width: 23, height: 23)
-                                .background(.regularMaterial, in: Circle())
+                                .background(appearance.palette.surface, in: Circle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Свернуть тред")
@@ -603,9 +604,9 @@ struct CatalogView: View {
                         } label: {
                             Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.secondaryText)
                                 .frame(width: 23, height: 23)
-                                .background(.regularMaterial, in: Circle())
+                                .background(appearance.palette.surface, in: Circle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
@@ -614,9 +615,9 @@ struct CatalogView: View {
                         } label: {
                             Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(offlineDownloads.isDownloaded(r) ? Color.green : Color.secondary)
+                                .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
                                 .frame(width: 23, height: 23)
-                                .background(.regularMaterial, in: Circle())
+                                .background(appearance.palette.surface, in: Circle())
                         }
                         .buttonStyle(.plain)
                         .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
@@ -672,9 +673,9 @@ struct CatalogView: View {
                             } label: {
                                 Image(systemName: "eye")
                                     .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(Color.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                                     .frame(width: 23, height: 23)
-                                    .background(.regularMaterial, in: Circle())
+                                    .background(appearance.palette.surface, in: Circle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Развернуть тред")
@@ -693,9 +694,9 @@ struct CatalogView: View {
                                 } label: {
                                     Image(systemName: "eye.slash")
                                         .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(Color.secondary)
+                                        .foregroundStyle(appearance.palette.secondaryText)
                                         .frame(width: 23, height: 23)
-                                        .background(.regularMaterial, in: Circle())
+                                        .background(appearance.palette.surface, in: Circle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Свернуть тред")
@@ -709,9 +710,9 @@ struct CatalogView: View {
                                 } label: {
                                     Image(systemName: bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "bookmark.fill" : "bookmark")
                                         .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? Color.accentColor : Color.primary)
+                                        .foregroundStyle(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? appearance.palette.accent : appearance.palette.primaryText)
                                         .frame(width: 23, height: 23)
-                                        .background(.regularMaterial, in: Circle())
+                                        .background(appearance.palette.surface, in: Circle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
@@ -720,9 +721,9 @@ struct CatalogView: View {
                                 } label: {
                                     Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
                                         .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(offlineDownloads.isDownloaded(r) ? Color.green : Color.secondary)
+                                        .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
                                         .frame(width: 23, height: 23)
-                                        .background(.regularMaterial, in: Circle())
+                                        .background(appearance.palette.surface, in: Circle())
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
@@ -766,7 +767,7 @@ struct GridCard: View {
             } else {
                 Color.gray.opacity(0.15)
                     .aspectRatio(1, contentMode: .fit)
-                    .overlay(Image(systemName: "text.alignleft").foregroundStyle(.secondary))
+                    .overlay(Image(systemName: "text.alignleft").foregroundStyle(appearance.palette.secondaryText))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             Text(thread.title)
@@ -781,7 +782,7 @@ struct GridCard: View {
                 }
             }
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(appearance.palette.secondaryText)
         }
         .foregroundStyle(appearance.palette.primaryText)
         .padding(8)
@@ -820,7 +821,7 @@ struct ThreadCard: View {
             if !thread.plain.isEmpty {
                 Text(thread.plain)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
                     .lineLimit(6)
             }
             HStack(spacing: 8) {
@@ -855,7 +856,7 @@ struct ThreadCard: View {
             }
             .font(.caption)
             .lineLimit(1)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(appearance.palette.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(appearance.palette.primaryText)

@@ -137,6 +137,11 @@ struct ReaderLayoutMetrics {
     let threadPostSpacing: CGFloat
     let catalogContentSpacing: CGFloat
     let catalogGridSpacing: CGFloat
+    let tabBarHeight: CGFloat
+    let tabIconSize: CGFloat
+    let tabLabelSize: CGFloat
+    let tabItemSpacing: CGFloat
+    let tabBarHorizontalInset: CGFloat
 
     init(style: ReaderStyle, density: ReaderLayoutDensity) {
         let resolved = density == .styleDefault ? style.defaultLayoutDensity : density
@@ -147,18 +152,33 @@ struct ReaderLayoutMetrics {
             threadPostSpacing = 10
             catalogContentSpacing = 7
             catalogGridSpacing = 10
+            tabBarHeight = 54
+            tabIconSize = 18
+            tabLabelSize = 10
+            tabItemSpacing = 4
+            tabBarHorizontalInset = 3
         case .compact:
             cardPadding = 7
             postElementSpacing = 5
             threadPostSpacing = 6
             catalogContentSpacing = 4
             catalogGridSpacing = 7
+            tabBarHeight = 54
+            tabIconSize = 17
+            tabLabelSize = 9
+            tabItemSpacing = 3
+            tabBarHorizontalInset = 3
         case .spacious:
             cardPadding = 14
             postElementSpacing = 11
             threadPostSpacing = 14
             catalogContentSpacing = 10
             catalogGridSpacing = 14
+            tabBarHeight = 54
+            tabIconSize = 19
+            tabLabelSize = 11
+            tabItemSpacing = 5
+            tabBarHorizontalInset = 6
         }
     }
 

@@ -11,6 +11,8 @@ enum AppInfo {
 
 /// Лицензии и пояснения. Показывается из Настроек → О приложении.
 struct LicensesView: View {
+    @Environment(\.readerAppearance) private var appearance
+
     var body: some View {
         List {
             Section("О приложении") {
@@ -38,6 +40,10 @@ struct LicensesView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .foregroundStyle(appearance.palette.primaryText)
+        .background(appearance.palette.canvas)
         .navigationTitle("Лицензии")
         .navigationBarTitleDisplayMode(.inline)
     }
