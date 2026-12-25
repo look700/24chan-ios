@@ -76,6 +76,7 @@ final class AppLog: ObservableObject {
 
 /// Экран журнала в настройках.
 struct LogView: View {
+    @Environment(\.readerAppearance) private var appearance
     @ObservedObject private var log = AppLog.shared
     @State private var copied = false
 
@@ -85,13 +86,13 @@ struct LogView: View {
                 if log.entries.isEmpty {
                     Text("Журнал пуст. Здесь появятся сетевые ошибки, ошибки разбора и ответы сайта при отправке постов.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 }
                 ForEach(log.entries.reversed()) { e in
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(AppLog.timeText(e.date)) · \(e.tag)")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         Text(e.text)
                             .font(.system(.footnote, design: .monospaced))
                             .textSelection(.enabled)
@@ -102,6 +103,12 @@ struct LogView: View {
                 Text("Токены, пасскоды и тексты ваших постов в журнал не попадают. В режиме паранойи журнал не ведётся.")
             }
         }
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
+        .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
+        .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
         .navigationTitle("Журнал")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
