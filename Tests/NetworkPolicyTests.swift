@@ -1,6 +1,6 @@
 import XCTest
 import WebKit
-@testable import Reader2ch
+@testable import Chan24
 
 final class NetworkPolicyTests: XCTestCase {
     func testOnlySupportedHostIsUsedRegardlessOfLegacyPreference() {
