@@ -243,11 +243,14 @@ struct RootView: View {
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
         .background {
-            if readerAppearance.palette.usesMaterialBar {
-                Rectangle().fill(.ultraThinMaterial)
-            } else {
-                readerAppearance.palette.barSurface
+            Group {
+                if readerAppearance.palette.usesMaterialBar {
+                    Rectangle().fill(.ultraThinMaterial)
+                } else {
+                    readerAppearance.palette.barSurface
+                }
             }
+            .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
             Rectangle()
