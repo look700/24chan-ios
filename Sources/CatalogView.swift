@@ -486,8 +486,17 @@ struct CatalogView: View {
                             }
                         }
                     } else {
-                        ComposeView(board: board.id, thread: 0, initialText: "") { _ in
-                            Task { await reload() }
+                        ComposeView(board: board.id, thread: 0, initialText: "") { number in
+                            Task { await reload(force: true) }
+                            // Номер OP одновременно является номером нового треда.
+                            // При отсутствии подтверждённого номера остаёмся в каталоге.
+                            guard number > 0, onOpenThread != nil else { return }
+                            pendingThreadToOpen = ThreadRef(
+                                board: board.id,
+                                num: number,
+                                title: "Новый тред"
+                            )
+                            composing = false
                         }
                     }
                 }

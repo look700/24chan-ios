@@ -320,7 +320,7 @@ struct ThreadView: View {
                                 .accessibilityLabel("Локальная копия")
                         }
                     }
-                    if !FourChan.isFour(ref.board) && !ref.isOffline {
+                    if !ref.isOffline {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button {
                                 sheet = .compose("")
@@ -328,6 +328,7 @@ struct ThreadView: View {
                                 Image(systemName: "square.and.pencil")
                             }
                             .disabled(vm.gone)
+                            .accessibilityLabel(FourChan.isFour(ref.board) ? "Ответить в тред" : "Создать ответ")
                         }
                     }
                     ToolbarItem(placement: .principal) {

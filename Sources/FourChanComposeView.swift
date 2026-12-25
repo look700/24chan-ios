@@ -548,6 +548,12 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 didPrefill = true
                 prefillInitialText(in: webView)
             }
+            // Открываем штатную форму сайта автоматически при первом показе
+            // доски/треда. После POST этого не делаем: сервер может перенаправить
+            // на опубликованный тред, и повторное открытие формы было бы ошибкой.
+            if !submissionInProgress {
+                openComposerIfNeeded(in: webView)
+            }
             guard submissionInProgress, !didReportSuccess, let url = webView.url else { return }
             if let confirmation = FourChanSubmissionConfirmation.parse(
                 url: url,
@@ -567,6 +573,57 @@ private struct FourChanPostingWebView: UIViewRepresentable {
                 guard let self, self.submissionInProgress else { return }
                 self.finishSubmissionFailure(value as? String ?? "")
             }
+        }
+
+        /// Показывает штатную форму 4chan без ручного нажатия «Reply» /
+        /// «Start a New Thread». Сами поля, CAPTCHA и отправка остаются сайта.
+        private func openComposerIfNeeded(in webView: WKWebView) {
+            let actionTitle = parent.thread == 0 ? "Start a New Thread" : "Reply"
+            let encodedTitle = (try? JSONSerialization.data(withJSONObject: [actionTitle]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\(actionTitle)\"]"
+            let script = """
+            (() => {
+              if (window.__reader2chComposerOpened) return;
+              const visible = element => {
+                if (!element || !element.getClientRects().length) return false;
+                const style = window.getComputedStyle(element);
+                return style.display !== 'none' && style.visibility !== 'hidden';
+              };
+              const comment = document.querySelector('textarea[name="com"], textarea#com');
+              if (visible(comment)) {
+                window.__reader2chComposerOpened = true;
+                return;
+              }
+              const title = \(encodedTitle)[0];
+              const normalize = value => (value || '').replace(/[\\[\\]]/g, '').replace(/\\s+/g, ' ').trim();
+              const findButton = () => {
+                const direct = document.querySelector('#togglePostFormLink');
+                if (direct && normalize(direct.textContent) === title) return direct;
+                return Array.from(document.querySelectorAll('a, button, input[type="button"]'))
+                  .find(element => normalize(element.textContent || element.value) === title);
+              };
+              const open = () => {
+                if (window.__reader2chComposerOpened) return true;
+                const field = document.querySelector('textarea[name="com"], textarea#com');
+                if (visible(field)) {
+                  window.__reader2chComposerOpened = true;
+                  return true;
+                }
+                const button = findButton();
+                if (!button) return false;
+                button.click();
+                window.__reader2chComposerOpened = true;
+                return true;
+              };
+              if (open()) return;
+              const observer = new MutationObserver(() => {
+                if (open()) observer.disconnect();
+              });
+              observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+              window.setTimeout(() => observer.disconnect(), 15000);
+            })();
+            """
+            webView.evaluateJavaScript(script)
         }
 
         private func prefillInitialText(in webView: WKWebView) {
