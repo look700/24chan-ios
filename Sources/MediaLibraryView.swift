@@ -785,16 +785,22 @@ struct MediaLibraryView: View {
                     Text(entry.name)
                         .font(.caption)
                         .lineLimit(1)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(appearance.palette.primaryText)
                 }
                 if showSourceInfo {
                     Text(entry.board.map { "/\($0)/" } ?? "Сохранено \(entry.savedAt.formatted(date: .numeric, time: .shortened))")
                         .font(.caption2)
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 }
             }
             .contentShape(Rectangle())
+            .padding(6)
+            .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+            }
         }
         .buttonStyle(.plain)
         .disabled(entry.localURL == nil)
@@ -921,16 +927,22 @@ struct MediaLibraryView: View {
                     Text(item.file.name)
                         .font(.caption)
                         .lineLimit(1)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(appearance.palette.primaryText)
                 }
                 if showSourceInfo {
                     Text(sourceCaption(item))
                         .font(.caption2)
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 }
             }
             .contentShape(Rectangle())
+            .padding(6)
+            .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+            }
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -1005,6 +1017,7 @@ private struct MediaLibraryThreadSheet: View {
 }
 
 private struct MediaLibraryDetailSheet: View {
+    @Environment(\.readerAppearance) private var appearance
     let item: MediaLibraryItem
     let onOpenSource: (MediaLibrarySource) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -1041,10 +1054,10 @@ private struct MediaLibraryDetailSheet: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("/\(source.board)/ · тред \(source.threadNumber)")
                                     .font(.body)
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(appearance.palette.primaryText)
                                 Text(source.threadTitle.isEmpty ? "Пост №\(source.postNumber)" : "\(source.threadTitle) · пост №\(source.postNumber)")
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                                 HStack(spacing: 8) {
                                     if source.isDownloaded {
                                         Label("Офлайн", systemImage: "arrow.down.circle.fill")
@@ -1066,7 +1079,7 @@ private struct MediaLibraryDetailSheet: View {
                                     }
                                 }
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                             }
                             .padding(.vertical, 3)
                         }
@@ -1074,6 +1087,12 @@ private struct MediaLibraryDetailSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
+            .background(appearance.palette.canvas)
+            .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
+            .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
             .navigationTitle("Сведения о медиа")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

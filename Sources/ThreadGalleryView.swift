@@ -88,7 +88,7 @@ struct GalleryView: View {
             if selecting && (f.kind == .image || f.kind == .gif || f.kind == .video) {
                 Image(systemName: selected.contains(f.id) ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selected.contains(f.id) ? Color.blue : Color.white)
+                    .foregroundStyle(selected.contains(f.id) ? appearance.palette.accent : Color.white)
                     .shadow(radius: 2)
                     .padding(5)
             }
@@ -139,6 +139,7 @@ struct GalleryView: View {
                 }
             }
             .background(appearance.palette.canvas.ignoresSafeArea())
+            .tint(appearance.palette.accent)
             .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Файлы: \(displayedFiles.count) / \(files.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
@@ -214,7 +215,8 @@ struct GalleryView: View {
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                        .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                         .padding(.bottom, 60)
                         .padding(.horizontal)
                 }

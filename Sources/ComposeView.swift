@@ -85,7 +85,7 @@ struct ComposeView: View {
         let size = ByteCountFormatter.string(fromByteCount: Int64(vm.totalBytes), countStyle: .file)
         return Text("\(text.count) / \(ComposeVM.maxChars) · файлов \(vm.files.count) / \(ComposeVM.maxFiles) · \(size) / 40 МБ")
             .font(.caption2)
-            .foregroundStyle(overLimit ? Color.red : Color.secondary)
+            .foregroundStyle(overLimit ? Color.red : appearance.palette.secondaryText)
     }
 
     var body: some View {
@@ -97,7 +97,7 @@ struct ComposeView: View {
                 case .sending:
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Отправляю…").foregroundStyle(.secondary)
+                        Text("Отправляю…").foregroundStyle(appearance.palette.secondaryText)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -460,13 +460,13 @@ struct ComposeView: View {
                             ComposeAttachmentThumbnail(attachment: f)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(f.name).font(.footnote)
-                                Text(f.sizeText).font(.caption).foregroundStyle(.secondary)
+                                Text(f.sizeText).font(.caption).foregroundStyle(appearance.palette.secondaryText)
                             }
                             Spacer()
                             Button {
                                 vm.remove(f)
                             } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(appearance.palette.secondaryText)
                             }
                             .buttonStyle(.plain)
                         }
@@ -477,7 +477,7 @@ struct ComposeView: View {
                         ProgressView()
                         Text("Добавляю вложения…")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         Spacer()
                         Button("Отменить") {
                             importTask?.cancel()
@@ -571,11 +571,15 @@ struct ComposeView: View {
                         .font(.callout)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
                 }
                 .buttonStyle(.plain)
             }
         }
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
     }
 
     private func fmt(_ title: String, bold: Bool = false, italic: Bool = false,
@@ -590,7 +594,7 @@ struct ComposeView: View {
                 .strikethrough(strike)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
         }
         .buttonStyle(.plain)
     }
@@ -608,7 +612,7 @@ struct ComposeView: View {
                     }
                     Text("Выберите эмодзи с картинки (нажато: \(vm.clicks))")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                     LazyVGrid(
                         columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
                         spacing: 10
@@ -678,6 +682,7 @@ struct ComposeView: View {
 /// Асинхронная миниатюра в редакторе: повторное обновление формы
 /// не должно синхронно декодировать вложенный оригинал на главном потоке.
 private struct ComposeAttachmentThumbnail: View {
+    @Environment(\.readerAppearance) private var appearance
     let attachment: Attachment
     @State private var image: UIImage?
 
@@ -690,9 +695,9 @@ private struct ComposeAttachmentThumbnail: View {
             } else {
                 Image(systemName: attachment.isVideo ? "film" : "doc")
                     .font(.title2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(.tertiarySystemFill))
+                    .background(appearance.palette.surface)
             }
         }
         .frame(width: 54, height: 54)
