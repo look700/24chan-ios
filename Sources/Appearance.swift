@@ -34,6 +34,10 @@ enum ReaderStyle: String, CaseIterable, Identifiable {
 
     var usesFullBleedThreadLayout: Bool { self != .modern }
 
+    var isClassicBoardTheme: Bool { self == .dvach || self == .fourChan }
+
+    var usesRoundedPostSurfaces: Bool { self != .modern && !isClassicBoardTheme }
+
     var defaultFontFamily: ReaderFontFamily {
         switch self {
         case .terminal: return .monospaced
@@ -243,9 +247,9 @@ struct ReaderPalette {
             // от лавандовой Yotsuba-палитры 4chan.
             if dark {
                 canvas = Color(hex: 0x1D1D1D)
-                surface = Color(hex: 0x242424)
-                opPostSurface = Color(hex: 0x292929)
-                replyPostSurface = Color(hex: 0x202020)
+                surface = Color(hex: 0x1D1D1D)
+                opPostSurface = Color(hex: 0x1D1D1D)
+                replyPostSurface = Color(hex: 0x1D1D1D)
                 primaryText = Color(hex: 0xC8C8C8)
                 secondaryText = Color(hex: 0x8C8C8C)
                 separator = Color(hex: 0x5D5D5D)
@@ -255,9 +259,9 @@ struct ReaderPalette {
                 barSurface = Color(hex: 0x232323)
             } else {
                 canvas = Color(hex: 0xEEEEEE)
-                surface = Color(hex: 0xE5E5E5)
-                opPostSurface = Color(hex: 0xDADADA)
-                replyPostSurface = Color(hex: 0xE8E8E8)
+                surface = Color(hex: 0xEEEEEE)
+                opPostSurface = Color(hex: 0xEEEEEE)
+                replyPostSurface = Color(hex: 0xEEEEEE)
                 primaryText = Color(hex: 0x333333)
                 secondaryText = Color(hex: 0x4F4F4F)
                 separator = Color(hex: 0xB5B5B5)
@@ -273,9 +277,9 @@ struct ReaderPalette {
         case .fourChan:
             if dark {
                 canvas = Color(hex: 0x171820)
-                surface = Color(hex: 0x222431)
-                opPostSurface = Color(hex: 0x292A3B)
-                replyPostSurface = Color(hex: 0x20212D)
+                surface = Color(hex: 0x171820)
+                opPostSurface = Color(hex: 0x171820)
+                replyPostSurface = Color(hex: 0x171820)
                 primaryText = Color(hex: 0xE9E9F0)
                 secondaryText = Color(hex: 0xB0B0C0)
                 separator = Color(hex: 0x45465A)
@@ -285,9 +289,9 @@ struct ReaderPalette {
                 barSurface = Color(hex: 0x252633)
             } else {
                 canvas = Color(hex: 0xEEF2FF)
-                surface = Color(hex: 0xE5E9F8)
-                opPostSurface = Color(hex: 0xD6DAF0)
-                replyPostSurface = Color(hex: 0xE4E7F5)
+                surface = Color(hex: 0xEEF2FF)
+                opPostSurface = Color(hex: 0xEEF2FF)
+                replyPostSurface = Color(hex: 0xEEF2FF)
                 primaryText = Color(hex: 0x000000)
                 secondaryText = Color(hex: 0x55556A)
                 separator = Color(hex: 0xB7C5D9)
@@ -326,8 +330,8 @@ struct ReaderPalette {
                 quote = Color(hex: 0x397A36)
                 barSurface = Color(hex: 0xFFFFFF)
             }
-            cardCornerRadius = 10
-            borderWidth = 0.5
+            cardCornerRadius = 16
+            borderWidth = 0
             usesMaterialBar = false
 
         case .terminal:
@@ -356,8 +360,8 @@ struct ReaderPalette {
                 quote = Color(hex: 0x527F3A)
                 barSurface = Color(hex: 0xF3FAF4)
             }
-            cardCornerRadius = 2
-            borderWidth = 1
+            cardCornerRadius = 16
+            borderWidth = 0
             usesMaterialBar = false
 
         case .paper:
@@ -386,8 +390,8 @@ struct ReaderPalette {
                 quote = Color(hex: 0x647C4A)
                 barSurface = Color(hex: 0xFBF8F0)
             }
-            cardCornerRadius = 8
-            borderWidth = 0.75
+            cardCornerRadius = 16
+            borderWidth = 0
             usesMaterialBar = false
         }
     }
