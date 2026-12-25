@@ -291,10 +291,14 @@ struct PostView: View {
         .padding(appearance.metrics.postPadding(readingDensity: density))
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(appearance.palette.primaryText)
-        .background(
-            isOP ? appearance.palette.opPostSurface : appearance.palette.replyPostSurface,
-            in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
-        )
+        .background {
+            if appearance.style == .modern {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .fill(isOP ? appearance.palette.opPostSurface : appearance.palette.replyPostSurface)
+            } else {
+                isOP ? appearance.palette.opPostSurface : appearance.palette.replyPostSurface
+            }
+        }
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(appearance.palette.separator.opacity(appearance.style == .modern ? 0.8 : 0.9))
