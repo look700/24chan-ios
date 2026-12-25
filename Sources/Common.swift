@@ -454,6 +454,15 @@ struct ReadableWidth: ViewModifier {
 
 extension View {
     func readableWidth() -> some View { modifier(ReadableWidth()) }
+
+    @ViewBuilder
+    func readableWidth(for style: ReaderStyle) -> some View {
+        if style == .modern {
+            readableWidth()
+        } else {
+            self
+        }
+    }
 }
 
 // MARK: - Пустые состояния

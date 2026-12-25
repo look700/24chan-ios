@@ -9,6 +9,13 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(Set(ReaderStyle.allCases.map(\.rawValue)).count, 6)
     }
 
+    func testModernKeepsInsetLayoutWhileOtherStylesUseFullWidth() {
+        XCTAssertFalse(ReaderStyle.modern.usesFullBleedThreadLayout)
+        for style in ReaderStyle.allCases where style != .modern {
+            XCTAssertTrue(style.usesFullBleedThreadLayout, "\(style.rawValue) should use the available content width")
+        }
+    }
+
     func testStyleDefaultsUseExpectedTypography() {
         XCTAssertEqual(ReaderStyle.terminal.defaultFontFamily, .monospaced)
         XCTAssertEqual(ReaderStyle.paper.defaultFontFamily, .serif)

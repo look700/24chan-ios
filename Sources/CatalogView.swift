@@ -630,10 +630,17 @@ struct CatalogView: View {
             
         }
         .listRowBackground(appearance.palette.canvas)
-        .listStyle(.insetGrouped)
+        .listStyle(appearance.style == .modern ? .insetGrouped : .plain)
+        .listRowInsets(EdgeInsets(
+            top: 6,
+            leading: appearance.style == .modern ? 16 : 0,
+            bottom: 6,
+            trailing: appearance.style == .modern ? 16 : 0
+        ))
+        .listRowSeparator(appearance.style == .modern ? .visible : .hidden)
         .scrollContentBackground(.hidden)
         .background(appearance.palette.canvas)
-        .readableWidth()
+        .readableWidth(for: appearance.style)
         .background(TabBarAutoHide(suspended: !isActiveAppTab))
     }
 
@@ -744,8 +751,8 @@ struct CatalogView: View {
                     }
                 }
             }
-            .padding(10)
-            .readableWidth()
+            .padding(appearance.style == .modern ? 10 : 4)
+            .readableWidth(for: appearance.style)
         }
     }
 

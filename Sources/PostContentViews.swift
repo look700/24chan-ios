@@ -296,8 +296,16 @@ struct PostView: View {
             in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
-                .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+            if appearance.style == .modern {
+                Rectangle()
+                    .fill(appearance.palette.separator.opacity(0.8))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, appearance.metrics.cardPadding)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            } else {
+                RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
+                    .stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth)
+            }
         }
         .onChange(of: post.html) { _ in revealed = false }
         .onChange(of: post.files) { _ in inlineIdx = nil }

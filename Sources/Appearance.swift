@@ -32,6 +32,8 @@ enum ReaderStyle: String, CaseIterable, Identifiable {
         }
     }
 
+    var usesFullBleedThreadLayout: Bool { self != .modern }
+
     var defaultFontFamily: ReaderFontFamily {
         switch self {
         case .terminal: return .monospaced
