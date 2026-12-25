@@ -348,7 +348,7 @@ struct OpenThreadsView: View {
                             HStack(spacing: 10) {
                                 Image(systemName: selectedBookmarkIDs.contains(thread.id) ? "checkmark.circle.fill" : "circle")
                                     .font(.title3)
-                                    .foregroundStyle(selectedBookmarkIDs.contains(thread.id) ? Color.accentColor : Color.secondary)
+                                    .foregroundStyle(selectedBookmarkIDs.contains(thread.id) ? appearance.palette.accent : appearance.palette.secondaryText)
                                 BookmarkedThreadRow(
                                     thread: thread,
                                     activity: activityByID[thread.id],
@@ -372,6 +372,8 @@ struct OpenThreadsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
             .background(appearance.palette.canvas)
         }
     }
@@ -390,7 +392,7 @@ private struct BookmarkedThreadRow: View {
                     .lineLimit(2)
                 Text("/\(thread.board)/ · № \(thread.num)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
                     .lineLimit(1)
                 HStack(spacing: 5) {
                     Image(systemName: activity?.activityStatus.symbol ?? "questionmark.circle")
@@ -401,13 +403,13 @@ private struct BookmarkedThreadRow: View {
                     }
                 }
                 .font(.caption2)
-                .foregroundStyle(activity?.activityStatus == .active ? Color.green : Color.secondary)
+                .foregroundStyle(activity?.activityStatus == .active ? Color.green : appearance.palette.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 if let folderName {
                     Label(folderName, systemImage: "folder")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                         .lineLimit(1)
                 }
             }
@@ -417,7 +419,7 @@ private struct BookmarkedThreadRow: View {
                     .font(.caption2.bold().monospacedDigit())
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    .background(appearance.palette.accent.opacity(0.14), in: Capsule())
                     .fixedSize()
                     .accessibilityLabel("\(count) новых ответов")
             }

@@ -70,6 +70,8 @@ struct OfflineArchiveView: View {
         archiveList
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
             .background(appearance.palette.canvas)
             .readerAutoHidesTabBar()
             .task(id: archive.entries) { await refreshIntegrity() }
@@ -232,7 +234,7 @@ struct OfflineArchiveView: View {
                 Spacer()
                 Text(integrity.map { DiskCache.sizeText($0.bytes) } ?? "Проверка…")
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
             }
             if let free = integrity?.freeBytes {
                 HStack {
@@ -240,7 +242,7 @@ struct OfflineArchiveView: View {
                     Spacer()
                     Text(DiskCache.sizeText(free))
                         .monospacedDigit()
-                        .foregroundStyle(free < 512 * 1024 * 1024 ? Color.orange : Color.secondary)
+                        .foregroundStyle(free < 512 * 1024 * 1024 ? Color.orange : appearance.palette.secondaryText)
                 }
                 if free < 512 * 1024 * 1024 {
                     Text("На устройстве мало свободного места. Большие треды могут сохраниться не полностью.")
@@ -257,7 +259,7 @@ struct OfflineArchiveView: View {
                     ProgressView()
                 } else if integrity?.unavailable == true {
                     Label("Проверка отключена", systemImage: "lock.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 } else if missingThreads + missingFiles == 0 {
                     Label("Всё на месте", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
@@ -269,7 +271,7 @@ struct OfflineArchiveView: View {
             .font(.caption)
             Text("Долгое нажатие по треду позволяет выбрать его для пакетного удаления. Скачанные копии не удаляются очисткой кэша.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.secondaryText)
         }
     }
 
@@ -337,7 +339,7 @@ struct OfflineArchiveView: View {
                     Spacer(minLength: 4)
                     if integrity?.unavailable == true {
                         Image(systemName: "lock.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .accessibilityLabel("Проверка отключена в режиме паранойи")
                     } else if integrity?.missingThreads.contains(entry.id) == true {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -368,12 +370,12 @@ struct OfflineArchiveView: View {
                     Text(entry.archivedAt, style: .relative)
                         .font(.caption)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.secondaryText)
             }
             if editMode == .active {
                 Image(systemName: selectedIDs.contains(entry.id) ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selectedIDs.contains(entry.id) ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(selectedIDs.contains(entry.id) ? appearance.palette.accent : appearance.palette.secondaryText)
                     .padding(.leading, 4)
             }
         }

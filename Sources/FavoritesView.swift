@@ -138,6 +138,7 @@ struct FavoritesView: View {
             .onChange(of: showGroupsSection) { _ in normalizeSection() }
             .readerAutoHidesTabBar()
             .id(section.rawValue)
+            .background(appearance.palette.canvas.ignoresSafeArea())
         }
     }
 
@@ -159,13 +160,13 @@ struct FavoritesView: View {
                             HStack(spacing: 12) {
                                 Text("/\(FourChan.raw(board.id))/")
                                     .font(.system(.caption, design: .monospaced).bold())
-                                    .foregroundStyle(.tint)
+                                    .foregroundStyle(appearance.palette.accent)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 6)
-                                    .background(Color.accentColor.opacity(0.10), in: Capsule())
+                                    .background(appearance.palette.accent.opacity(0.10), in: Capsule())
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(board.name)
-                                    Text(board.category).font(.caption).foregroundStyle(.secondary)
+                                    Text(board.category).font(.caption).foregroundStyle(appearance.palette.secondaryText)
                                 }
                                 Spacer()
                                 Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow)
@@ -182,6 +183,8 @@ struct FavoritesView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
         .background(appearance.palette.canvas)
         .compactSearch(text: $search, prompt: "Поиск по избранным доскам")
     }
@@ -207,9 +210,9 @@ private struct FavoriteBoardGroupsView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(group)
                             Text("\(store.favoriteBoardGroups.values.filter { $0 == group }.count) досок")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(appearance.palette.secondaryText)
                         }
-                    } icon: { Image(systemName: "folder.fill").foregroundStyle(.tint) }
+                    } icon: { Image(systemName: "folder.fill").foregroundStyle(appearance.palette.accent) }
                 }
                 .contextMenu {
                     Button(role: .destructive) { store.deleteFavoriteGroup(group) } label: {
@@ -224,6 +227,8 @@ private struct FavoriteBoardGroupsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
         .background(appearance.palette.canvas)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -258,7 +263,7 @@ private struct FavoriteBoardGroupDetailView: View {
                 NavigationLink(value: board) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("/\(FourChan.raw(board.id))/").font(.system(.subheadline, design: .monospaced).bold())
-                        Text(board.name).font(.caption).foregroundStyle(.secondary)
+                        Text(board.name).font(.caption).foregroundStyle(appearance.palette.secondaryText)
                     }
                 }
                 .swipeActions {
@@ -270,6 +275,8 @@ private struct FavoriteBoardGroupDetailView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
         .background(appearance.palette.canvas)
         .readerAutoHidesTabBar()
         .navigationTitle(groupName)
@@ -288,6 +295,7 @@ private struct FavoriteBoardGroupDetailView: View {
 }
 
 private struct FavoriteBoardGroupPicker: View {
+    @Environment(\.readerAppearance) private var appearance
     let groupName: String
     @ObservedObject private var store = AppStore.shared
     @Environment(\.dismiss) private var dismiss
@@ -302,17 +310,22 @@ private struct FavoriteBoardGroupPicker: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("/\(FourChan.raw(id))/").font(.system(.subheadline, design: .monospaced))
-                                Text(displayBoard(id)).font(.caption).foregroundStyle(.secondary)
+                                Text(displayBoard(id)).font(.caption).foregroundStyle(appearance.palette.secondaryText)
                             }
                             Spacer()
                             if store.favoriteBoardGroups[id] == groupName {
-                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                                Image(systemName: "checkmark").foregroundStyle(appearance.palette.accent)
                             }
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
+            .background(appearance.palette.canvas)
             .navigationTitle("Добавить доску")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
@@ -321,6 +334,7 @@ private struct FavoriteBoardGroupPicker: View {
 }
 
 private struct FavoritesBoardPicker: View {
+    @Environment(\.readerAppearance) private var appearance
     let boards: [Board]
     let loading: Bool
     @ObservedObject private var store = AppStore.shared
@@ -355,7 +369,7 @@ private struct FavoritesBoardPicker: View {
                 } else {
                     Section {
                         Text("Добавляйте доски из обоих каталогов. Повторное нажатие убирает доску из избранного.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(appearance.palette.secondaryText)
                     }
                     ForEach(groups, id: \.0) { group in
                         Section(group.0) {
@@ -364,11 +378,11 @@ private struct FavoritesBoardPicker: View {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("/\(FourChan.raw(board.id))/").font(.system(.subheadline, design: .monospaced))
-                                            Text(board.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(board.name).font(.caption).foregroundStyle(appearance.palette.secondaryText).lineLimit(1)
                                         }
                                         Spacer()
                                         Image(systemName: store.isFavBoard(board.id) ? "star.fill" : "star")
-                                            .foregroundStyle(store.isFavBoard(board.id) ? Color.yellow : Color.secondary)
+                                            .foregroundStyle(store.isFavBoard(board.id) ? Color.yellow : appearance.palette.secondaryText)
                                     }
                                     .contentShape(Rectangle())
                                 }
@@ -379,6 +393,10 @@ private struct FavoritesBoardPicker: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
+            .background(appearance.palette.canvas)
             .navigationTitle("Добавить доски")
             .navigationBarTitleDisplayMode(.inline)
             .compactSearch(text: $search, prompt: "Поиск по названию или номеру")

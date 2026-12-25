@@ -98,7 +98,7 @@ struct HistoryView: View {
                                 Text(item.date, style: .relative)
                             }
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         }
                     }
                 }
@@ -106,6 +106,8 @@ struct HistoryView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
             .background(appearance.palette.canvas)
         }
     }

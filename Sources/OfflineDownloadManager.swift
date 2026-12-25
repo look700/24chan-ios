@@ -415,6 +415,7 @@ final class OfflineDownloadManager: ObservableObject {
 }
 
 struct OfflineDownloadRow: View {
+    @Environment(\.readerAppearance) private var appearance
     let job: OfflineDownloadJob
     let pause: () -> Void
     let resume: () -> Void
@@ -425,21 +426,21 @@ struct OfflineDownloadRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: job.error == nil ? "arrow.down.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(job.error == nil ? Color.accentColor : Color.orange)
+                    .foregroundStyle(job.error == nil ? appearance.palette.accent : Color.orange)
                 Text(job.ref.title.isEmpty ? "Тред №\(job.ref.num)" : job.ref.title)
                     .lineLimit(2)
                 Spacer(minLength: 4)
                 if job.isCancelling {
-                    Text("Отмена…").font(.caption).foregroundStyle(.secondary)
+                    Text("Отмена…").font(.caption).foregroundStyle(appearance.palette.secondaryText)
                 } else if job.isPaused {
-                    Text("Пауза").font(.caption).foregroundStyle(.secondary)
+                    Text("Пауза").font(.caption).foregroundStyle(appearance.palette.secondaryText)
                 } else if job.error != nil {
                     Text("Ошибка").font(.caption).foregroundStyle(.orange)
                 } else if job.totalResources == 0 {
-                    Text("Подготовка…").font(.caption).foregroundStyle(.secondary)
+                    Text("Подготовка…").font(.caption).foregroundStyle(appearance.palette.secondaryText)
                 } else {
                     Text("\(Int(job.fractionCompleted * 100))%")
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .font(.caption.monospacedDigit()).foregroundStyle(appearance.palette.secondaryText)
                 }
             }
             if let error = job.error {
@@ -447,7 +448,7 @@ struct OfflineDownloadRow: View {
             } else if job.totalResources == 0 {
                 ProgressView()
                 Text("Подготовка треда и списка вложений…")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(appearance.palette.secondaryText)
             } else {
                 ProgressView(value: job.fractionCompleted)
                 HStack(spacing: 6) {
@@ -457,7 +458,7 @@ struct OfflineDownloadRow: View {
                         Text(name).lineLimit(1)
                     }
                 }
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.caption2).foregroundStyle(appearance.palette.secondaryText)
                 HStack(spacing: 6) {
                     Text(job.totalExpectedBytes > 0
                          ? "\(DiskCache.sizeText(Int(max(0, job.totalBytesWritten)))) из \(DiskCache.sizeText(Int(max(0, job.totalExpectedBytes))))"
@@ -469,7 +470,7 @@ struct OfflineDownloadRow: View {
                     }
                 }
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appearance.palette.secondaryText)
             }
             HStack {
                 if job.error != nil {
@@ -486,5 +487,6 @@ struct OfflineDownloadRow: View {
             }
         }
         .padding(.vertical, 4)
+        .tint(appearance.palette.accent)
     }
 }

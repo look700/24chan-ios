@@ -8,6 +8,7 @@ private struct StorageBucket: Identifiable {
 }
 
 struct StorageManagementView: View {
+    @Environment(\.readerAppearance) private var appearance
     @State private var sizes: [String: Int] = [:]
     @State private var totalBytes = 0
     @State private var freeBytes: Int?
@@ -47,12 +48,12 @@ struct StorageManagementView: View {
                             Spacer()
                             Text(DiskCache.sizeText(sizes[bucket.id] ?? 0))
                                 .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                         }
                         HStack {
                             Text(bucket.detail)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                             Spacer()
                             if bucket.isClearable {
                                 if clearingBucket == bucket.id {
@@ -67,7 +68,7 @@ struct StorageManagementView: View {
                             } else {
                                 Text("Защищено")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                         }
                     }
@@ -94,6 +95,11 @@ struct StorageManagementView: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .navigationTitle("Хранилище")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

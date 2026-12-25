@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ComposeDraftLibraryView: View {
+    @Environment(\.readerAppearance) private var appearance
     let board: String
     let thread: Int
     let activeDraftID: String?
@@ -35,10 +36,10 @@ struct ComposeDraftLibraryView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(record.name)
                                         .font(.body.weight(.semibold))
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(appearance.palette.primaryText)
                                     Text(record.preview)
                                         .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(appearance.palette.secondaryText)
                                         .lineLimit(2)
                                     HStack(spacing: 8) {
                                         Text(record.updatedAt, style: .relative)
@@ -48,7 +49,7 @@ struct ComposeDraftLibraryView: View {
                                         }
                                     }
                                     .font(.caption2)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(appearance.palette.secondaryText.opacity(0.75))
                                 }
                                 Spacer(minLength: 4)
                                 if record.id == activeDraftID {
@@ -81,6 +82,10 @@ struct ComposeDraftLibraryView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
+            .background(appearance.palette.canvas)
             .navigationTitle("Черновики")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

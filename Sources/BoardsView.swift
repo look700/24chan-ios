@@ -127,14 +127,14 @@ struct BoardsView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "square.stack.3d.up")
                                 .font(.title3)
-                                .foregroundStyle(.tint)
+                                .foregroundStyle(appearance.palette.accent)
                                 .frame(width: 36)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Общий каталог тредов")
                                     .font(.body.weight(.semibold))
                                 Text("Одна лента из нескольких досок 2ch и 4chan")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                         }
                         .padding(.vertical, 3)
@@ -144,10 +144,10 @@ struct BoardsView: View {
                 Section {
                     HStack(spacing: 6) {
                         Image(systemName: "square.grid.2x2")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         Text(search.isEmpty ? "Всего досок: \(visibleBoards.count)" : "Найдено досок: \(visibleBoards.count)")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         Spacer()
                     }
                     .listRowBackground(Color.clear)
@@ -157,14 +157,14 @@ struct BoardsView: View {
                 if vm.offline {
                     HStack(spacing: 8) {
                         Image(systemName: "wifi.slash")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         Text(source == 1
                              ? "Нет связи. Показан последний сохранённый список досок 4chan."
                              : (vm.usingFallbackBoards
                                 ? "Нет связи. Показан встроенный список досок."
                                 : "Нет связи. Показан последний сохранённый список досок."))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         Spacer()
                         Button("Повторить") { Task { await vm.load() } }
                             .font(.footnote.weight(.semibold))
@@ -175,7 +175,7 @@ struct BoardsView: View {
                     Text(vm.loading
                          ? "Загрузка списка досок 4chan…"
                          : "Не удалось загрузить список досок 4chan. Потяните вниз, чтобы повторить.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                 }
                 if showRecentBoards && search.isEmpty && !recentBoards.isEmpty {
                     Section {
@@ -208,6 +208,8 @@ struct BoardsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
             .background(appearance.palette.canvas)
             .background(TabBarAutoHide(suspended: !isActiveAppTab))
             .navigationTitle(source == 1 ? "4chan" : "2ch.su")
@@ -256,17 +258,17 @@ struct BoardsView: View {
             HStack(spacing: 12) {
                 Text("/\(FourChan.raw(board.id))/")
                     .font(.system(.caption, design: .monospaced).bold())
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(appearance.palette.accent)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
-                    .background(Color.accentColor.opacity(0.10), in: Capsule())
+                    .background(appearance.palette.accent.opacity(0.10), in: Capsule())
                     .frame(width: 76, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(board.name)
                     if !board.info.isEmpty {
                         Text(board.info)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .lineLimit(1)
                     }
                 }
