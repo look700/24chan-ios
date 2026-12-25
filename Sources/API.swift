@@ -58,6 +58,35 @@ extension Error {
         if let e = self as? APIError, case .http(let code) = e { return code == 404 }
         return false
     }
+
+    /// Понятное сообщение без подмены серверных ошибок отсутствием интернета.
+    var readerUserMessage: String {
+        if let error = self as? APIError {
+            switch error {
+            case .http(404): return "Тред не найден (404). Возможно, он удалён или утонул."
+            case .http(429): return "Сервер ограничил частоту запросов (429). Попробуйте позже."
+            case .http(503): return "Сервер временно недоступен (503)."
+            case .http(let code) where code >= 500: return "Ошибка сервера (\(code)). Попробуйте позже."
+            case .http(let code): return "Сервер вернул ошибку (\(code))."
+            case .badURL: return "Не удалось сформировать адрес запроса."
+            case .empty: return "Сервер вернул пустой ответ."
+            case .invalidResponse: return "Сервер вернул данные в неожиданном формате."
+            case .storageWriteFailed: return "Не удалось сохранить данные на устройстве."
+            }
+        }
+        if let error = self as? URLError {
+            switch error.code {
+            case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
+                 .networkConnectionLost, .dnsLookupFailed, .cannotLoadFromNetwork:
+                return "Нет подключения к серверу. Проверьте интернет-соединение."
+            case .timedOut:
+                return "Время ожидания ответа сервера истекло."
+            default:
+                return "Сетевая ошибка: \(error.localizedDescription)"
+            }
+        }
+        return "Не удалось обновить тред: \(localizedDescription)"
+    }
 }
 
 private actor FourChanRequestLimiter {
@@ -574,8 +603,43 @@ final class API {
         return try JSONSerialization.data(withJSONObject: ["threads": [["posts": merged]]])
     }
 
+    func pruneThreadMetadata(now: Date = Date(), retention: TimeInterval = 30 * 24 * 60 * 60) {
+        let defaults = UserDefaults.standard
+        let values = defaults.dictionaryRepresentation()
+        let lastUsedPrefix = "threadMetadataLastUsed."
+        let fullRefreshPrefix = "threadFullRefreshAt."
+        let validatorPrefix = "threadLastModified."
+        let lastUsedKeys = values.keys.filter { $0.hasPrefix(lastUsedPrefix) }
+        var keysToRemove = Set<String>()
+        var trackedSuffixes = Set<String>()
+
+        for key in lastUsedKeys {
+            let suffix = String(key.dropFirst(lastUsedPrefix.count))
+            trackedSuffixes.insert(suffix)
+            let timestamp = values[key] as? Double ?? 0
+            if timestamp <= 0 || now.timeIntervalSince1970 - timestamp > retention {
+                keysToRemove.insert(key)
+                keysToRemove.insert(fullRefreshPrefix + suffix)
+                keysToRemove.insert(validatorPrefix + suffix)
+            }
+        }
+
+        // Старые версии не записывали время последнего использования. Их валидаторы
+        // безопасно удалить: следующий запрос просто получит полный свежий ответ.
+        for prefix in [fullRefreshPrefix, validatorPrefix] {
+            for key in values.keys where key.hasPrefix(prefix) {
+                let suffix = String(key.dropFirst(prefix.count))
+                if !trackedSuffixes.contains(suffix) { keysToRemove.insert(key) }
+            }
+        }
+        for key in keysToRemove { defaults.removeObject(forKey: key) }
+    }
+
     func thread(board: String, num: Int, forceFullRefresh: Bool = false) async throws -> [Post] {
         let cacheKey = cacheStorageKey(board: board, resource: String(num))
+        if !PrivacyMode.isEnabled {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "threadMetadataLastUsed.\(cacheKey)")
+        }
         let requestID = beginCacheRequest("thread:\(cacheKey)")
         defer { finishCacheRequest(requestID, for: "thread:\(cacheKey)") }
 

@@ -181,6 +181,7 @@ struct RootView: View {
                 ensureSelectedTabIsVisible()
             }
             .task {
+                API.shared.pruneThreadMetadata()
                 await Task.detached(priority: .background) { DiskCache.pruneAll() }.value
             }
     }

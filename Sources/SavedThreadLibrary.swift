@@ -63,7 +63,11 @@ enum SavedThreadLibrary {
         }
 
         for item in bookmarks {
-            update(board: item.board, number: item.num, title: item.title) { $0.isBookmarked = true }
+            update(board: item.board, number: item.num, title: item.title) {
+                $0.isBookmarked = true
+                $0.lastActivity = item.lastActivity
+                $0.unreadCount = item.unreadCount ?? 0
+            }
         }
         for item in downloads {
             update(board: item.board, number: item.num, title: item.title) {

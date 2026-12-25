@@ -268,6 +268,7 @@ final class ThreadVM: ObservableObject {
             }
             guard !Task.isCancelled, let self else { return }
             OpenThreadStore.shared.updateReadProgress(ref, posts: self.posts)
+            AppStore.shared.updateBookmarkActivity(ref, posts: self.posts)
             self.readProgressTask = nil
         }
     }
@@ -276,6 +277,7 @@ final class ThreadVM: ObservableObject {
         readProgressTask?.cancel()
         readProgressTask = nil
         OpenThreadStore.shared.updateReadProgress(ref, posts: posts)
+        AppStore.shared.updateBookmarkActivity(ref, posts: posts)
     }
 
     func toggleDownloadAll(ref: ThreadRef) {

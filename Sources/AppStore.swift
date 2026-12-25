@@ -98,6 +98,10 @@ struct FavThread: Codable, Hashable, Identifiable, Sendable {
     let board: String
     let num: Int
     let title: String
+    var lastActivity: Date? = nil
+    var lastPostNum: Int? = nil
+    var unreadCount: Int? = nil
+    var lastCheckedAt: Date? = nil
     var id: String { "\(board)/\(num)" }
     var ref: ThreadRef { ThreadRef(board: board, num: num, title: title) }
 }
@@ -367,6 +371,34 @@ final class AppStore: ObservableObject {
 
     func isBookmarkedThread(_ ref: ThreadRef) -> Bool {
         bookmarkedThreadIDs.contains("\(ref.board)/\(ref.num)")
+    }
+
+    /// Обновляет активность закладки по серверному снимку, не меняя её положение в списке.
+    func updateBookmarkActivity(_ ref: ThreadRef, posts: [Post]) {
+        guard !UserDefaults.standard.bool(forKey: "disableHistory"),
+              !UserDefaults.standard.bool(forKey: "paranoia"),
+              let index = bookmarkedThreads.firstIndex(where: { $0.id == "\(ref.board)/\(ref.num)" }),
+              let latest = posts.last else { return }
+
+        var entry = bookmarkedThreads[index]
+        if entry.lastPostNum != latest.num {
+            entry.lastActivity = latest.timestamp > 0
+                ? Date(timeIntervalSince1970: TimeInterval(latest.timestamp))
+                : Date()
+            entry.lastPostNum = latest.num
+        }
+        let lastRead = ReadStore.shared.lastRead(board: ref.board, num: ref.num) ?? 0
+        var lower = 0
+        var upper = posts.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if posts[middle].num <= lastRead { lower = middle + 1 }
+            else { upper = middle }
+        }
+        entry.unreadCount = lastRead > 0 ? posts.count - lower : 0
+        entry.lastCheckedAt = Date()
+        guard entry != bookmarkedThreads[index] else { return }
+        bookmarkedThreads[index] = entry
     }
 
     func toggleBookmarkedThread(_ ref: ThreadRef) {

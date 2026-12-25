@@ -26,6 +26,8 @@ struct OpenThreadsView: View {
     @State private var newFolderName = ""
     @State private var folderToRename: BookmarkFolder?
     @State private var renamedFolderName = ""
+    @State private var isRefreshingActivity = false
+    @State private var lastActivityRefresh = Date.distantPast
     @AppStorage("openThreadSort") private var sortMode = 0
     @AppStorage("threadsShowBookmarks") private var showBookmarksSection = true
     @AppStorage("threadsShowDownloaded") private var showDownloadedSection = true
@@ -233,6 +235,9 @@ struct OpenThreadsView: View {
                 }
             }
             .onAppear { normalizeSection() }
+            .task(id: section) {
+                await refreshBookmarkActivity()
+            }
             .onChange(of: showBookmarksSection) { _ in normalizeSection() }
             .onChange(of: showDownloadedSection) { _ in normalizeSection() }
             .onChange(of: section) { _ in finishSelection() }
@@ -315,6 +320,44 @@ struct OpenThreadsView: View {
         }
     }
 
+    private func refreshBookmarkActivity(force: Bool = false) async {
+        guard section == .bookmarks, !isRefreshingActivity,
+              !UserDefaults.standard.bool(forKey: "paranoia"),
+              !UserDefaults.standard.bool(forKey: "disableHistory") else { return }
+        let now = Date()
+        guard force || now.timeIntervalSince(lastActivityRefresh) >= 900 else { return }
+        isRefreshingActivity = true
+        defer {
+            isRefreshingActivity = false
+            lastActivityRefresh = Date()
+        }
+
+        let refs = store.bookmarkedThreads.compactMap { item -> ThreadRef? in
+            if !force, let checked = item.lastCheckedAt, now.timeIntervalSince(checked) < 900 {
+                return nil
+            }
+            return item.ref
+        }
+        var iterator = refs.makeIterator()
+        await withTaskGroup(of: (ThreadRef, [Post]?).self) { group in
+            func enqueueNext() {
+                guard let ref = iterator.next() else { return }
+                group.addTask {
+                    do { return (ref, try await API.shared.thread(board: ref.board, num: ref.num)) }
+                    catch { return (ref, nil) }
+                }
+            }
+            for _ in 0..<min(2, refs.count) { enqueueNext() }
+            while let (ref, posts) = await group.next() {
+                if let posts {
+                    store.updateBookmarkActivity(ref, posts: posts)
+                    OpenThreadStore.shared.updateActivity(ref, posts: posts)
+                }
+                enqueueNext()
+            }
+        }
+    }
+
     private func moveSelected(to folderID: String?) {
         store.assignBookmarks(selectedBookmarkIDs, to: folderID)
         if let folderID { selectedFolderFilter = folderID }
@@ -370,6 +413,7 @@ struct OpenThreadsView: View {
                 }
                 .onDelete { if !isSelecting { delete(at: $0, from: displayedThreads) } }
             }
+            .refreshable { await refreshBookmarkActivity(force: true) }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .listRowBackground(appearance.palette.surface)

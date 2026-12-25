@@ -584,8 +584,38 @@ private struct SettingsCategoryView: View {
     }
 }
 
-private enum SettingsCategory {
+private enum SettingsCategory: CaseIterable, Hashable {
     case catalog, media, reading, filters, privacy, security, storage, backup, about, posting
+
+    var searchTerms: String {
+        switch self {
+        case .catalog: return "каталог каталоги доски треды сетка колонки"
+        case .media: return "медиа медиатека картинки видео аудио файлы миниатюры"
+        case .reading: return "чтение автообновление посты плотность прокрутка"
+        case .filters: return "фильтры скрыть слова автор tripcode id страна"
+        case .privacy: return "приватность паранойя история данные"
+        case .security: return "безопасность пароль passcode блокировка"
+        case .storage: return "хранилище очистка кэш загрузки"
+        case .backup: return "резервная копия экспорт импорт восстановление"
+        case .about: return "о приложении помощь faq журнал ошибки лицензии сайт"
+        case .posting: return "постинг публикация черновики 2ch 4chan"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .catalog: return "square.grid.2x2"
+        case .media: return "play.rectangle"
+        case .reading: return "text.alignleft"
+        case .filters: return "line.3.horizontal.decrease.circle"
+        case .privacy: return "hand.raised"
+        case .security: return "lock.shield"
+        case .storage: return "externaldrive"
+        case .backup: return "arrow.triangle.2.circlepath"
+        case .about: return "info.circle"
+        case .posting: return "paperplane"
+        }
+    }
 
     var title: String {
         switch self {
@@ -609,10 +639,21 @@ struct SettingsView: View {
     @AppStorage("tabBarStyle") private var tabBarStyle = "system"
     @AppStorage("autoHideTabBar") private var autoHideTabBar = true
     @State private var navigationPath = NavigationPath()
+    @State private var settingsSearch = ""
+
+    private var matchingCategories: [SettingsCategory] {
+        let query = settingsSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return SettingsCategory.allCases }
+        return SettingsCategory.allCases.filter {
+            $0.title.localizedCaseInsensitiveContains(query)
+                || $0.searchTerms.localizedCaseInsensitiveContains(query)
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
             List {
+                if settingsSearch.isEmpty {
                 Section {
                     NavigationLink {
                         AppearanceSettingsView()
@@ -724,7 +765,55 @@ struct SettingsView: View {
                 } header: {
                     Label("Дополнительно", systemImage: "ellipsis.circle")
                 }
+                } else {
+                    if ["темы", "оформление", "шрифт", "цвет", "appearance"].contains(where: { settingsSearch.localizedCaseInsensitiveContains($0) }) {
+                        Section("Оформление") {
+                            NavigationLink {
+                                AppearanceSettingsView()
+                            } label: {
+                                Label("Темы и оформление", systemImage: "paintpalette")
+                            }
+                        }
+                    }
+                    if ["нижняя панель", "вкладки", "навигация", "скрывать панель"].contains(where: { settingsSearch.localizedCaseInsensitiveContains($0) }) {
+                        Section("Навигация") {
+                            Picker("Нижняя панель", selection: $tabBarStyle) {
+                                Text("Системная").tag("system")
+                                Text("Пользовательская").tag("custom")
+                            }
+                            .pickerStyle(.segmented)
+                            Toggle("Автоматически скрывать нижнюю панель", isOn: $autoHideTabBar)
+                            NavigationLink {
+                                TabOrderSettingsView()
+                            } label: {
+                                Label("Вкладки и внутренние разделы", systemImage: "square.grid.2x2")
+                            }
+                        }
+                    }
+                    Section("Разделы настроек") {
+                        ForEach(matchingCategories, id: \\.self) { category in
+                            NavigationLink {
+                                SettingsCategoryView(category: category)
+                            } label: {
+                                Label(category.title, systemImage: category.symbol)
+                            }
+                        }
+                    }
+                    if matchingCategories.isEmpty
+                        && !["темы", "оформление", "шрифт", "цвет", "appearance", "нижняя панель", "вкладки", "навигация", "скрывать панель"].contains(where: { settingsSearch.localizedCaseInsensitiveContains($0) }) {
+                        VStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").font(.title2)
+                            Text("Ничего не найдено")
+                            Text("Попробуйте другое название настройки или раздела.")
+                                .font(.footnote)
+                                .foregroundStyle(appearance.palette.secondaryText)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                    }
+                }
             }
+            .searchable(text: $settingsSearch, prompt: "Поиск по настройкам")
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .listRowBackground(appearance.palette.surface)

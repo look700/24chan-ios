@@ -13,7 +13,7 @@ enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable, 
     var title: String {
         switch self {
         case .postText: return "Текст поста"
-        case .author: return "Имя / tripcode"
+        case .author: return "Автор: имя / tripcode / ID / страна"
         case .threadText: return "Заголовок и текст треда"
         case .mediaName: return "Имя файла / путь вложения"
         case .mediaType: return "Тип вложения"
@@ -23,7 +23,7 @@ enum ContentFilterField: String, Codable, CaseIterable, Identifiable, Hashable, 
     var explanation: String {
         switch self {
         case .postText: return "Скрывает отдельные посты с совпадением."
-        case .author: return "Скрывает посты автора с совпадением имени."
+        case .author: return "Ищет совпадения в имени, tripcode, ID автора, стране и флаге доски."
         case .threadText: return "Скрывает тред целиком в каталоге."
         case .mediaName: return "Скрывает посты с вложениями, в имени или пути которых есть совпадение."
         case .mediaType: return "Скрывает посты с выбранным типом вложения: изображение, GIF, видео, аудио или прочее."
@@ -137,7 +137,13 @@ struct ContentFilterEvaluator: Sendable {
             let text = post.subject + "\n" + post.plain
             if postTextRules.contains(where: { $0.matches(text) }) { return true }
         }
-        if authorRules.contains(where: { $0.matches(post.name) }) { return true }
+        let authorValues = [
+            post.name, post.trip ?? "", post.posterID ?? "",
+            post.countryCode ?? "", post.countryName ?? "",
+            post.boardFlagCode ?? "", post.boardFlagName ?? "",
+            post.capcode ?? ""
+        ].filter { !$0.isEmpty }
+        if authorRules.contains(where: { rule in authorValues.contains(where: rule.matches) }) { return true }
 
         if !mediaNameRules.isEmpty, !post.files.isEmpty {
             for file in post.files {
