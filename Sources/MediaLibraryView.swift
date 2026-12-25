@@ -689,7 +689,7 @@ struct MediaLibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: CGFloat(gridSize)), spacing: 8)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: CGFloat(gridSize)), spacing: appearance.metrics.catalogGridSpacing)], spacing: appearance.metrics.catalogGridSpacing) {
                         ForEach(visibleSavedItems) { entry in
                             savedMediaCell(entry, displayed: visibleSavedItems)
                         }
@@ -717,7 +717,7 @@ struct MediaLibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: CGFloat(gridSize)), spacing: 8)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: CGFloat(gridSize)), spacing: appearance.metrics.catalogGridSpacing)], spacing: appearance.metrics.catalogGridSpacing) {
                         ForEach(visibleItems) { item in
                             mediaCell(item, displayed: visibleItems)
                         }
@@ -795,7 +795,7 @@ struct MediaLibraryView: View {
                 }
             }
             .contentShape(Rectangle())
-            .padding(6)
+            .padding(appearance.metrics.cardPadding)
             .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)
@@ -937,7 +937,7 @@ struct MediaLibraryView: View {
                 }
             }
             .contentShape(Rectangle())
-            .padding(6)
+            .padding(appearance.metrics.cardPadding)
             .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius)

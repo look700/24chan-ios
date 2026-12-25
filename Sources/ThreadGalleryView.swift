@@ -128,8 +128,8 @@ struct GalleryView: View {
                     .padding(4)
                 } else {
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: CGFloat(thumbSize) * 0.8), spacing: 4)],
-                        spacing: 4
+                        columns: [GridItem(.adaptive(minimum: CGFloat(thumbSize) * 0.8), spacing: appearance.metrics.catalogGridSpacing)],
+                        spacing: appearance.metrics.catalogGridSpacing
                     ) {
                         ForEach(displayedFiles.indices, id: \.self) { idx in
                             cell(idx, displayedFiles[idx], visible: displayedFiles)
