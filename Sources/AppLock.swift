@@ -14,19 +14,22 @@ enum AppLock {
 
 /// Экран-заглушка, закрывающий приложение, пока оно заблокировано.
 struct LockView: View {
+    @Environment(\.readerAppearance) private var appearance
     let unlock: () -> Void
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+            appearance.palette.canvas.ignoresSafeArea()
             VStack(spacing: 16) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 48))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.accent)
                 Text("\(AppInfo.name) заблокирован")
                     .font(.headline)
+                    .foregroundStyle(appearance.palette.primaryText)
                 Button("Разблокировать", action: unlock)
                     .buttonStyle(.borderedProminent)
+                    .tint(appearance.palette.accent)
             }
         }
     }

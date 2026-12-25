@@ -3,6 +3,7 @@ import UIKit
 
 /// Предпросмотр: как пост будет выглядеть с разметкой (жирный, курсив, спойлеры, цитаты).
 struct PostPreviewView: View {
+    @Environment(\.readerAppearance) private var appearance
     let subject: String
     let text: String
     let files: [Attachment]
@@ -25,11 +26,11 @@ struct PostPreviewView: View {
                             .font(.caption.monospacedDigit())
                         Text("# Вы")
                             .font(.caption.bold())
-                            .foregroundStyle(Color.blue)
+                            .foregroundStyle(appearance.palette.accent)
                         Spacer()
                         Text("сейчас").font(.caption)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
 
                     if !subject.isEmpty {
                         Text(subject).font(.headline)
@@ -52,6 +53,9 @@ struct PostPreviewView: View {
                             hasSpoiler: hasSpoiler,
                             size: CGFloat(postFontSize) * bodyScale / 17,
                             light: lightFont,
+                            fontFamily: appearance.resolvedFontFamily,
+                            palette: appearance.palette,
+                            appearanceKey: appearance.cacheKey,
                             onReveal: { revealed = true },
                             onLink: { _ in },
                             requestSelection: $selectionRequested
@@ -60,16 +64,20 @@ struct PostPreviewView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(appearance.palette.opPostSurface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                 .padding()
 
                 if hasSpoiler {
                     Text("Спойлеры скрыты, нажмите на них, чтобы увидеть, как их откроет читатель.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                         .padding(.horizontal)
                 }
             }
+            .background(appearance.palette.canvas.ignoresSafeArea())
+            .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
+            .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
             .navigationTitle("Предпросмотр")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -105,6 +113,7 @@ struct PostPreviewView: View {
 /// Миниатюра вложения декодируется асинхронно и в небольшом разрешении:
 /// повторные пересчёты body не декодируют исходный файл заново на главном потоке.
 private struct AttachmentPreviewThumb: View {
+    @Environment(\.readerAppearance) private var appearance
     let attachment: Attachment
     @State private var image: UIImage?
 
@@ -117,13 +126,13 @@ private struct AttachmentPreviewThumb: View {
             } else {
                 Image(systemName: attachment.isVideo ? "film" : "doc")
                     .font(.title2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(appearance.palette.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(.tertiarySystemFill))
+                    .background(appearance.palette.surface)
             }
         }
         .frame(width: 100, height: 100)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
         .task(id: attachment.id) {
             guard !attachment.isVideo else { return }
             let data = attachment.data

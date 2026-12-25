@@ -214,6 +214,7 @@ private final class CombinedCatalogVM: ObservableObject {
 }
 
 struct CombinedCatalogView: View {
+    @Environment(\.readerAppearance) private var appearance
     @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = CombinedCatalogVM()
     @State private var catalogs: [BoardThreadCatalog] = []
@@ -258,14 +259,14 @@ struct CombinedCatalogView: View {
                         VStack(alignment: .leading, spacing: 7) {
                             Text(catalog.name)
                                 .font(.headline)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(appearance.palette.primaryText)
                             Text(boardSummary(catalog))
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                                 .lineLimit(2)
                             Text("Досок: \(catalog.boardIDs.count)")
                                 .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                         }
                         .padding(.vertical, 5)
                     }
@@ -281,7 +282,7 @@ struct CombinedCatalogView: View {
                         } label: {
                             Label("Переименовать", systemImage: "pencil")
                         }
-                        .tint(.blue)
+                        .tint(appearance.palette.accent)
                     }
                     .contextMenu {
                         Button {
@@ -301,7 +302,9 @@ struct CombinedCatalogView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .listRowBackground(appearance.palette.surface)
+        .tint(appearance.palette.accent)
+        .background(appearance.palette.canvas)
         .background(TabBarAutoHide(suspended: !isActiveAppTab))
         .navigationTitle("Каталог тредов")
         .navigationBarTitleDisplayMode(.inline)
@@ -384,6 +387,7 @@ struct CombinedCatalogView: View {
 }
 
 private struct CreateBoardThreadCatalogView: View {
+    @Environment(\.readerAppearance) private var appearance
     let boards: [Board]
     let onCreate: (String, [String]) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -421,13 +425,13 @@ private struct CreateBoardThreadCatalogView: View {
                         Text("Выбрано досок")
                         Spacer()
                         Text("\(selectedBoardIDs.count)")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .monospacedDigit()
                     }
                     if !selectedBoardIDs.isEmpty {
                         Text(selectedBoardIDs.sorted().map(displayBoard).joined(separator: ", "))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                     }
                     Button("Снять все") { selectedBoardIDs.removeAll() }
                         .disabled(selectedBoardIDs.isEmpty)
@@ -450,15 +454,15 @@ private struct CreateBoardThreadCatalogView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(displayBoard(board.id))
                                             .font(.system(.subheadline, design: .monospaced))
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(appearance.palette.primaryText)
                                         Text(board.name)
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(appearance.palette.secondaryText)
                                     }
                                     Spacer()
                                     Image(systemName: selectedBoardIDs.contains(board.id)
                                           ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(selectedBoardIDs.contains(board.id) ? Color.accentColor : Color.secondary)
+                                        .foregroundStyle(selectedBoardIDs.contains(board.id) ? appearance.palette.accent : appearance.palette.secondaryText)
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -468,6 +472,10 @@ private struct CreateBoardThreadCatalogView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .listRowBackground(appearance.palette.surface)
+            .tint(appearance.palette.accent)
+            .background(appearance.palette.canvas)
             .compactSearch(text: $search, prompt: "Поиск доски")
             .navigationTitle("Новый общий каталог")
             .navigationBarTitleDisplayMode(.inline)
@@ -490,6 +498,7 @@ private struct CreateBoardThreadCatalogView: View {
 }
 
 private struct CombinedCatalogFeedView: View {
+    @Environment(\.readerAppearance) private var appearance
     let catalog: BoardThreadCatalog
     let availableBoards: [Board]
     @Environment(\.isActiveAppTab) private var isActiveAppTab
@@ -616,7 +625,7 @@ private struct CombinedCatalogFeedView: View {
                                 systemImage: "exclamationmark.triangle"
                             )
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                         }
                     }
                     ForEach(visibleItems) { item in
@@ -625,10 +634,10 @@ private struct CombinedCatalogFeedView: View {
                                 HStack(spacing: 6) {
                                     Text(displayBoard(item.board.id))
                                         .font(.system(.caption, design: .monospaced).bold())
-                                        .foregroundStyle(.tint)
+                                        .foregroundStyle(appearance.palette.accent)
                                     Text(item.board.name)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(appearance.palette.secondaryText)
                                         .lineLimit(1)
                                 }
                                 ThreadCard(thread: item.thread, thumb: 76)
@@ -640,7 +649,9 @@ private struct CombinedCatalogFeedView: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
-                .background(Color(uiColor: .systemGroupedBackground))
+                .listRowBackground(appearance.palette.surface)
+                .tint(appearance.palette.accent)
+                .background(appearance.palette.canvas)
                 .background(TabBarAutoHide(suspended: !isActiveAppTab))
                 .overlay(alignment: .top) {
                     if vm.usedOfflineCache || vm.boardLoadOffline {
@@ -648,7 +659,8 @@ private struct CombinedCatalogFeedView: View {
                             .font(.footnote)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .background(appearance.palette.surface, in: Capsule())
+                            .overlay(Capsule().stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                             .padding(.top, 5)
                     }
                 }

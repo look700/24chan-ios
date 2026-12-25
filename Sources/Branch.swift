@@ -73,6 +73,7 @@ enum BranchNavigationPath {
 }
 
 struct BranchPage: View {
+    @Environment(\.readerAppearance) private var appearance
     let node: BranchNode
     let lookup: PostLookup
     var isOffline: Bool = false
@@ -107,7 +108,7 @@ struct BranchPage: View {
                     if node.mode == .replies {
                         Text("Исходный пост")
                             .font(.caption.bold())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                     }
                     row(root, showReplies: node.mode == .post)
 
@@ -115,7 +116,7 @@ struct BranchPage: View {
                         VStack(alignment: .leading, spacing: 7) {
                             Text("Цитирует посты")
                                 .font(.caption.bold())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(appearance.palette.secondaryText)
                             ForEach(quoteTargets, id: \.self) { number in
                                 Button {
                                     push(BranchNode(num: number, mode: .post))
@@ -126,7 +127,7 @@ struct BranchPage: View {
                                         Spacer()
                                         Image(systemName: "chevron.right")
                                             .font(.caption2)
-                                            .foregroundStyle(.tertiary)
+                                            .foregroundStyle(appearance.palette.secondaryText)
                                     }
                                     .contentShape(Rectangle())
                                 }
@@ -135,23 +136,24 @@ struct BranchPage: View {
                             if availableQuoteTargets.count > quoteTargets.count {
                                 Text("Показаны последние \(quoteTargets.count) из \(availableQuoteTargets.count) ссылок внутри треда.")
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                             if unavailableQuoteCount > 0 {
                                 Text("\(unavailableQuoteCount) ссылок ведут за пределы этого треда и недоступны в его локальном контексте.")
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(appearance.palette.secondaryText)
                             }
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                        .background(appearance.palette.surface, in: RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius))
+                        .overlay(RoundedRectangle(cornerRadius: appearance.palette.cardCornerRadius).stroke(appearance.palette.separator, lineWidth: appearance.palette.borderWidth))
                     }
 
                     if node.mode == .replies {
                         Text("Ответы: \(replyNums.count)")
                             .font(.caption.bold())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(appearance.palette.secondaryText)
                             .padding(.top, 6)
                         ForEach(replyNums, id: \.self) { n in
                             if let p = lookup.byNum[n] {
@@ -161,7 +163,7 @@ struct BranchPage: View {
                     }
                 } else {
                     Text("Пост № \(String(node.num)) не найден в этом треде (возможно, это ссылка на другой тред).")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.palette.secondaryText)
                         .padding()
                 }
             }
@@ -169,6 +171,8 @@ struct BranchPage: View {
             .padding(.vertical, 8)
             .readableWidth()
         }
+        .background(appearance.palette.canvas.ignoresSafeArea())
+        .tint(appearance.palette.accent)
         .navigationTitle(node.mode == .replies ? "Ответы на № \(String(node.num))" : "Пост № \(String(node.num))")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: viewer?.id) { _ in
