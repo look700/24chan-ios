@@ -175,51 +175,79 @@ final class TabBarHideView: UIView {
     }
 
     private func findScrollView() -> UIScrollView? {
-        // 1. Мы внутри прокручиваемого содержимого (ScrollView)
-        var v: UIView? = superview
-        while let cur = v {
-            if let s = cur as? UIScrollView { return s }
-            v = cur.superview
-        }
-        // 2. Мы рядом со списком (List): ищем в соседних ветках на пару уровней вверх
+        // A ScrollView is the most reliable match when it is an actual ancestor
+        // of this marker. This covers regular SwiftUI ScrollView content.
         var ancestor: UIView? = superview
+        while let current = ancestor {
+            if let scroll = current as? UIScrollView, isVerticallyScrollable(scroll) {
+                return scroll
+            }
+            // Skip horizontal/non-scrollable ancestors and keep looking for
+            // the enclosing vertical container.
+            ancestor = current.superview
+        }
+
+        // SwiftUI List does not consistently expose its UITableView/UICollectionView
+        // as an ancestor of a background representable. Search nearby branches, but
+        // only accept a scroll view whose visible viewport contains this marker.
+        // Among nested candidates choose the smallest containing viewport: it is
+        // the closest scroll container for this piece of content, not an unrelated
+        // full-screen or horizontally scrolling sibling.
+        guard let window else { return nil }
+        let anchor = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: window)
+        var ancestorRoot: UIView? = superview
         var level = 0
-        while let a = ancestor, level < 4 {
-            if let s = firstScrollView(in: a) { return s }
-            ancestor = a.superview
+        while let root = ancestorRoot, level < 4 {
+            if let match = nearestContainingScrollView(in: root, anchor: anchor, window: window) {
+                return match
+            }
+            ancestorRoot = root.superview
             level += 1
         }
         return nil
     }
 
-    private func firstScrollView(in root: UIView) -> UIScrollView? {
-        // Если ScrollView не является предком, выбираем самый крупный вертикальный
-        // контейнер. Это снижает риск привязаться к вложенной галерее или списку поиска.
+    private func isVerticallyScrollable(_ scroll: UIScrollView) -> Bool {
+        guard !scroll.isHidden, scroll.alpha > 0.01,
+              scroll.bounds.width > 1, scroll.bounds.height > 1 else { return false }
+        return scroll.alwaysBounceVertical ||
+            scroll.contentSize.height > scroll.bounds.height + 1
+    }
+
+    private func nearestContainingScrollView(
+        in root: UIView,
+        anchor: CGPoint,
+        window: UIWindow
+    ) -> UIScrollView? {
         var queue = root.subviews.filter { $0 !== self }
         var index = 0
-        var fallback: UIScrollView?
-        var bestVerticalScroll: UIScrollView?
-        var bestArea: CGFloat = 0
+        var best: UIScrollView?
+        var bestArea = CGFloat.greatestFiniteMagnitude
+        var bestDistance = CGFloat.greatestFiniteMagnitude
 
         while index < queue.count {
             let candidate = queue[index]
             index += 1
-            if let scroll = candidate as? UIScrollView {
-                let canScrollVertically = scroll.alwaysBounceVertical ||
-                    scroll.contentSize.height > scroll.bounds.height + 1
-                if canScrollVertically {
-                    let area = max(0, scroll.bounds.width) * max(0, scroll.bounds.height)
-                    if bestVerticalScroll == nil || area > bestArea {
-                        bestVerticalScroll = scroll
+            if let scroll = candidate as? UIScrollView,
+               scroll.window === window,
+               isVerticallyScrollable(scroll) {
+                let viewport = scroll.convert(scroll.bounds, to: window)
+                if viewport.contains(anchor) {
+                    let area = viewport.width * viewport.height
+                    let center = CGPoint(x: viewport.midX, y: viewport.midY)
+                    let dx = center.x - anchor.x
+                    let dy = center.y - anchor.y
+                    let distance = dx * dx + dy * dy
+                    if area < bestArea || (area == bestArea && distance < bestDistance) {
+                        best = scroll
                         bestArea = area
+                        bestDistance = distance
                     }
-                } else if fallback == nil {
-                    fallback = scroll
                 }
             }
             queue.append(contentsOf: candidate.subviews.filter { $0 !== self })
         }
-        return bestVerticalScroll ?? fallback
+        return best
     }
 
     // MARK: Реакция на прокрутку

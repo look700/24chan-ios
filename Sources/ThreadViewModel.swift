@@ -53,19 +53,26 @@ final class ThreadVM: ObservableObject {
     private var loadGeneration = LoadGeneration()
     private var statusTask: Task<Void, Never>?
     private var loadedThreadKey: String?
+    private var loadedCapabilitiesBoardKey: String?
     private var boardCapabilitiesTask: Task<Void, Never>?
 
-    /// Останавливает сетевую загрузку и построение индексов, если экран треда закрыли.
-    /// Явная отмена важна для вложенной unstructured Task, которая не отменяется
-    /// автоматически вместе с SwiftUI .task.
+    /// Останавливает работу, принадлежащую закрываемому экрану треда.
+    /// Пользовательскую загрузку вложений намеренно не отменяем: она сохраняется
+    /// как самостоятельное действие и должна завершиться после ухода с экрана.
     func cancelPendingLoad() {
         _ = loadGeneration.begin()
         boardCapabilitiesTask?.cancel()
         boardCapabilitiesTask = nil
+        loadedCapabilitiesBoardKey = nil
         threadLoadTask?.cancel()
         threadLoadTask = nil
         derivedTask?.cancel()
         derivedTask = nil
+        readProgressTask?.cancel()
+        readProgressTask = nil
+        statusTask?.cancel()
+        statusTask = nil
+        status = nil
         loading = false
     }
 
@@ -85,17 +92,9 @@ final class ThreadVM: ObservableObject {
             threadLoadTask = nil
             loadedThreadKey = threadKey
             boardCapabilitiesTask?.cancel()
+            boardCapabilitiesTask = nil
+            loadedCapabilitiesBoardKey = nil
             supportsReactions = false
-            if !ref.isOffline && !FourChan.isFour(ref.board) {
-                boardCapabilitiesTask = Task { [weak self] in
-                    let cached = await API.shared.cachedBoardsAsync(isFourChan: false)
-                    let boards: [Board]?
-                    if let cached { boards = cached } else { boards = await API.shared.boards() }
-                    guard !Task.isCancelled, let self,
-                          self.loadGeneration.isCurrent(request) else { return }
-                    self.supportsReactions = boards?.first(where: { $0.id == ref.board })?.enableLikes ?? false
-                }
-            }
             statusTask?.cancel()
             statusTask = nil
             posts = []
@@ -114,6 +113,25 @@ final class ThreadVM: ObservableObject {
             showingCached = false
             gone = false
         }
+        // Board capabilities are independent from a particular post refresh.
+        // A same-thread refresh must not invalidate an in-flight capabilities lookup.
+        let capabilitiesBoardKey = ref.isOffline || FourChan.isFour(ref.board) ? nil : ref.board
+        if let capabilitiesBoardKey,
+           loadedCapabilitiesBoardKey != capabilitiesBoardKey,
+           boardCapabilitiesTask == nil {
+            let expectedThreadKey = threadKey
+            boardCapabilitiesTask = Task { [weak self] in
+                let cached = await API.shared.cachedBoardsAsync(isFourChan: false)
+                let boards: [Board]?
+                if let cached { boards = cached } else { boards = await API.shared.boards() }
+                guard !Task.isCancelled, let self,
+                      self.loadedThreadKey == expectedThreadKey else { return }
+                self.supportsReactions = boards?.first(where: { $0.id == capabilitiesBoardKey })?.enableLikes ?? false
+                self.loadedCapabilitiesBoardKey = capabilitiesBoardKey
+                self.boardCapabilitiesTask = nil
+            }
+        }
+
         loading = true
         defer {
             if loadGeneration.isCurrent(request) { loading = false }
