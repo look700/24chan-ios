@@ -46,7 +46,7 @@ struct LicensesView: View {
         .background(appearance.palette.canvas)
         // Дополнительный запас прокрутки, чтобы последняя строка и ссылки
         // не оказывались вплотную к нижней панели вкладок.
-        .safeAreaPadding(.bottom, 16)
+        .padding(.bottom, 16)
         .navigationTitle("Лицензии")
         .navigationBarTitleDisplayMode(.inline)
     }
