@@ -247,6 +247,9 @@ struct RootView: View {
         .padding(.horizontal, readerAppearance.metrics.tabBarHorizontalInset)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
+        // The safeAreaInset must reserve exactly the same height as the visible
+        // controls. Keep the home-indicator area exclusively in the background below.
+        .frame(height: readerAppearance.metrics.tabBarHeight)
         .background {
             Group {
                 if readerAppearance.palette.usesMaterialBar {
