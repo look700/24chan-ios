@@ -1120,9 +1120,11 @@ struct ThreadCard: View {
                 if !thread.files.isEmpty {
                     HStack(alignment: .top, spacing: 6) {
                         ForEach(thread.files.prefix(4)) { f in
+                            // Keep each thumbnail at its intrinsic capped size.
+                            // Expanding every child to the full available width makes
+                            // the HStack distribute images across the entire card.
                             Thumb(file: f)
                                 .frame(maxWidth: thumb)
-                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
