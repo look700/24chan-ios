@@ -258,8 +258,13 @@ final class TabBarHideView: UIView {
             lastOffset = y
             return
         }
-        // Нижний «отскок» игнорируем, чтобы панель не мигала
-        if y > maxY { return }
+        // Нижний «отскок» не должен накапливать устаревшее смещение.
+        // Иначе при возврате из overscroll сравнение с lastOffset до отскока
+        // даёт ложный большой delta и панель может скрыться/показаться не вовремя.
+        if y > maxY {
+            lastOffset = maxY
+            return
+        }
 
         let delta = y - lastOffset
         guard abs(delta) > 14 else { return }
