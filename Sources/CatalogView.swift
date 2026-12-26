@@ -726,21 +726,6 @@ struct CatalogView: View {
                 }
                 .padding(.top, 2)
                 .padding(.trailing, appearance.metrics.cardPadding)
-            } else {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        store.toggleCollapsedThread(board: r.board, num: r.num)
-                    }
-                } label: {
-                    Image(systemName: "eye.slash")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(appearance.palette.secondaryText)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Свернуть тред")
-                .padding(.top, 2)
-                .padding(.trailing, appearance.metrics.cardPadding)
             }
         }
         .contextMenu {
@@ -911,20 +896,6 @@ struct CatalogView: View {
                                     .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
                                     .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                                 }
-                                .padding(4)
-                            } else {
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        store.toggleCollapsedThread(board: r.board, num: t.num)
-                                    }
-                                } label: {
-                                    Image(systemName: "eye.slash")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(appearance.palette.secondaryText)
-                                        .frame(width: 23, height: 23)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Свернуть тред")
                                 .padding(4)
                             }
                         }
