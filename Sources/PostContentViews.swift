@@ -257,6 +257,7 @@ struct PostView: View {
                             .foregroundStyle(.tint)
                     }
                     .buttonStyle(.plain)
+                    .padding(.trailing, appearance.style == .modern ? 0 : 6)
                 }
             }
         }
