@@ -822,7 +822,7 @@ struct ThreadView: View {
                             .allowsHitTesting(false)
                     }
                     Color.clear
-                        .frame(width: 28, height: h)
+                        .frame(width: 34, height: h)
                         .contentShape(Rectangle())
                         .gesture(
                             DragGesture(minimumDistance: 0)
