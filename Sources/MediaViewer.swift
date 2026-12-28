@@ -205,6 +205,7 @@ struct MediaViewer: View {
     @State private var index: Int
     @State private var shareItem: ShareItem?
     @State private var busy = false
+    @State private var operationTask: Task<Void, Never>?
     @State private var errorText: String?
     @State private var toast: String?
     @State private var dragOffset: CGFloat = 0
@@ -307,7 +308,7 @@ struct MediaViewer: View {
         .onChange(of: muteVideosByDefault) { _ in
             muteOverride = false
         }
-        .onDisappear { prefetchTask?.cancel() }
+        .onDisappear { prefetchTask?.cancel(); operationTask?.cancel() }
         .sheet(item: $shareItem) {
             ActivityView(url: $0.url)
                 .presentationDragIndicator(.visible)
@@ -355,11 +356,11 @@ struct MediaViewer: View {
                 Image(systemName: "xmark.circle.fill").font(.title2)
             }
             if current != nil {
-                Button { Task { await saveToMedia() } } label: {
-                    Image(systemName: "arrow.down.to.line").font(.title3.weight(.semibold))
+                Button { startOrCancelOperation { await saveToMedia() } } label: {
+                    Image(systemName: busy ? "xmark.circle.fill" : "arrow.down.to.line").font(.title3.weight(.semibold))
                 }
-                .accessibilityLabel("Сохранить в медиа")
-                .disabled(busy || privacyMode)
+                .accessibilityLabel(busy ? "Отменить загрузку" : "Сохранить в медиа")
+                .disabled(privacyMode && !busy)
             }
             Spacer()
             if let f = current {
@@ -412,20 +413,23 @@ struct MediaViewer: View {
                 .padding(.trailing, 6)
             }
             if busy {
-                ProgressView().tint(.white)
+                Button { operationTask?.cancel() } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title2)
+                }
+                .accessibilityLabel("Отменить загрузку")
             } else {
                 Menu {
-                    Button { Task { await share() } } label: {
+                    Button { startOrCancelOperation { await share() } } label: {
                         Label("Поделиться / в Файлы", systemImage: "square.and.arrow.up")
                     }
                     if current != nil {
-                        Button { Task { await saveToMedia() } } label: {
+                        Button { startOrCancelOperation { await saveToMedia() } } label: {
                             Label("Сохранить в медиа", systemImage: "arrow.down.to.line")
                         }
                         .disabled(privacyMode)
                     }
                     if let f = current, f.kind == .image || f.kind == .video || f.kind == .vlc || f.kind == .gif {
-                        Button { Task { await saveToPhotos() } } label: {
+                        Button { startOrCancelOperation { await saveToPhotos() } } label: {
                             Label("Сохранить в Фото", systemImage: "photo")
                         }
                     }
@@ -485,6 +489,17 @@ struct MediaViewer: View {
                 .padding()
         } else {
             Color.clear
+        }
+    }
+
+    private func startOrCancelOperation(_ operation: @escaping () async -> Void) {
+        if busy {
+            operationTask?.cancel()
+            return
+        }
+        operationTask = Task {
+            await operation()
+            operationTask = nil
         }
     }
 
@@ -739,6 +754,8 @@ extension MediaViewer {
             toast = "Сохранено в Фото"
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             toast = nil
+        } catch is CancellationError {
+            toast = "Загрузка отменена"
         } catch {
             errorText = error.localizedDescription
         }
@@ -765,6 +782,8 @@ extension MediaViewer {
             toast = didSave ? "Добавлено в «Скачанные»" : "Уже есть в «Скачанных»"
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             toast = nil
+        } catch is CancellationError {
+            toast = "Загрузка отменена"
         } catch {
             errorText = error.localizedDescription
         }
