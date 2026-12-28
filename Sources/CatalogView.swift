@@ -893,9 +893,13 @@ struct CatalogView: View {
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
                                     Button {
-                                        offlineDownloads.request(r)
+                                        if offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) {
+                                            offlineDownloads.cancel(r)
+                                        } else {
+                                            offlineDownloads.request(r)
+                                        }
                                     } label: {
-                                        Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
+                                        Image(systemName: offlineDownloads.isPreparing(r) || offlineDownloads.isActive(r) ? "xmark.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
                                             .font(.system(size: 10, weight: .semibold))
                                             .foregroundStyle(offlineDownloads.isDownloaded(r) ? appearance.palette.accent : appearance.palette.secondaryText)
                                             .frame(width: 23, height: 23)
