@@ -43,6 +43,7 @@ struct ThreadView: View {
     @State private var viewer: ViewerState?
     @State private var sheet: ThreadSheet?
     @State private var isSavingMediaToLibrary = false
+    @State private var mediaLibrarySaveTask: Task<Void, Never>?
     @State private var mediaSaveStatus: String?
     @State private var search = ""
     @State private var searchPresented = false
@@ -432,14 +433,18 @@ struct ThreadView: View {
                             }
 
                             Button {
-                                saveThreadMediaToLibrary()
+                                if isSavingMediaToLibrary {
+                                    mediaLibrarySaveTask?.cancel()
+                                } else {
+                                    saveThreadMediaToLibrary()
+                                }
                             } label: {
                                 Label(
-                                    isSavingMediaToLibrary ? "Сохраняю в медиатеку…" : "Сохранить медиа в медиатеку",
-                                    systemImage: "arrow.down.to.line"
+                                    isSavingMediaToLibrary ? "Отменить сохранение в медиатеку" : "Сохранить медиа в медиатеку",
+                                    systemImage: isSavingMediaToLibrary ? "xmark.circle" : "arrow.down.to.line"
                                 )
                             }
-                            .disabled(vm.mediaCount == 0 || isSavingMediaToLibrary || PrivacyMode.isEnabled)
+                            .disabled((vm.mediaCount == 0 && !isSavingMediaToLibrary) || (PrivacyMode.isEnabled && !isSavingMediaToLibrary))
 
                             if !ref.isOffline {
                                 Button {
@@ -890,14 +895,21 @@ struct ThreadView: View {
         }
 
         isSavingMediaToLibrary = true
-        Task {
+        mediaLibrarySaveTask = Task {
             let result = await SavedMediaStore.shared.saveBatch(requests) { completed, total in
                 mediaSaveStatus = "Сохраняю в медиатеку \(completed) из \(total)…"
             }
             isSavingMediaToLibrary = false
-            var summary = "В медиатеку сохранено: \(result.saved)"
-            if result.alreadySaved > 0 { summary += ", уже было: \(result.alreadySaved)" }
-            if result.failed > 0 { summary += ", ошибок: \(result.failed)" }
+            mediaLibrarySaveTask = nil
+            let summary: String
+            if Task.isCancelled {
+                summary = "Сохранение отменено. Успело сохраниться: \(result.saved)"
+            } else {
+                var value = "В медиатеку сохранено: \(result.saved)"
+                if result.alreadySaved > 0 { value += ", уже было: \(result.alreadySaved)" }
+                if result.failed > 0 { value += ", ошибок: \(result.failed)" }
+                summary = value
+            }
             mediaSaveStatus = summary
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if mediaSaveStatus == summary { mediaSaveStatus = nil }
