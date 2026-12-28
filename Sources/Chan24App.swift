@@ -226,9 +226,9 @@ struct RootView: View {
                     .tag(tab)
             }
         }
-        // The custom bar is a real safe-area inset of the persistent TabView.
-        // Its height remains reserved while visually auto-hidden, so the final
-        // post and the last settings row can always scroll above it.
+        // Attach the custom bar to the persistent TabView itself, not to a
+        // replaceable tab subtree. Its inset remains reserved while auto-hidden,
+        // keeping the final post and last settings row clear of the controls.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if tabBarStyle == "custom" {
                 bottomTabBar
