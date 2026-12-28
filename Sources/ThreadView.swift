@@ -420,14 +420,20 @@ struct ThreadView: View {
 
                             if !ref.isOffline {
                                 Button {
-                                    offlineDownloads.request(ref)
+                                    if offlineDownloads.isActive(ref) || offlineDownloads.isPreparing(ref) {
+                                        offlineDownloads.cancel(ref)
+                                    } else {
+                                        offlineDownloads.request(ref)
+                                    }
                                 } label: {
                                     Label(
-                                        offlineDownloads.isActive(ref) ? "Скачивается…" : "Скачать тред",
-                                        systemImage: offlineDownloads.isActive(ref) ? "arrow.down.circle.fill" : "arrow.down.to.line"
+                                        offlineDownloads.isPreparing(ref) ? "Отменить подготовку загрузки" :
+                                            offlineDownloads.isActive(ref) ? "Отменить загрузку" : "Скачать тред",
+                                        systemImage: offlineDownloads.isActive(ref) || offlineDownloads.isPreparing(ref) ? "xmark.circle" : "arrow.down.to.line"
                                     )
                                 }
-                                .disabled(offlineDownloads.isActive(ref) || vm.posts.isEmpty || PrivacyMode.isEnabled)
+                                .disabled((vm.posts.isEmpty && !offlineDownloads.isActive(ref) && !offlineDownloads.isPreparing(ref)) ||
+                                          (PrivacyMode.isEnabled && !offlineDownloads.isActive(ref) && !offlineDownloads.isPreparing(ref)))
                             } else {
                                 Label("Скачанный тред", systemImage: "checkmark.circle.fill")
                             }
