@@ -212,6 +212,7 @@ struct ReaderPalette {
     let accent: Color
     let link: Color
     let quote: Color
+    let spoilerMask: Color
     let barSurface: Color
     let cardCornerRadius: CGFloat
     let borderWidth: CGFloat
@@ -236,6 +237,7 @@ struct ReaderPalette {
             accent = Color.accentColor
             link = .blue
             quote = .green
+            spoilerMask = dark ? Color(hex: 0x48484C) : Color(hex: 0xC8C8CE)
             barSurface = Color(uiColor: .systemBackground)
             cardCornerRadius = 14
             borderWidth = 0
@@ -256,6 +258,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0xFF6600)
                 link = Color(hex: 0x0077A6)
                 quote = Color(hex: 0x769070)
+                spoilerMask = Color(hex: 0x555555)
                 barSurface = Color(hex: 0x232323)
             } else {
                 canvas = Color(hex: 0xEEEEEE)
@@ -268,6 +271,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0xFF6600)
                 link = Color(hex: 0x0077A6)
                 quote = Color(hex: 0x789A22)
+                spoilerMask = Color(hex: 0xBDBDBD)
                 barSurface = Color(hex: 0xCCCCCC)
             }
             cardCornerRadius = 0
@@ -286,6 +290,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0xB5B7E8)
                 link = Color(hex: 0xB5B7E8)
                 quote = Color(hex: 0x9CCB78)
+                spoilerMask = Color(hex: 0x55566A)
                 barSurface = Color(hex: 0x252633)
             } else {
                 canvas = Color(hex: 0xEEF2FF)
@@ -298,6 +303,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0x34345C)
                 link = Color(hex: 0x34345C)
                 quote = Color(hex: 0x789922)
+                spoilerMask = Color(hex: 0xA6B6CE)
                 barSurface = Color(hex: 0xD6DAF0)
             }
             cardCornerRadius = 0
@@ -316,6 +322,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0x83A9FF)
                 link = Color(hex: 0x83A9FF)
                 quote = Color(hex: 0x8ACB7A)
+                spoilerMask = Color(hex: 0x3A3A3A)
                 barSurface = Color(hex: 0x050505)
             } else {
                 canvas = Color(hex: 0xF4F4F4)
@@ -328,6 +335,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0x315FB5)
                 link = Color(hex: 0x315FB5)
                 quote = Color(hex: 0x397A36)
+                spoilerMask = Color(hex: 0xD2D2D2)
                 barSurface = Color(hex: 0xFFFFFF)
             }
             cardCornerRadius = 16
@@ -346,6 +354,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0x5FE08B)
                 link = Color(hex: 0x76E6A1)
                 quote = Color(hex: 0xA0D77E)
+                spoilerMask = Color(hex: 0x31563D)
                 barSurface = Color(hex: 0x0D1C13)
             } else {
                 canvas = Color(hex: 0xE7F1E9)
@@ -358,6 +367,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0x236A3C)
                 link = Color(hex: 0x1F7040)
                 quote = Color(hex: 0x527F3A)
+                spoilerMask = Color(hex: 0xC5D9C9)
                 barSurface = Color(hex: 0xF3FAF4)
             }
             cardCornerRadius = 16
@@ -376,6 +386,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0xD0A57D)
                 link = Color(hex: 0xDAB28A)
                 quote = Color(hex: 0xA9C27E)
+                spoilerMask = Color(hex: 0x655A49)
                 barSurface = Color(hex: 0x2B2822)
             } else {
                 canvas = Color(hex: 0xF1EBDD)
@@ -388,6 +399,7 @@ struct ReaderPalette {
                 accent = Color(hex: 0x805B3B)
                 link = Color(hex: 0x805B3B)
                 quote = Color(hex: 0x647C4A)
+                spoilerMask = Color(hex: 0xD5C9B5)
                 barSurface = Color(hex: 0xFBF8F0)
             }
             cardCornerRadius = 16

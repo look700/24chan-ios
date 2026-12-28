@@ -170,10 +170,10 @@ func styledComment(html: String, revealSpoilers: Bool, palette: ReaderPalette = 
             if revealSpoilers {
                 a.backgroundColor = palette.separator.opacity(0.25)
             } else {
-                // Separator colors may be translucent in some themes; using one
-                // lets the original glyph bleed through. Match opaque surface instead.
-                a.foregroundColor = palette.surface
-                a.backgroundColor = palette.surface
+                // The mask is an opaque, theme-specific color distinct from the post
+                // surface. Matching foreground/background prevents any glyph bleed-through.
+                a.foregroundColor = palette.spoilerMask
+                a.backgroundColor = palette.spoilerMask
             }
         }
         return a

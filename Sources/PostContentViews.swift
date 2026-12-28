@@ -280,6 +280,11 @@ struct PostView: View {
                 Rectangle()
                     .fill(appearance.palette.separator)
                     .frame(height: 1)
+            } else if appearance.style == .modern {
+                Rectangle()
+                    .fill(appearance.palette.separator.opacity(0.55))
+                    .frame(height: 0.75)
+                    .padding(.horizontal, 10)
             }
         }
         .onChange(of: post.html) { _ in revealed = false }

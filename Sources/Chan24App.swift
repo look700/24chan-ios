@@ -184,28 +184,38 @@ struct RootView: View {
             }
     }
 
-    @ViewBuilder
     private var rootTabs: some View {
-        if tabBarStyle == "system" {
-            systemTabView
-        } else {
-            tabPages
-        }
+        systemTabView
     }
 
-    @ViewBuilder
+    /// Keep a single TabView alive for both bar styles. Switching the visual
+    /// navigation mode must not recreate SettingsView/NavigationStack and lose
+    /// the current settings destination or scroll position.
     private var systemTabView: some View {
-        let tabs = TabView(selection: systemTabSelection) {
+        TabView(selection: systemTabSelection) {
             ForEach(orderedTabs) { tab in
                 tabContent(for: tab)
-                    // Each tab owns its own NavigationStack. Apply tab-bar visibility
-                    // inside that stack so SwiftUI updates the actual hosting toolbar
-                    // on both the legacy and the newer system tab-bar implementations.
-                    .toolbar(systemTabBarHidden ? .hidden : .visible, for: .tabBar)
-                    .toolbarBackground(readerAppearance.style == .modern ? AnyShapeStyle(.bar) : AnyShapeStyle(readerAppearance.palette.barSurface), for: .tabBar)
-                    .toolbarBackground(.visible, for: .tabBar)
+                    .toolbar(
+                        tabBarStyle == "system" && !systemTabBarHidden ? .visible : .hidden,
+                        for: .tabBar
+                    )
+                    .toolbarBackground(
+                        readerAppearance.style == .modern
+                            ? AnyShapeStyle(.bar)
+                            : AnyShapeStyle(readerAppearance.palette.barSurface),
+                        for: .tabBar
+                    )
+                    .toolbarBackground(
+                        tabBarStyle == "system" ? .visible : .hidden,
+                        for: .tabBar
+                    )
                     .toolbarColorScheme(readerAppearance.colorScheme, for: .tabBar)
-                    .toolbarBackground(readerAppearance.style == .modern ? AnyShapeStyle(.bar) : AnyShapeStyle(readerAppearance.palette.barSurface), for: .navigationBar)
+                    .toolbarBackground(
+                        readerAppearance.style == .modern
+                            ? AnyShapeStyle(.bar)
+                            : AnyShapeStyle(readerAppearance.palette.barSurface),
+                        for: .navigationBar
+                    )
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbarColorScheme(readerAppearance.colorScheme, for: .navigationBar)
                     .environment(\.isActiveAppTab, selectedTab == tab)
@@ -216,22 +226,14 @@ struct RootView: View {
                     .tag(tab)
             }
         }
-        tabs
-    }
-
-    private var tabPages: some View {
-        ZStack {
-            ForEach(AppTab.allCases) { tab in
-                RetainedTabContent(
-                    isSelected: selectedTab == tab,
-                    content: tabContent(for: tab),
-                    customTabBar: tabBarStyle == "custom" ? AnyView(bottomTabBar) : nil
-                )
-                .id(tab)
+        // The custom bar is a real safe-area inset of the persistent TabView.
+        // Its height remains reserved while visually auto-hidden, so the final
+        // post and the last settings row can always scroll above it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if tabBarStyle == "custom" {
+                bottomTabBar
             }
         }
-        // Выбранная вкладка рендерится сразу; остальные загружаются при первом выборе.
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var bottomTabBar: some View {
@@ -249,7 +251,9 @@ struct RootView: View {
         .background {
             Group {
                 if readerAppearance.palette.usesMaterialBar {
-                    Rectangle().fill(.ultraThinMaterial)
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(readerAppearance.palette.barSurface.opacity(0.48))
                 } else {
                     readerAppearance.palette.barSurface
                 }
@@ -347,47 +351,6 @@ struct RootView: View {
         defer { authenticating = false }
         if await AppLock.authenticate(reason: "Разблокировать \(AppInfo.name)") {
             locked = false
-        }
-    }
-}
-
-private struct RetainedTabContent: View {
-    @Environment(\.readerAppearance) private var appearance
-    let isSelected: Bool
-    let content: AnyView
-    let customTabBar: AnyView?
-    @State private var isLoaded = false
-
-    private var pageContent: AnyView {
-        if let customTabBar {
-            return AnyView(
-                content.safeAreaInset(edge: .bottom, spacing: 0) {
-                    customTabBar
-                }
-            )
-        } else {
-            return content
-        }
-    }
-
-    var body: some View {
-        Group {
-            if isSelected || isLoaded {
-                pageContent
-                    .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
-                    .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)
-                    .environment(\.isActiveAppTab, isSelected)
-                    .opacity(isSelected ? 1 : 0)
-                    .allowsHitTesting(isSelected)
-                    .accessibilityHidden(!isSelected)
-            }
-        }
-        .onAppear {
-            if isSelected { isLoaded = true }
-        }
-        .onChange(of: isSelected) { selected in
-            if selected { isLoaded = true }
         }
     }
 }
