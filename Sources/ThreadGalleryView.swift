@@ -165,19 +165,19 @@ struct GalleryView: View {
                             } label: {
                                 Label(saving && activeSaveDestination == .photos ? "Отменить сохранение в Фото" : "Все в Фото (\(savableFiles.count))", systemImage: saving && activeSaveDestination == .photos ? "xmark.circle" : "square.and.arrow.down.on.square")
                             }
-                            .disabled(savableFiles.isEmpty || saving)
+                            .disabled((savableFiles.isEmpty && !(saving && activeSaveDestination == .photos)) || (saving && activeSaveDestination != .photos))
                             Button {
                                 toggleSave(.files, items: savableFiles)
                             } label: {
                                 Label(saving && activeSaveDestination == .files ? "Отменить сохранение в Файлы" : "Все в Файлы (\(savableFiles.count))", systemImage: saving && activeSaveDestination == .files ? "xmark.circle" : "folder")
                             }
-                            .disabled(savableFiles.isEmpty || saving)
+                            .disabled((savableFiles.isEmpty && !(saving && activeSaveDestination == .files)) || (saving && activeSaveDestination != .files))
                             Button {
                                 toggleSave(.media, items: files.filter { $0.kind != .other })
                             } label: {
                                 Label(saving && activeSaveDestination == .media ? "Отменить сохранение в медиа" : "Все в медиа (\(files.filter { $0.kind != .other }.count))", systemImage: saving && activeSaveDestination == .media ? "xmark.circle" : "arrow.down.to.line")
                             }
-                            .disabled(files.allSatisfy { $0.kind == .other } || saving || PrivacyMode.isEnabled)
+                            .disabled((files.allSatisfy { $0.kind == .other } && !(saving && activeSaveDestination == .media)) || (saving && activeSaveDestination != .media) || (PrivacyMode.isEnabled && !(saving && activeSaveDestination == .media)))
                         } label: {
                             Text("Сохранить")
                         }
@@ -203,15 +203,15 @@ struct GalleryView: View {
                             let picked = displayedFiles.filter { selected.contains($0.id) }
                             toggleSave(.media, items: picked)
                         }
-                        .disabled(selected.isEmpty || saving || PrivacyMode.isEnabled)
+                        .disabled((selected.isEmpty && !(saving && activeSaveDestination == .media)) || (saving && activeSaveDestination != .media) || (PrivacyMode.isEnabled && !(saving && activeSaveDestination == .media)))
                         Button(saving && activeSaveDestination == .files ? "Отменить" : "В Файлы (\(selectedPhotoMedia(from: displayedFiles).count))") {
                             toggleSave(.files, items: selectedPhotoMedia(from: displayedFiles))
                         }
-                        .disabled(selectedPhotoMedia(from: displayedFiles).isEmpty || saving)
+                        .disabled((selectedPhotoMedia(from: displayedFiles).isEmpty && !(saving && activeSaveDestination == .files)) || (saving && activeSaveDestination != .files))
                         Button(saving && activeSaveDestination == .photos ? "Отменить" : "В Фото (\(selectedPhotoMedia(from: displayedFiles).count))") {
                             toggleSave(.photos, items: selectedPhotoMedia(from: displayedFiles))
                         }
-                        .disabled(selectedPhotoMedia(from: displayedFiles).isEmpty || saving)
+                        .disabled((selectedPhotoMedia(from: displayedFiles).isEmpty && !(saving && activeSaveDestination == .photos)) || (saving && activeSaveDestination != .photos))
                     }
                 }
             }
@@ -227,8 +227,8 @@ struct GalleryView: View {
                         .padding(.horizontal)
                 }
             }
-            .onChange(of: filter) { _ in selected = [] }
-        .onDisappear { saveTask?.cancel() }
+                .onChange(of: filter) { _ in selected = [] }
+            .onDisappear { saveTask?.cancel() }
             .onChange(of: viewer?.id) { _ in
                 if let v = viewer {
                     viewer = nil
@@ -318,8 +318,6 @@ struct GalleryView: View {
             return
         }
 
-        saving = true
-        defer { saving = false }
         let requests = items.compactMap { file -> SavedMediaRequest? in
             guard let remoteURL = API.shared.url(file.path),
                   let sourceURL = resolvedMediaURL(for: file.path, offline: isOffline) else { return nil }
