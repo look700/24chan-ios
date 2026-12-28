@@ -758,6 +758,16 @@ struct SettingsView: View {
                 } header: {
                     Label("Дополнительно", systemImage: "ellipsis.circle")
                 }
+
+                Section {
+                    NavigationLink {
+                        SupportDevelopmentView()
+                    } label: {
+                        Label("Поддержать разработку", systemImage: "heart")
+                    }
+                } header: {
+                    Label("Поддержка проекта", systemImage: "heart")
+                }
                 } else {
                     if ["темы", "оформление", "шрифт", "цвет", "appearance"].contains(where: { settingsSearch.localizedCaseInsensitiveContains($0) }) {
                         Section("Оформление") {
@@ -819,6 +829,64 @@ struct SettingsView: View {
                 navigationPath = NavigationPath()
             }
         }
+    }
+}
+
+private struct SupportDevelopmentView: View {
+    @Environment(\\.readerAppearance) private var appearance
+    @Environment(\\.openURL) private var openURL
+
+    private let donationURL = URL(string: "https://boosty.to/24chan/donate")
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    Image(systemName: "heart.circle.fill")
+                        .font(.system(size: 38))
+                        .foregroundStyle(appearance.palette.accent)
+
+                    Text("Поддержать разработку 24chan")
+                        .font(.title3.weight(.semibold))
+
+                    Text("Спасибо, что пользуетесь 24chan! Если приложение вам нравится, вы можете добровольно помочь его развитию.")
+                        .foregroundStyle(appearance.palette.secondaryText)
+
+                    Text("Поддержка помогает уделять больше времени исправлению ошибок, развитию функций и поддержке проекта.")
+                        .foregroundStyle(appearance.palette.secondaryText)
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Section {
+                Button {
+                    if let donationURL {
+                        openURL(donationURL)
+                    }
+                } label: {
+                    Label("Поддержать на Boosty", systemImage: "heart.fill")
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+                .disabled(donationURL == nil)
+            } footer: {
+                Text("Откроется внешняя страница Boosty. Сумму и способ оплаты вы выбираете самостоятельно; поддержка добровольная и не предоставляет платных преимуществ в приложении.")
+            }
+
+            Section {
+                Text("24chan не получает и не хранит платёжные данные. Оплата и обработка персональных данных выполняются Boosty по его правилам. Анонимность от платёжной платформы не гарантируется.")
+                    .font(.footnote)
+                    .foregroundStyle(appearance.palette.secondaryText)
+            } header: {
+                Text("Приватность и оплата")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .listRowBackground(appearance.palette.surface)
+        .background(appearance.palette.canvas)
+        .navigationTitle("Поддержать проект")
+        .navigationBarTitleDisplayMode(.inline)
+        .readerAutoHidesTabBar()
     }
 }
 
