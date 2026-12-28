@@ -287,6 +287,13 @@ final class OfflineDownloadManager: ObservableObject {
     }
 
     func cancel(_ id: String) {
+        if let preparationTask = preparationTasks.removeValue(forKey: id) {
+            preparationGenerations.removeValue(forKey: id)
+            preparingIDs.remove(id)
+            if pendingConfirmation?.id == id { pendingConfirmation = nil }
+            preparationTask.cancel()
+            return
+        }
         guard jobs[id] != nil else { return }
         guard jobs[id]?.error == nil else {
             jobs.removeValue(forKey: id)
