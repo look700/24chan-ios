@@ -59,6 +59,11 @@ private struct CombinedCatalogResult: Sendable {
     let usedCache: Bool
 }
 
+private struct CombinedBoardSourceResult: Sendable {
+    let isFourChan: Bool
+    let boards: [Board]?
+}
+
 @MainActor
 private final class CombinedCatalogVM: ObservableObject {
     @Published var boards: [Board] = []
@@ -75,36 +80,84 @@ private final class CombinedCatalogVM: ObservableObject {
     private var loadedBoardIDs: Set<String> = []
     private var hasLoadedCatalogs = false
 
+    private nonisolated static func loadBoardSource(isFourChan: Bool) async -> [Board]? {
+        await withTaskGroup(of: [Board]?.self) { group in
+            group.addTask {
+                if isFourChan {
+                    return await API.shared.fourBoards()
+                }
+                return await API.shared.boards()
+            }
+            // A dead domain must not hold the catalog screen hostage while the
+            // other source is already usable. Cancellation interrupts URLSession
+            // and its retry loop when the deadline wins.
+            group.addTask {
+                do {
+                    try await Task.sleep(nanoseconds: 12_000_000_000)
+                } catch {
+                    return nil
+                }
+                return nil
+            }
+            let result = await group.next() ?? nil
+            group.cancelAll()
+            return result
+        }
+    }
+
     func loadBoards() async {
         boardsGeneration += 1
         let request = boardsGeneration
         loadingBoards = true
+        boards = []
+        boardLoadOffline = false
         defer {
             if request == boardsGeneration { loadingBoards = false }
         }
 
-        async let twoTask = API.shared.boards()
-        async let fourTask = API.shared.fourBoards()
-        let (two, four) = await (twoTask, fourTask)
-        guard !Task.isCancelled, request == boardsGeneration else { return }
+        var twoBoards: [Board] = []
+        var fourBoards: [Board] = []
+        var twoUnavailable = false
+        var fourUnavailable = false
 
-        let twoBoards: [Board]
-        if let two {
-            twoBoards = two
-        } else {
-            twoBoards = await API.shared.cachedBoardsAsync(isFourChan: false) ?? Board.fallback
-        }
-        let fourBoards: [Board]
-        if let four {
-            fourBoards = four
-        } else {
-            fourBoards = await API.shared.cachedBoardsAsync(isFourChan: true) ?? []
-        }
-        guard !Task.isCancelled, request == boardsGeneration else { return }
+        await withTaskGroup(of: CombinedBoardSourceResult.self) { group in
+            group.addTask {
+                CombinedBoardSourceResult(
+                    isFourChan: false,
+                    boards: await Self.loadBoardSource(isFourChan: false)
+                )
+            }
+            group.addTask {
+                CombinedBoardSourceResult(
+                    isFourChan: true,
+                    boards: await Self.loadBoardSource(isFourChan: true)
+                )
+            }
 
-        var seen = Set<String>()
-        boards = (twoBoards + fourBoards).filter { seen.insert($0.id).inserted }
-        boardLoadOffline = two == nil || four == nil
+            for await result in group {
+                guard !Task.isCancelled, request == boardsGeneration else {
+                    group.cancelAll()
+                    return
+                }
+
+                var sourceBoards = result.boards
+                if sourceBoards == nil {
+                    sourceBoards = await API.shared.cachedBoardsAsync(isFourChan: result.isFourChan)
+                }
+
+                if result.isFourChan {
+                    fourBoards = sourceBoards ?? []
+                    fourUnavailable = result.boards == nil
+                } else {
+                    twoBoards = sourceBoards ?? Board.fallback
+                    twoUnavailable = result.boards == nil
+                }
+
+                var seen = Set<String>()
+                boards = (twoBoards + fourBoards).filter { seen.insert($0.id).inserted }
+                boardLoadOffline = twoUnavailable || fourUnavailable
+            }
+        }
     }
 
     func loadCatalogs(for selected: [Board], force: Bool = false) async {

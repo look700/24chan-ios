@@ -59,6 +59,8 @@ private final class NativePlaybackController: ObservableObject {
     private var lastPersistedSecond = -1
     private var isRestoringPosition = false
     private var preserveSavedPositionUntilProgress = false
+    private var lastObservedPlaybackTime: Double?
+    private var lastPlaybackAdvanceAt: Date?
 
     func activate(_ url: URL, muted: Bool, speed: Double) {
         self.speed = min(2, max(0.5, speed))
@@ -77,6 +79,8 @@ private final class NativePlaybackController: ObservableObject {
         lastPersistedSecond = -1
         isRestoringPosition = false
         preserveSavedPositionUntilProgress = false
+        lastObservedPlaybackTime = nil
+        lastPlaybackAdvanceAt = nil
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
         player.actionAtItemEnd = .pause
@@ -139,19 +143,7 @@ private final class NativePlaybackController: ObservableObject {
         timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
             DispatchQueue.main.async {
                 guard let self, self.generation == session, self.activeURL == url else { return }
-                switch player.timeControlStatus {
-                case .playing:
-                    self.isPlaying = true
-                    self.isBuffering = false
-                case .waitingToPlayAtSpecifiedRate:
-                    self.isPlaying = false
-                    self.isBuffering = true
-                case .paused:
-                    self.isPlaying = false
-                    self.isBuffering = false
-                @unknown default:
-                    self.isBuffering = false
-                }
+                self.updatePlaybackState()
             }
         }
 
@@ -202,6 +194,8 @@ private final class NativePlaybackController: ObservableObject {
         isPlaying = false
         isReady = false
         isBuffering = false
+        lastObservedPlaybackTime = nil
+        lastPlaybackAdvanceAt = nil
         failed = false
     }
 
@@ -269,9 +263,41 @@ private final class NativePlaybackController: ObservableObject {
         } else {
             timeText = "\(Self.timeString(current)) / 0:00"
         }
-        isPlaying = player.timeControlStatus == .playing
-        isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        updatePlaybackState()
         persistPlaybackPosition()
+    }
+
+    private func updatePlaybackState() {
+        let current = player.currentTime().seconds
+        if current.isFinite, current >= 0 {
+            if let previous = lastObservedPlaybackTime {
+                if current > previous + 0.02 {
+                    lastPlaybackAdvanceAt = Date()
+                } else if current + 0.15 < previous {
+                    lastPlaybackAdvanceAt = nil
+                }
+            }
+            lastObservedPlaybackTime = current
+        }
+
+        let recentlyAdvancing = lastPlaybackAdvanceAt.map {
+            Date().timeIntervalSince($0) < 0.9
+        } ?? false
+
+        switch player.timeControlStatus {
+        case .playing:
+            isPlaying = true
+            isBuffering = false
+        case .waitingToPlayAtSpecifiedRate:
+            isPlaying = recentlyAdvancing
+            isBuffering = !recentlyAdvancing
+        case .paused:
+            isPlaying = false
+            isBuffering = false
+        @unknown default:
+            isPlaying = recentlyAdvancing
+            isBuffering = false
+        }
     }
 
     private func persistPlaybackPosition(force: Bool = false) {
@@ -427,7 +453,7 @@ private struct NativeVideoPage: View {
                 AVPlayerSurface(player: controller.player)
             }
 
-            if (!controller.isReady || controller.isBuffering) && !controller.failed && isActive {
+            if !controller.isPlaying && (!controller.isReady || controller.isBuffering) && !controller.failed && isActive {
                 MediaLoadingPlaceholder(title: controller.isReady ? "Буферизация видео" : "Подключаемся к видео")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)

@@ -114,14 +114,6 @@ struct RootView: View {
             .tint(readerAppearance.palette.accent)
             .readerFontDesign(readerAppearance.resolvedFontFamily.fontDesign)
             .background(readerAppearance.palette.canvas.ignoresSafeArea())
-            // Reserve the custom tab bar at the root, after the themed background.
-            // This keeps the inset effective for every retained tab and nested
-            // NavigationStack, regardless of which appearance background is active.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if tabBarStyle == "custom" {
-                    bottomTabBar
-                }
-            }
             .dynamicTypeSize(RootView.sizes[min(max(fontStep, 0), 6)])
             .preferredColorScheme(scheme)
             .transaction { transaction in
@@ -230,8 +222,12 @@ struct RootView: View {
     private var tabPages: some View {
         ZStack {
             ForEach(AppTab.allCases) { tab in
-                RetainedTabContent(isSelected: selectedTab == tab, content: tabContent(for: tab))
-                    .id(tab)
+                RetainedTabContent(
+                    isSelected: selectedTab == tab,
+                    content: tabContent(for: tab),
+                    customTabBar: tabBarStyle == "custom" ? AnyView(bottomTabBar) : nil
+                )
+                .id(tab)
             }
         }
         // Выбранная вкладка рендерится сразу; остальные загружаются при первом выборе.
@@ -359,12 +355,23 @@ private struct RetainedTabContent: View {
     @Environment(\.readerAppearance) private var appearance
     let isSelected: Bool
     let content: AnyView
+    let customTabBar: AnyView?
     @State private var isLoaded = false
+
+    private var pageContent: some View {
+        if let customTabBar {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                customTabBar
+            }
+        } else {
+            content
+        }
+    }
 
     var body: some View {
         Group {
             if isSelected || isLoaded {
-                content
+                pageContent
                     .toolbarBackground(appearance.palette.barSurface, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbarColorScheme(appearance.colorScheme, for: .navigationBar)

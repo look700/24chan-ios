@@ -4,7 +4,7 @@ import UIKit
 
 final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     private let imageView = UIImageView()
-    private let spinner = UIActivityIndicatorView(style: .large)
+    private let spinner = UIImageView()
     private let failLabel = UILabel()
     private var imageSize = CGSize.zero
     private var laidOutSize = CGSize.zero
@@ -28,9 +28,15 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         imageView.contentMode = .scaleToFill
         addSubview(imageView)
 
-        spinner.color = .white
-        spinner.startAnimating()
+        spinner.image = UIImage(
+            systemName: "arrow.2.circlepath",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        )
+        spinner.tintColor = .white
+        spinner.contentMode = .center
+        spinner.bounds = CGRect(x: 0, y: 0, width: 20, height: 20)
         addSubview(spinner)
+        startSpinner()
 
         failLabel.text = "Не удалось загрузить — коснитесь для повтора"
         failLabel.textColor = UIColor(white: 1, alpha: 0.6)
@@ -54,12 +60,29 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         imageView.image = nil
         imageSize = .zero
         failLabel.isHidden = true
-        spinner.startAnimating()
+        startSpinner()
         setNeedsLayout()
     }
 
+    private func startSpinner() {
+        spinner.isHidden = false
+        guard spinner.layer.animation(forKey: "mediaLoadingRotation") == nil else { return }
+        let rotation = CABasicAnimation(keyPath: "transform.rotation.z")
+        rotation.fromValue = 0
+        rotation.toValue = Double.pi * 2
+        rotation.duration = 0.85
+        rotation.repeatCount = .infinity
+        rotation.isRemovedOnCompletion = false
+        spinner.layer.add(rotation, forKey: "mediaLoadingRotation")
+    }
+
+    private func stopSpinner() {
+        spinner.layer.removeAnimation(forKey: "mediaLoadingRotation")
+        spinner.isHidden = true
+    }
+
     func setImage(_ image: UIImage?) {
-        spinner.stopAnimating()
+        stopSpinner()
         guard let image else {
             failLabel.isHidden = false
             setNeedsLayout()

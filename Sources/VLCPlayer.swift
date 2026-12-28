@@ -206,9 +206,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.canSeek = false
                 self.applyMute()
             case .opening, .buffering:
-                self.isBuffering = true
-                self.isPlaying = false
-                self.canSeek = false
+                self.isPlaying = source.isPlaying
+                self.isBuffering = !source.isPlaying
+                self.canSeek = source.isSeekable
             case .playing:
                 self.isBuffering = false
                 self.isPlaying = true
@@ -276,18 +276,23 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let text = "\(current) / \(total)"
         if timeText != text { timeText = text }
 
-        switch player.state {
-        case .playing:
+        if player.isPlaying {
             isPlaying = true
             isBuffering = false
-        case .opening, .buffering:
-            isPlaying = false
-            isBuffering = true
-        case .paused, .ended, .stopped, .error:
-            isPlaying = false
-            isBuffering = false
-        default:
-            break
+        } else {
+            switch player.state {
+            case .playing:
+                isPlaying = true
+                isBuffering = false
+            case .opening, .buffering:
+                isPlaying = false
+                isBuffering = true
+            case .paused, .ended, .stopped, .error:
+                isPlaying = false
+                isBuffering = false
+            default:
+                break
+            }
         }
         persistPlaybackPosition()
     }
@@ -398,7 +403,7 @@ struct VLCPage: View {
 
     private var bufferingOverlay: some View {
         Group {
-            if vc.isBuffering && isActive && !vc.failed {
+            if vc.isBuffering && !vc.isPlaying && isActive && !vc.failed {
                 MediaLoadingPlaceholder(title: "Буферизация видео")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)

@@ -260,6 +260,28 @@ struct MediaFileThumbnailFallback: View {
     }
 }
 
+/// Небольшой единый индикатор загрузки для превью и видеоплееров.
+struct MediaLoadingIndicator: View {
+    @State private var rotating = false
+    let size: CGFloat
+    let color: Color
+
+    init(size: CGFloat = 15, color: Color = .white) {
+        self.size = size
+        self.color = color
+    }
+
+    var body: some View {
+        Image(systemName: "arrow.2.circlepath")
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(color)
+            .rotationEffect(.degrees(rotating ? 360 : 0))
+            .animation(.linear(duration: 0.85).repeatForever(autoreverses: false), value: rotating)
+            .onAppear { rotating = true }
+            .onDisappear { rotating = false }
+    }
+}
+
 /// Общий визуальный стиль загрузки для изображений и видеоплееров.
 struct MediaLoadingPlaceholder: View {
     @Environment(\.readerAppearance) private var appearance
@@ -267,31 +289,27 @@ struct MediaLoadingPlaceholder: View {
     var compact = false
 
     var body: some View {
-        VStack(spacing: compact ? 5 : 10) {
-            if compact {
-                ProgressView().controlSize(.small)
-                Text("Загрузка…").font(.system(size: 10, weight: .medium))
-            } else {
-                Image(systemName: "play.rectangle.on.rectangle")
-                    .font(.system(size: 25, weight: .light))
-                    .foregroundStyle(.white.opacity(0.9))
-                ProgressView().tint(.white)
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-            }
+        VStack(spacing: compact ? 4 : 6) {
+            MediaLoadingIndicator(
+                size: compact ? 12 : 15,
+                color: compact ? appearance.palette.secondaryText : .white
+            )
+            Text(compact ? "Загрузка…" : title)
+                .font(.system(size: compact ? 10 : 11, weight: .medium))
+                .foregroundStyle(compact ? appearance.palette.secondaryText : .white)
+                .lineLimit(1)
         }
-        .padding(compact ? 7 : 18)
-        .frame(maxWidth: compact ? nil : 220)
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 6 : 8)
         .background(
-            compact ? appearance.palette.surface : Color.black.opacity(0.72),
-            in: RoundedRectangle(cornerRadius: compact ? appearance.palette.cardCornerRadius : 16)
+            compact ? appearance.palette.surface : Color.black.opacity(0.58),
+            in: Capsule()
         )
         .overlay {
-            RoundedRectangle(cornerRadius: compact ? appearance.palette.cardCornerRadius : 16)
+            Capsule()
                 .strokeBorder(compact ? appearance.palette.separator : Color.white.opacity(0.12), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
     }
 }
 
