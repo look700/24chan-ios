@@ -2,6 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Все файлы треда одной сеткой. Можно выбрать файлы и сохранить их в Фото.
+private enum GallerySaveDestination: Equatable {
+    case photos, files, media
+}
+
 private enum GalleryFilter: String, CaseIterable, Identifiable {
     case all, images, video, audio, other
 
@@ -31,6 +35,8 @@ struct GalleryView: View {
     @State private var selected = Set<String>()
     @State private var status: String?
     @State private var saving = false
+    @State private var activeSaveDestination: GallerySaveDestination?
+    @State private var saveTask: Task<Void, Never>?
     @State private var filter: GalleryFilter = .all
     @AppStorage("expandGallery") private var expandGallery = false
     @AppStorage("disableMedia") private var disableMedia = false
@@ -155,21 +161,21 @@ struct GalleryView: View {
                                 Label("Выбрать файлы", systemImage: "checkmark.circle")
                             }
                             Button {
-                                Task { await save(savableFiles) }
+                                toggleSave(.photos, items: savableFiles)
                             } label: {
-                                Label("Все в Фото (\(savableFiles.count))", systemImage: "square.and.arrow.down.on.square")
+                                Label(saving && activeSaveDestination == .photos ? "Отменить сохранение в Фото" : "Все в Фото (\(savableFiles.count))", systemImage: saving && activeSaveDestination == .photos ? "xmark.circle" : "square.and.arrow.down.on.square")
                             }
                             .disabled(savableFiles.isEmpty || saving)
                             Button {
-                                Task { await saveToFiles(savableFiles) }
+                                toggleSave(.files, items: savableFiles)
                             } label: {
-                                Label("Все в Файлы (\(savableFiles.count))", systemImage: "folder")
+                                Label(saving && activeSaveDestination == .files ? "Отменить сохранение в Файлы" : "Все в Файлы (\(savableFiles.count))", systemImage: saving && activeSaveDestination == .files ? "xmark.circle" : "folder")
                             }
                             .disabled(savableFiles.isEmpty || saving)
                             Button {
-                                Task { await saveToMedia(files.filter { $0.kind != .other }) }
+                                toggleSave(.media, items: files.filter { $0.kind != .other })
                             } label: {
-                                Label("Все в медиа (\(files.filter { $0.kind != .other }.count))", systemImage: "arrow.down.to.line")
+                                Label(saving && activeSaveDestination == .media ? "Отменить сохранение в медиа" : "Все в медиа (\(files.filter { $0.kind != .other }.count))", systemImage: saving && activeSaveDestination == .media ? "xmark.circle" : "arrow.down.to.line")
                             }
                             .disabled(files.allSatisfy { $0.kind == .other } || saving || PrivacyMode.isEnabled)
                         } label: {
@@ -193,17 +199,17 @@ struct GalleryView: View {
                     if selecting {
                         Button("Все") { selected = Set(displayedFiles.filter { $0.kind != .other }.map { $0.id }) }
                         Spacer()
-                        Button("В медиа (\(selected.count))") {
+                        Button(saving && activeSaveDestination == .media ? "Отменить" : "В медиа (\(selected.count))") {
                             let picked = displayedFiles.filter { selected.contains($0.id) }
-                            Task { await saveToMedia(picked) }
+                            toggleSave(.media, items: picked)
                         }
                         .disabled(selected.isEmpty || saving || PrivacyMode.isEnabled)
-                        Button("В Файлы (\(selectedPhotoMedia(from: displayedFiles).count))") {
-                            Task { await saveToFiles(selectedPhotoMedia(from: displayedFiles)) }
+                        Button(saving && activeSaveDestination == .files ? "Отменить" : "В Файлы (\(selectedPhotoMedia(from: displayedFiles).count))") {
+                            toggleSave(.files, items: selectedPhotoMedia(from: displayedFiles))
                         }
                         .disabled(selectedPhotoMedia(from: displayedFiles).isEmpty || saving)
-                        Button("В Фото (\(selectedPhotoMedia(from: displayedFiles).count))") {
-                            Task { await save(selectedPhotoMedia(from: displayedFiles)) }
+                        Button(saving && activeSaveDestination == .photos ? "Отменить" : "В Фото (\(selectedPhotoMedia(from: displayedFiles).count))") {
+                            toggleSave(.photos, items: selectedPhotoMedia(from: displayedFiles))
                         }
                         .disabled(selectedPhotoMedia(from: displayedFiles).isEmpty || saving)
                     }
@@ -222,6 +228,7 @@ struct GalleryView: View {
                 }
             }
             .onChange(of: filter) { _ in selected = [] }
+        .onDisappear { saveTask?.cancel() }
             .onChange(of: viewer?.id) { _ in
                 if let v = viewer {
                     viewer = nil
@@ -231,18 +238,46 @@ struct GalleryView: View {
         }
     }
 
+    private func toggleSave(_ destination: GallerySaveDestination, items: [MediaFile]) {
+        if saving {
+            guard activeSaveDestination == destination else { return }
+            status = "Отменяю загрузку…"
+            saveTask?.cancel()
+            return
+        }
+        guard !items.isEmpty else { return }
+
+        saving = true
+        activeSaveDestination = destination
+        saveTask = Task {
+            switch destination {
+            case .photos:
+                await save(items)
+            case .files:
+                await saveToFiles(items)
+            case .media:
+                await saveToMedia(items)
+            }
+            if Task.isCancelled {
+                status = "Загрузка отменена"
+            }
+            saving = false
+            activeSaveDestination = nil
+            saveTask = nil
+        }
+    }
+
     private func save(_ list: [MediaFile]) async {
         let items = list.filter { $0.kind == .image || $0.kind == .gif || $0.kind == .video }
         guard !items.isEmpty else {
             await flash("Нечего сохранять: в Фото попадают картинки, GIF и mp4/mov")
             return
         }
-        saving = true
-        defer { saving = false }
         var done = 0
         var failed = 0
         var denied = false
         for f in items {
+            guard !Task.isCancelled else { break }
             status = "Сохраняю \(done + failed + 1) из \(items.count)…"
             guard let url = resolvedMediaURL(for: f.path, offline: isOffline) else { failed += 1; continue }
             do {
@@ -251,9 +286,15 @@ struct GalleryView: View {
             } catch SaveError.denied {
                 denied = true
                 break
+            } catch is CancellationError {
+                break
             } catch {
                 failed += 1
             }
+        }
+        if Task.isCancelled {
+            status = "Загрузка отменена. Сохранено: \(done)"
+            return
         }
         if denied {
             await flash("Нет доступа к Фото. Разрешите добавление в Настройки → \(AppInfo.name) → Фото.")
@@ -294,6 +335,10 @@ struct GalleryView: View {
         let result = await SavedMediaStore.shared.saveBatch(requests) { completed, total in
             status = "Сохраняю в медиа \(completed) из \(total)…"
         }
+        if Task.isCancelled {
+            status = "Загрузка отменена. Сохранено: \(result.saved)"
+            return
+        }
         selecting = false
         selected = []
         var message = "В медиатеку сохранено: \(result.saved)"
@@ -328,6 +373,10 @@ struct GalleryView: View {
             status = "Сохраняю в Файлы \(completed) из \(total)…"
         }
 
+        if Task.isCancelled {
+            status = "Загрузка отменена. Сохранено: \(result.saved)"
+            return
+        }
         selecting = false
         selected = []
         let failed = result.failed + invalid
