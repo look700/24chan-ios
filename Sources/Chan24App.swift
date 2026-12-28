@@ -358,13 +358,15 @@ private struct RetainedTabContent: View {
     let customTabBar: AnyView?
     @State private var isLoaded = false
 
-    private var pageContent: some View {
+    private var pageContent: AnyView {
         if let customTabBar {
-            content.safeAreaInset(edge: .bottom, spacing: 0) {
-                customTabBar
-            }
+            return AnyView(
+                content.safeAreaInset(edge: .bottom, spacing: 0) {
+                    customTabBar
+                }
+            )
         } else {
-            content
+            return content
         }
     }
 
