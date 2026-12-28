@@ -833,8 +833,8 @@ struct SettingsView: View {
 }
 
 private struct SupportDevelopmentView: View {
-    @Environment(\\.readerAppearance) private var appearance
-    @Environment(\\.openURL) private var openURL
+    @Environment(\.readerAppearance) private var appearance
+    @Environment(\.openURL) private var openURL
 
     private let donationURL = URL(string: "https://boosty.to/24chan/donate")
 
