@@ -652,17 +652,21 @@ struct CatalogView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(bookmarkedThreadIDs.contains("\(r.board)/\(r.num)") ? "Убрать из закладок" : "Добавить в закладки")
                     Button {
-                        offlineDownloads.request(r)
+                        if offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) {
+                            offlineDownloads.cancel(r)
+                        } else {
+                            offlineDownloads.request(r)
+                        }
                     } label: {
-                        Image(systemName: offlineDownloads.isPreparing(r) ? "hourglass" : offlineDownloads.isActive(r) ? "arrow.down.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
+                        Image(systemName: offlineDownloads.isPreparing(r) || offlineDownloads.isActive(r) ? "xmark.circle.fill" : offlineDownloads.isDownloaded(r) ? "checkmark.circle.fill" : "arrow.down.circle")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(offlineDownloads.isDownloaded(r) ? Color.green : Color.secondary)
                             .frame(width: 23, height: 23)
                             .background(.regularMaterial, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
-                    .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
+                    .disabled(PrivacyMode.isEnabled && !offlineDownloads.isActive(r) && !offlineDownloads.isPreparing(r))
+                    .accessibilityLabel(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) ? "Отменить загрузку треда" : offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                 }
                 .padding(.top, 2)
                 .padding(.trailing, 2)
@@ -767,15 +771,20 @@ struct CatalogView: View {
         }
 
         Button {
-            offlineDownloads.request(threadRef)
+            if offlineDownloads.isActive(threadRef) || offlineDownloads.isPreparing(threadRef) {
+                offlineDownloads.cancel(threadRef)
+            } else {
+                offlineDownloads.request(threadRef)
+            }
         } label: {
             Label(
-                offlineDownloads.isPreparing(threadRef) ? "Подготавливаю загрузку…" :
+                offlineDownloads.isPreparing(threadRef) ? "Отменить подготовку загрузки" :
+                    offlineDownloads.isActive(threadRef) ? "Отменить загрузку" :
                     (isDownloaded ? "Обновить офлайн-копию" : "Скачать тред"),
-                systemImage: isDownloaded ? "arrow.clockwise.circle" : "arrow.down.circle"
+                systemImage: offlineDownloads.isActive(threadRef) || offlineDownloads.isPreparing(threadRef) ? "xmark.circle" : isDownloaded ? "arrow.clockwise.circle" : "arrow.down.circle"
             )
         }
-        .disabled(offlineDownloads.isActive(threadRef) || offlineDownloads.isPreparing(threadRef) || PrivacyMode.isEnabled)
+        .disabled(PrivacyMode.isEnabled && !offlineDownloads.isActive(threadRef) && !offlineDownloads.isPreparing(threadRef))
 
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -893,8 +902,8 @@ struct CatalogView: View {
                                             .background { Circle().fill(.regularMaterial) }
                                     }
                                     .buttonStyle(.plain)
-                                    .disabled(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) || PrivacyMode.isEnabled)
-                                    .accessibilityLabel(offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
+                                    .disabled(PrivacyMode.isEnabled && !offlineDownloads.isActive(r) && !offlineDownloads.isPreparing(r))
+                                    .accessibilityLabel(offlineDownloads.isActive(r) || offlineDownloads.isPreparing(r) ? "Отменить загрузку треда" : offlineDownloads.isDownloaded(r) ? "Обновить скачанный тред" : "Скачать тред")
                                 }
                                 .padding(4)
                             }
