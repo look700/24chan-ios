@@ -353,8 +353,6 @@ struct GalleryView: View {
             return
         }
 
-        saving = true
-        defer { saving = false }
         let downloads = items.compactMap { file -> (url: URL, name: String)? in
             guard let localURL = resolvedMediaURL(for: file.path, offline: isOffline) else { return nil }
             return (localURL, file.name)
