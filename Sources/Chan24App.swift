@@ -97,14 +97,26 @@ struct RootView: View {
     }
 
     private func tabContent(for tab: AppTab) -> AnyView {
+        let content: AnyView
         switch tab {
-        case .boards: return AnyView(BoardsView())
-        case .favorites: return AnyView(FavoritesView())
-        case .bookmarks: return AnyView(OpenThreadsView())
-        case .media: return AnyView(MediaLibraryView())
-        case .history: return AnyView(HistoryView())
-        case .settings: return AnyView(SettingsView())
+        case .boards: content = AnyView(BoardsView())
+        case .favorites: content = AnyView(FavoritesView())
+        case .bookmarks: content = AnyView(OpenThreadsView())
+        case .media: content = AnyView(MediaLibraryView())
+        case .history: content = AnyView(HistoryView())
+        case .settings: content = AnyView(SettingsView())
         }
+
+        // Reserve the custom bar inside each tab's own content hierarchy.
+        // Applying the inset to TabView itself does not reliably propagate the
+        // reduced safe area through every retained NavigationStack/List/Form.
+        return AnyView(
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if tabBarStyle == "custom" {
+                    bottomTabBar
+                }
+            }
+        )
     }
 
     var body: some View {
@@ -226,14 +238,7 @@ struct RootView: View {
                     .tag(tab)
             }
         }
-        // Attach the custom bar to the persistent TabView itself, not to a
-        // replaceable tab subtree. Its inset remains reserved while auto-hidden,
-        // keeping the final post and last settings row clear of the controls.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if tabBarStyle == "custom" {
-                bottomTabBar
-            }
-        }
+
     }
 
     private var bottomTabBar: some View {
