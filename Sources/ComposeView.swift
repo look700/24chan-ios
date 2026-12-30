@@ -39,6 +39,7 @@ struct ComposeView: View {
     @State private var opMark = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var importing = false
+    @State private var showAppPicker = false
     @State private var importTask: Task<Void, Never>?
     @State private var activeSheet: ComposeSheet?
     @State private var postNoticePresented = false
@@ -247,6 +248,16 @@ struct ComposeView: View {
                         importTask = nil
                     }
                 }
+            }
+            .sheet(isPresented: $showAppPicker) {
+                AppMediaPicker(limit: max(0, ComposeVM.maxFiles - vm.files.count)) { urls in
+                    importTask?.cancel()
+                    importTask = Task {
+                        await vm.addFiles(urls: urls)
+                        if !Task.isCancelled { importTask = nil }
+                    }
+                }
+                .environment(\.readerAppearance, appearance)
             }
             .fileImporter(
                 isPresented: $importing,
@@ -513,6 +524,12 @@ struct ComposeView: View {
                         importing = true
                     } label: {
                         Label("Файл из «Файлов»", systemImage: "folder")
+                    }
+                    .disabled(vm.isImportingFiles)
+                    Button {
+                        showAppPicker = true
+                    } label: {
+                        Label("Из приложения (скачанное)", systemImage: "square.stack")
                     }
                     .disabled(vm.isImportingFiles)
                 }
