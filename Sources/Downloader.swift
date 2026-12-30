@@ -75,6 +75,14 @@ enum Downloader {
         }
     }
 
+    /// Путь, по которому `saveToDocuments` кладёт файл (для подсчёта размера).
+    static func documentsDestination(for remote: URL, folder: String, fileName: String? = nil) -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("2ch", isDirectory: true)
+            .appendingPathComponent(safeFolder(folder), isDirectory: true)
+        return dir.appendingPathComponent(fileName.map(safeFileName) ?? safeFileName(for: remote))
+    }
+
     /// Сохраняет файл в Documents/2ch/<папка>/ (видно в приложении «Файлы»).
     static func saveToDocuments(_ remote: URL, folder: String, fileName: String? = nil) async throws {
         try Task.checkCancellation()

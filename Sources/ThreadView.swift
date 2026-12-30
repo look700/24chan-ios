@@ -38,6 +38,10 @@ struct ThreadView: View {
     // Не @ObservedObject: см. OfflineDownloadUIState.
     private let offlineDownloads = OfflineDownloadManager.shared
     @ObservedObject private var downloadUI = OfflineDownloadManager.shared.ui
+    @ObservedObject private var mediaDownloadUI = MediaDownloadCenter.shared.ui
+    private var isDownloadingAll: Bool {
+        mediaDownloadUI.activeKeys.contains(MediaDownloadCenter.threadKey(board: ref.board, num: ref.num))
+    }
     @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("slowConnection") private var slow = false
     @AppStorage("hideTopBar") private var hideTopBar = true
@@ -462,11 +466,11 @@ struct ThreadView: View {
                                     vm.toggleDownloadAll(ref: ref)
                                 } label: {
                                     Label(
-                                        vm.isDownloading ? "Отменить загрузку" : "Сохранить медиа в Файлы",
-                                        systemImage: vm.isDownloading ? "xmark.circle" : "folder"
+                                        isDownloadingAll ? "Отменить загрузку" : "Сохранить медиа в Файлы",
+                                        systemImage: isDownloadingAll ? "xmark.circle" : "folder"
                                     )
                                 }
-                                .disabled(vm.mediaCount == 0 && !vm.isDownloading)
+                                .disabled(vm.mediaCount == 0 && !isDownloadingAll)
                             }
 
                             if let url = API.shared.webURL(board: ref.board, num: ref.num) {

@@ -38,8 +38,6 @@ final class ThreadVM: ObservableObject {
     @Published var newCount = 0
     @Published var firstNew: Int?
     @Published var notice: String?
-    @Published private(set) var isDownloading = false
-    private var downloadTask: Task<Void, Never>?
     private var threadLoadTask: Task<[Post], Error>?
     private var derivedTask: Task<ThreadDerivedData?, Never>?
     private var readProgressTask: Task<Void, Never>?
@@ -296,60 +294,41 @@ final class ThreadVM: ObservableObject {
         AppStore.shared.updateBookmarkActivity(ref, posts: posts)
     }
 
+    /// Кнопка меню «Сохранить медиа в Файлы» / «Отменить загрузку».
     func toggleDownloadAll(ref: ThreadRef) {
-        if isDownloading {
-            downloadTask?.cancel()
+        let key = MediaDownloadCenter.threadKey(board: ref.board, num: ref.num)
+        if MediaDownloadCenter.shared.isActive(key: key) {
+            MediaDownloadCenter.shared.cancel(key: key)
             return
         }
-        downloadTask = Task { [weak self] in
-            guard let self else { return }
-            await self.downloadAll(ref: ref)
-            self.downloadTask = nil
-        }
+        downloadAll(ref: ref, key: key)
     }
 
-    func downloadAll(ref: ThreadRef) async {
-        guard !isDownloading else { return }
-        isDownloading = true
-        defer { isDownloading = false }
-
-        // Отменяем таймер предыдущего сообщения: он не должен очистить прогресс загрузки.
-        statusTask?.cancel()
-        statusTask = nil
-        status = nil
-
-        let allFiles = posts.flatMap { $0.files }
+    /// Загрузка идёт в общем центре загрузок: переживает уход с экрана, показывает
+    /// прогресс и размер на плавающем индикаторе и в Настройки → Загрузки.
+    private func downloadAll(ref: ThreadRef, key: String) {
         var seen = Set<String>()
-        let files = allFiles.filter { seen.insert($0.id).inserted }
+        let files = posts.flatMap { $0.files }.filter { seen.insert($0.id).inserted }
         guard !files.isEmpty else {
-            await flash("В треде нет файлов")
+            Task { await flash("В треде нет файлов") }
             return
         }
-
-        var seenURLs = Set<String>()
-        let urls = files.compactMap { file -> URL? in
-            guard let url = API.shared.url(file.path),
-                  seenURLs.insert(url.absoluteString).inserted else { return nil }
-            return url
+        let items = files.compactMap { file -> MediaDownloadItem? in
+            guard let url = API.shared.url(file.path) else { return nil }
+            return MediaDownloadItem(url: url, name: file.name, size: Int64(max(0, file.size)) * 1024)
         }
-        let invalid = files.count - urls.count
-        let result = await Downloader.saveBatchToDocuments(
-            urls,
+        guard !items.isEmpty else {
+            Task { await flash("Не удалось получить адреса файлов") }
+            return
+        }
+        let title = ref.title.isEmpty ? "/\(ref.board)/ · \(ref.num)" : ref.title
+        MediaDownloadCenter.shared.enqueue(
+            key: key,
+            title: title,
             folder: "\(ref.board)-\(ref.num)",
-            maxConcurrent: 3
-        ) { completed, total in
-            self.status = "Скачиваю \(completed) из \(total)…"
-        }
-
-        if Task.isCancelled {
-            await flash("Загрузка отменена. Успело сохраниться: \(result.saved)")
-            return
-        }
-        let done = result.saved
-        let failed = result.failed + invalid
-        var message = "Готово: \(done) из \(files.count). Файлы → На iPhone → \(AppInfo.name)"
-        if failed > 0 { message += " (ошибок: \(failed))" }
-        await flash(message)
+            items: items
+        )
+        Task { await flash("Скачивание началось: \(items.count) файлов. Прогресс — внизу экрана и в Настройки → Загрузки") }
     }
 
     private func flash(_ text: String) async {

@@ -356,32 +356,26 @@ struct GalleryView: View {
             return
         }
 
-        let downloads = items.compactMap { file -> (url: URL, name: String)? in
+        let downloads = items.compactMap { file -> MediaDownloadItem? in
             guard let localURL = resolvedMediaURL(for: file.path, offline: isOffline) else { return nil }
-            return (localURL, file.name)
+            return MediaDownloadItem(url: localURL, name: file.name, size: Int64(max(0, file.size)) * 1024)
         }
-        let urls = downloads.map(\.url)
-        let names = downloads.map(\.name)
-        let invalid = items.count - urls.count
-        let result = await Downloader.saveBatchToDocuments(
-            urls,
-            folder: folder,
-            maxConcurrent: 3,
-            fileNames: names
-        ) { completed, total in
-            status = "Сохраняю в Файлы \(completed) из \(total)…"
-        }
-
-        if Task.isCancelled {
-            status = "Загрузка отменена. Сохранено: \(result.saved)"
+        guard !downloads.isEmpty else {
+            await flash("Не удалось получить адреса файлов")
             return
         }
+        // Загрузка идёт в общем центре: прогресс, пауза и отмена — на индикаторе
+        // внизу экрана и в Настройки → Загрузки; уход с экрана её не прерывает.
+        MediaDownloadCenter.shared.enqueue(
+            key: "gallery:\(folder):\(UUID().uuidString)",
+            title: "Выбранные файлы · \(folder)",
+            folder: folder,
+            items: downloads
+        )
         selecting = false
         selected = []
-        let failed = result.failed + invalid
-        var message = "В Файлы сохранено: \(result.saved) из \(items.count)"
-        if failed > 0 { message += " (ошибок: \(failed))" }
-        await flash(message)
+        let skipped = items.count - downloads.count
+        await flash("Скачивание началось: \(downloads.count) файлов" + (skipped > 0 ? " (недоступно: \(skipped))" : ""))
     }
 
     private func flash(_ text: String) async {
