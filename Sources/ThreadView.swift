@@ -582,7 +582,12 @@ struct ThreadView: View {
                         files: vm.mediaFiles,
                         folder: "\(ref.board)-\(ref.num)",
                         isOffline: ref.isOffline,
-                        origins: galleryOrigins
+                        origins: galleryOrigins,
+                        onOpenPost: { postNumber, _ in
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                proxy.scrollTo(postNumber, anchor: .top)
+                            }
+                        }
                     )
                 case .compose(let text):
                     Group {
