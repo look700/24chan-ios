@@ -714,6 +714,18 @@ struct SettingsView: View {
                     Label("Чтение", systemImage: "book")
                 }
 
+                if settingsSearch.isEmpty || "уведомления".localizedCaseInsensitiveContains(settingsSearch) {
+                    Section {
+                        NavigationLink {
+                            ThreadNotificationsSettingsView()
+                        } label: {
+                            Label("Уведомления", systemImage: "bell.badge")
+                        }
+                    } header: {
+                        Label("Уведомления", systemImage: "bell")
+                    }
+                }
+
                 Section {
                     NavigationLink {
                         SettingsCategoryView(category: .privacy)

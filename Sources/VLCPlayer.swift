@@ -167,6 +167,11 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         position = value
     }
 
+    func seek(by seconds: Double) {
+        guard activeURL != nil, player.media != nil, player.isSeekable, durationSeconds > 0 else { return }
+        seek(to: position + seconds / durationSeconds)
+    }
+
     /// VLC может создать аудиодорожку уже после первого события .playing.
     /// Повторяем применение громкости только для той же сессии и того же экземпляра плеера.
     private func applyMute(retry: Int = 0) {
@@ -367,6 +372,21 @@ struct VLCPage: View {
     @StateObject private var vc = VLCController()
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
+    @State private var seekFeedback: Double?
+    @State private var seekFeedbackTask: Task<Void, Never>?
+
+    private func seekBy(_ seconds: Double) {
+        guard !isAudio, vc.canSeek else { return }
+        vc.seek(by: seconds)
+        seekFeedback = seconds
+        revealControls()
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 850_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) { seekFeedback = nil }
+        }
+    }
 
     private func revealControls() {
         controlsHideTask?.cancel()
@@ -393,7 +413,13 @@ struct VLCPage: View {
             if isAudio {
                 VLCSurface(controller: vc)
             } else {
-                ZoomableVideoContainer(isActive: isActive, onZoomChanged: onZoomChanged) {
+                ZoomableVideoContainer(
+                    isActive: isActive,
+                    onZoomChanged: onZoomChanged,
+                    onDoubleTap: { point, size in
+                        seekBy(point.x < size.width / 2 ? -10 : 10)
+                    }
+                ) {
                     VLCSurface(controller: vc)
                 }
             }
@@ -457,7 +483,12 @@ struct VLCPage: View {
                 controls
                     .transition(.opacity)
             }
+            if !isAudio, let seekFeedback {
+                VideoSeekFeedbackOverlay(seconds: seekFeedback)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.15), value: seekFeedback)
         .background(Color.black)
         .onAppear {
             vc.muted = muted || muteOnStart
@@ -493,6 +524,7 @@ struct VLCPage: View {
         }
         .onDisappear {
             controlsHideTask?.cancel()
+            seekFeedbackTask?.cancel()
             vc.releaseMedia()
         }
     }

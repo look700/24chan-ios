@@ -257,43 +257,45 @@ struct MediaViewer: View {
         ZStack {
             Color.black.opacity(backgroundOpacity).ignoresSafeArea()
 
-            // Панель сверху отделена от области вывода медиа.
-            VStack(spacing: 0) {
-                topBar
-                    .opacity(max(0, 1 - Double(dragOffset) / 150))
-
-                MediaPager(
-                    index: $index,
-                    count: state.files.count,
-                    isZoomed: zoomed,
-                    pageRevision: "\(muted)-\(muteVideosByDefault)-\(muteOverride)-\(playbackSpeed)-\(privacyMode)",
-                    page: { pageIndex, active in
-                        let file = state.files[pageIndex]
-                        // Каждая соседняя страница получает собственное эффективное состояние mute.
-                        // Иначе видео рядом с изображением могло стартовать со звуком,
-                        // а ручное выключение mute могло тут же отменяться флагом muteOnStart.
-                        let pageMuted = muteVideosByDefault
-                            && (file.kind == .video || file.kind == .vlc)
-                            && !muteOverride ? true : muted
-                        return AnyView(page(for: file, at: pageIndex, active: active, muted: pageMuted))
-                    },
-                    onVerticalDrag: { dragOffset = $0 },
-                    onVerticalDismiss: {
-                        withAnimation(.easeOut(duration: 0.2)) { closing = true }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { onClose(false) }
-                    },
-                    onVerticalCancel: {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                            dragOffset = 0
-                        }
+            MediaPager(
+                index: $index,
+                count: state.files.count,
+                isZoomed: zoomed,
+                pageRevision: "\(muted)-\(muteVideosByDefault)-\(muteOverride)-\(playbackSpeed)-\(privacyMode)",
+                page: { pageIndex, active in
+                    let file = state.files[pageIndex]
+                    // Каждая соседняя страница получает собственное эффективное состояние mute.
+                    // Иначе видео рядом с изображением могло стартовать со звуком,
+                    // а ручное выключение mute могло тут же отменяться флагом muteOnStart.
+                    let pageMuted = muteVideosByDefault
+                        && (file.kind == .video || file.kind == .vlc)
+                        && !muteOverride ? true : muted
+                    return AnyView(page(for: file, at: pageIndex, active: active, muted: pageMuted))
+                },
+                onVerticalDrag: { dragOffset = $0 },
+                onVerticalDismiss: {
+                    withAnimation(.easeOut(duration: 0.2)) { closing = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { onClose(false) }
+                },
+                onVerticalCancel: {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        dragOffset = 0
                     }
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .offset(y: dragOffset)
-                .scaleEffect(1 - min(dragOffset / 1500, 0.15))
-            }
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .offset(y: dragOffset)
+            .scaleEffect(1 - min(dragOffset / 1500, 0.15))
             .opacity(closing ? 0 : 1)
+        }
+        // safeAreaInset передаёт уменьшенную область и UIKit-пейджеру.
+        // В альбомной ориентации дочерний UIHostingController больше не рисует
+        // видео/изображение под верхней панелью.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            topBar
+                .opacity(max(0, 1 - Double(dragOffset) / 150))
+                .opacity(closing ? 0 : 1)
         }
         .preferredColorScheme(.dark)
         .onAppear {

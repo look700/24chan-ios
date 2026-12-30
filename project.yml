@@ -29,6 +29,10 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.24chan.client.thread-refresh
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.24chan.client

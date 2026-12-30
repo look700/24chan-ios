@@ -6,6 +6,7 @@ struct Chan24App: App {
     init() {
         // Звук видео должен играть даже при выключенном беззвучном режиме
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        ThreadNotificationService.register()
         PrivacyShield.install()
     }
 
@@ -320,6 +321,7 @@ struct RootView: View {
 
     private func handleScenePhase(_ newPhase: ScenePhase) {
         if newPhase == .background {
+            ThreadNotificationService.scheduleNext()
             AppStore.flushPersistence()
             ReadStore.shared.flushAndWait()
             if appLock { locked = true }

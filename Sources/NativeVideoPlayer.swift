@@ -244,6 +244,27 @@ private final class NativePlaybackController: ObservableObject {
         progress = fraction
     }
 
+    func seek(by seconds: Double) {
+        guard isReady,
+              let duration = player.currentItem?.duration.seconds,
+              duration.isFinite, duration > 0 else { return }
+        let current = player.currentTime().seconds
+        guard current.isFinite else { return }
+        let target = min(duration, max(0, current + seconds))
+        let session = generation
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.generation == session else { return }
+                self.refreshTime()
+            }
+        }
+        progress = target / duration
+    }
+
     func setMuted(_ muted: Bool) { player.isMuted = muted }
 
     func setSpeed(_ value: Double) {
@@ -333,6 +354,7 @@ private final class NativePlaybackController: ObservableObject {
 struct ZoomableVideoContainer<Content: View>: View {
     let isActive: Bool
     let onZoomChanged: (Bool) -> Void
+    var onDoubleTap: (CGPoint, CGSize) -> Void = { _, _ in }
     @ViewBuilder let content: Content
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
@@ -348,6 +370,13 @@ struct ZoomableVideoContainer<Content: View>: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .clipped()
                 .contentShape(Rectangle())
+                .highPriorityGesture(
+                    SpatialTapGesture(count: 2)
+                        .onEnded { value in
+                            guard isActive else { return }
+                            onDoubleTap(value.location, geometry.size)
+                        }
+                )
                 .simultaneousGesture(
                     MagnificationGesture()
                         .onChanged { value in
@@ -414,6 +443,21 @@ private struct NativeVideoPage: View {
     @StateObject private var controller = NativePlaybackController()
     @State private var controlsVisible = true
     @State private var controlsHideTask: Task<Void, Never>?
+    @State private var seekFeedback: Double?
+    @State private var seekFeedbackTask: Task<Void, Never>?
+
+    private func seekBy(_ seconds: Double) {
+        guard controller.isReady else { return }
+        controller.seek(by: seconds)
+        seekFeedback = seconds
+        revealControls()
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 850_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) { seekFeedback = nil }
+        }
+    }
 
     private func revealControls() {
         controlsHideTask?.cancel()
@@ -449,7 +493,13 @@ private struct NativeVideoPage: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            ZoomableVideoContainer(isActive: isActive, onZoomChanged: onZoomChanged) {
+            ZoomableVideoContainer(
+                isActive: isActive,
+                onZoomChanged: onZoomChanged,
+                onDoubleTap: { point, size in
+                    seekBy(point.x < size.width / 2 ? -10 : 10)
+                }
+            ) {
                 AVPlayerSurface(player: controller.player)
             }
 
@@ -484,7 +534,12 @@ private struct NativeVideoPage: View {
                 controls
                     .transition(.opacity)
             }
+            if let seekFeedback {
+                VideoSeekFeedbackOverlay(seconds: seekFeedback)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.15), value: seekFeedback)
         .background(Color.black)
         .contentShape(Rectangle())
         .onTapGesture { toggleControls() }
@@ -511,8 +566,44 @@ private struct NativeVideoPage: View {
         }
         .onDisappear {
             controlsHideTask?.cancel()
+            seekFeedbackTask?.cancel()
             controller.release()
         }
+    }
+}
+
+/// Ненавязчивая индикация перемотки при двойном касании левой/правой половины видео.
+struct VideoSeekFeedbackOverlay: View {
+    let seconds: Double
+
+    private var isForward: Bool { seconds > 0 }
+
+    var body: some View {
+        HStack {
+            if isForward {
+                Spacer()
+                badge
+            } else {
+                badge
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    private var badge: some View {
+        VStack(spacing: 5) {
+            Image(systemName: isForward ? "goforward.10" : "gobackward.10")
+                .font(.system(size: 34, weight: .semibold))
+            Text(isForward ? "+10 сек" : "−10 сек")
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.black.opacity(0.62), in: Capsule())
     }
 }
 
