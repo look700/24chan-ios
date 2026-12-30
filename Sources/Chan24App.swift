@@ -266,16 +266,15 @@ struct RootView: View {
     }
 
     private var customTabView: some View {
-        TabView(selection: $selectedTab) {
+        ZStack {
             ForEach(customOrderedTabs) { tab in
                 tabContent(for: tab)
-                    .toolbar(.hidden, for: .tabBar)
+                    .opacity(selectedTab == tab ? 1 : 0)
+                    .allowsHitTesting(selectedTab == tab)
+                    .accessibilityHidden(selectedTab != tab)
                     .environment(\.isActiveAppTab, selectedTab == tab)
-                    .tabItem { EmptyView() }
-                    .tag(tab)
             }
         }
-        .toolbar(.hidden, for: .tabBar)
     }
 
     @ViewBuilder
@@ -300,9 +299,6 @@ struct RootView: View {
         // The safeAreaInset must reserve exactly the same height as the visible
         // controls. Keep the home-indicator area exclusively in the background below.
         .frame(height: readerAppearance.metrics.tabBarHeight)
-        // Небольшой дополнительный резерв защищает последние строки/посты
-        // от визуального перекрытия при разных safe-area и высотах home indicator.
-        .padding(.bottom, 12)
         .background {
             Group {
                 if readerAppearance.palette.usesMaterialBar {
