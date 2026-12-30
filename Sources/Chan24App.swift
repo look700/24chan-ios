@@ -34,6 +34,9 @@ struct RootView: View {
     @AppStorage("tabBarStyle") private var tabBarStyle = "system"
     @AppStorage("autoHideTabBar") private var autoHideTabBar = true
     @State private var selectedTab: AppTab = .boards
+    @State private var selectedSystemTab: AppTab = .boards
+    @State private var showThreadsHistoryMenu = false
+    @AppStorage("systemThreadsHistorySection") private var systemThreadsHistorySection = "bookmarks"
     @State private var tabBarHidden = false
     @State private var systemTabBarHidden = false
     @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
@@ -63,7 +66,7 @@ struct RootView: View {
         )
     }
 
-    private var orderedTabs: [AppTab] {
+    private var customOrderedTabs: [AppTab] {
         let saved = tabOrder.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
         var result: [AppTab] = []
         for tab in saved where !result.contains(tab) { result.append(tab) }
@@ -77,22 +80,27 @@ struct RootView: View {
         return visible.isEmpty ? [.settings] : visible
     }
 
+    private var systemOrderedTabs: [AppTab] {
+        var result: [AppTab] = []
+        for tab in customOrderedTabs {
+            let destination: AppTab = tab == .history ? .bookmarks : tab
+            if !result.contains(destination) { result.append(destination) }
+        }
+        return result
+    }
+
     private var systemTabSelection: Binding<AppTab> {
         Binding(
-            get: { selectedTab },
+            get: { selectedSystemTab },
             set: { nextTab in
-                guard nextTab == selectedTab else {
-                    selectedTab = nextTab
+                if nextTab == .bookmarks { showThreadsHistoryMenu = true }
+                guard nextTab != selectedSystemTab else {
+                    if nextTab != .bookmarks, #unavailable(iOS 18.0), reselectTabReturnsToRoot {
+                        NotificationCenter.default.post(name: .chan24TabReselected, object: nextTab.rawValue)
+                    }
                     return
                 }
-                // iOS 18+ already pops the active NavigationStack on tab reselect.
-                // On iOS 16–17, forward the same action through our public SwiftUI binding.
-                if #unavailable(iOS 18.0), reselectTabReturnsToRoot {
-                    NotificationCenter.default.post(
-                        name: .chan24TabReselected,
-                        object: nextTab.rawValue
-                    )
-                }
+                selectedSystemTab = nextTab
             }
         )
     }
@@ -170,6 +178,8 @@ struct RootView: View {
             }
             .onChange(of: selectedTab) { _ in
                 tabBarHidden = false
+            }
+            .onChange(of: selectedSystemTab) { _ in
                 systemTabBarHidden = false
             }
             .onChange(of: tabBarStyle) { _ in
@@ -198,16 +208,29 @@ struct RootView: View {
     }
 
     private var rootTabs: some View {
-        systemTabView
+        ZStack {
+            systemTabView
+                .opacity(tabBarStyle == "system" ? 1 : 0)
+                .allowsHitTesting(tabBarStyle == "system")
+                .accessibilityHidden(tabBarStyle != "system")
+            customTabView
+                .opacity(tabBarStyle == "custom" ? 1 : 0)
+                .allowsHitTesting(tabBarStyle == "custom")
+                .accessibilityHidden(tabBarStyle != "custom")
+        }
+        .confirmationDialog("Треды и история", isPresented: $showThreadsHistoryMenu, titleVisibility: .visible) {
+            Button("Треды") { systemThreadsHistorySection = "bookmarks" }
+            Button("История") { systemThreadsHistorySection = "history" }
+            Button("Отмена", role: .cancel) {}
+        }
     }
 
-    /// Keep a single TabView alive for both bar styles. Switching the visual
-    /// navigation mode must not recreate SettingsView/NavigationStack and lose
-    /// the current settings destination or scroll position.
+    /// Both navigation trees remain mounted so changing bar style does not
+    /// discard their NavigationStack state.
     private var systemTabView: some View {
         TabView(selection: systemTabSelection) {
-            ForEach(orderedTabs) { tab in
-                tabContent(for: tab)
+            ForEach(systemOrderedTabs) { tab in
+                systemTabContent(for: tab)
                     .toolbar(
                         tabBarStyle == "system" && !systemTabBarHidden ? .visible : .hidden,
                         for: .tabBar
@@ -231,9 +254,9 @@ struct RootView: View {
                     )
                     .toolbarBackground(.visible, for: .navigationBar)
                     .toolbarColorScheme(readerAppearance.colorScheme, for: .navigationBar)
-                    .environment(\.isActiveAppTab, selectedTab == tab)
+                    .environment(\.isActiveAppTab, selectedSystemTab == tab)
                     .tabItem {
-                        Label(tab.title, systemImage: tab.symbol)
+                        Label(tab == .bookmarks ? "Треды и история" : tab.title, systemImage: tab.symbol)
                     }
                     .badge(tab == .bookmarks ? offlineDownloads.activeCount : 0)
                     .tag(tab)
@@ -242,9 +265,32 @@ struct RootView: View {
 
     }
 
+    private var customTabView: some View {
+        TabView(selection: $selectedTab) {
+            ForEach(customOrderedTabs) { tab in
+                tabContent(for: tab)
+                    .toolbar(.hidden, for: .tabBar)
+                    .environment(\.isActiveAppTab, selectedTab == tab)
+                    .tabItem { EmptyView() }
+                    .tag(tab)
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+    }
+
+    @ViewBuilder
+    private func systemTabContent(for tab: AppTab) -> some View {
+        if tab == .bookmarks {
+            if systemThreadsHistorySection == "history" { HistoryView() }
+            else { OpenThreadsView() }
+        } else {
+            tabContent(for: tab)
+        }
+    }
+
     private var bottomTabBar: some View {
         HStack(spacing: 0) {
-            ForEach(orderedTabs) { tab in
+            ForEach(customOrderedTabs) { tab in
                 tabButton(for: tab)
             }
         }
@@ -345,13 +391,19 @@ struct RootView: View {
         AppStore.shared.history = []
         OpenThreadStore.shared.closeAll()
         if selectedTab == .history {
-            selectedTab = orderedTabs.first ?? .settings
+            selectedTab = customOrderedTabs.first ?? .settings
+        }
+        if selectedSystemTab == .bookmarks && systemThreadsHistorySection == "history" {
+            systemThreadsHistorySection = "bookmarks"
         }
     }
 
     private func ensureSelectedTabIsVisible() {
-        if !orderedTabs.contains(selectedTab) {
-            selectedTab = orderedTabs.first ?? .settings
+        if !customOrderedTabs.contains(selectedTab) {
+            selectedTab = customOrderedTabs.first ?? .settings
+        }
+        if !systemOrderedTabs.contains(selectedSystemTab) {
+            selectedSystemTab = systemOrderedTabs.first ?? .settings
         }
     }
 
