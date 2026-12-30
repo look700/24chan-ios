@@ -158,7 +158,7 @@ struct ReaderLayoutMetrics {
             threadPostSpacing = 10
             catalogContentSpacing = 7
             catalogGridSpacing = 10
-            tabBarHeight = 54
+            tabBarHeight = 44
             tabIconSize = 18
             tabLabelSize = 10
             tabItemSpacing = 4
@@ -169,7 +169,7 @@ struct ReaderLayoutMetrics {
             threadPostSpacing = 6
             catalogContentSpacing = 4
             catalogGridSpacing = 7
-            tabBarHeight = 54
+            tabBarHeight = 44
             tabIconSize = 17
             tabLabelSize = 9
             tabItemSpacing = 3
@@ -180,7 +180,7 @@ struct ReaderLayoutMetrics {
             threadPostSpacing = 14
             catalogContentSpacing = 10
             catalogGridSpacing = 14
-            tabBarHeight = 54
+            tabBarHeight = 44
             tabIconSize = 19
             tabLabelSize = 11
             tabItemSpacing = 5

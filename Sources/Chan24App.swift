@@ -35,6 +35,7 @@ struct RootView: View {
     @AppStorage("autoHideTabBar") private var autoHideTabBar = true
     @State private var selectedTab: AppTab = .boards
     @State private var selectedSystemTab: AppTab = .boards
+    @State private var visitedCustomTabs: Set<AppTab> = []
     @State private var showThreadsHistoryMenu = false
     @AppStorage("systemThreadsHistorySection") private var systemThreadsHistorySection = "bookmarks"
     @State private var tabBarHidden = false
@@ -266,15 +267,22 @@ struct RootView: View {
     }
 
     private var customTabView: some View {
+        // Tabs are created on first visit (not all six at launch) and then kept
+        // alive, so NavigationStack state and scroll position are retained.
         ZStack {
             ForEach(customOrderedTabs) { tab in
-                tabContent(for: tab)
-                    .opacity(selectedTab == tab ? 1 : 0)
-                    .allowsHitTesting(selectedTab == tab)
-                    .accessibilityHidden(selectedTab != tab)
-                    .environment(\.isActiveAppTab, selectedTab == tab)
+                if visitedCustomTabs.contains(tab) || selectedTab == tab {
+                    tabContent(for: tab)
+                        .opacity(selectedTab == tab ? 1 : 0)
+                        .allowsHitTesting(selectedTab == tab)
+                        .accessibilityHidden(selectedTab != tab)
+                        .environment(\.isActiveAppTab, selectedTab == tab)
+                        .zIndex(selectedTab == tab ? 1 : 0)
+                }
             }
         }
+        .onAppear { visitedCustomTabs.insert(selectedTab) }
+        .onChange(of: selectedTab) { visitedCustomTabs.insert($0) }
     }
 
     @ViewBuilder
@@ -339,6 +347,8 @@ struct RootView: View {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: tab.symbol)
                         .font(.system(size: readerAppearance.metrics.tabIconSize, weight: selectedTab == tab ? .semibold : .regular, design: readerAppearance.resolvedFontFamily.fontDesign))
+                        // Fixed icon height keeps all labels on one baseline.
+                        .frame(height: readerAppearance.metrics.tabIconSize * 1.3)
                     if tab == .bookmarks && offlineDownloads.activeCount > 0 {
                         Text("\(offlineDownloads.activeCount)")
                             .font(.system(size: 9, weight: .bold))
