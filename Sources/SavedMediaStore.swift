@@ -47,6 +47,12 @@ struct SavedMediaEntry: Codable, Hashable, Identifiable, Sendable {
     let postNumber: Int?
     let isDownloaded: Bool
     let savedAt: Date
+    /// Виртуальная папка «Скачанных» (nil — корень). Файл на диске не перемещается.
+    var folderID: String? = nil
+    /// Имя, заданное пользователем. Расширение берётся из `path`, оригинал не теряется.
+    var customName: String? = nil
+
+    var displayName: String { customName ?? name }
 
     var file: MediaFile {
         MediaFile(
@@ -80,6 +86,13 @@ struct SavedMediaBatchResult: Sendable {
     let saved: Int
     let alreadySaved: Int
     let failed: Int
+}
+
+struct SavedMediaFolder: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    var name: String
+    var parentID: String?
+    let createdAt: Date
 }
 
 enum MediaLibraryStoragePolicy {
@@ -121,11 +134,17 @@ final class SavedMediaStore: ObservableObject {
     static let shared = SavedMediaStore()
 
     @Published private(set) var entries: [SavedMediaEntry] = []
+    @Published private(set) var folders: [SavedMediaFolder] = []
 
     private let storageKey = "savedMediaEntries.v1"
+    private let foldersKey = "savedMediaFolders.v1"
     private var savingIDs = Set<String>()
 
     private init() {
+        if let folderData = UserDefaults.standard.data(forKey: foldersKey),
+           let savedFolders = try? JSONDecoder().decode([SavedMediaFolder].self, from: folderData) {
+            folders = savedFolders
+        }
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               let saved = try? JSONDecoder().decode([SavedMediaEntry].self, from: data) else { return }
         entries = saved.sorted { $0.savedAt > $1.savedAt }
@@ -269,5 +288,171 @@ final class SavedMediaStore: ObservableObject {
     private func persist() {
         guard let data = try? JSONEncoder().encode(entries) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
+    }
+
+    private func persistFolders() {
+        guard let data = try? JSONEncoder().encode(folders) else { return }
+        UserDefaults.standard.set(data, forKey: foldersKey)
+    }
+
+    // MARK: Папки и операции с файлами
+
+    func subfolders(in parent: String?) -> [SavedMediaFolder] {
+        folders.filter { $0.parentID == parent }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func folder(_ id: String?) -> SavedMediaFolder? {
+        guard let id else { return nil }
+        return folders.first { $0.id == id }
+    }
+
+    /// Цепочка папок от корня до `id` (для «хлебных крошек»).
+    func breadcrumbs(to id: String?) -> [SavedMediaFolder] {
+        var chain: [SavedMediaFolder] = []
+        var current = id
+        var guardCount = 0
+        while let value = current, let f = folder(value), guardCount < 32 {
+            chain.insert(f, at: 0)
+            current = f.parentID
+            guardCount += 1
+        }
+        return chain
+    }
+
+    func entryCount(in folderID: String?) -> Int {
+        entries.filter { $0.folderID == folderID }.count
+    }
+
+    /// Папка и все вложенные (чтобы не дать переместить папку саму в себя).
+    func descendantIDs(of id: String) -> Set<String> {
+        var result: Set<String> = [id]
+        var queue = [id]
+        while let next = queue.popLast() {
+            for child in folders where child.parentID == next && result.insert(child.id).inserted {
+                queue.append(child.id)
+            }
+        }
+        return result
+    }
+
+    private func cleanName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        return String(trimmed.prefix(80))
+    }
+
+    private func uniqueFolderName(_ base: String, parent: String?, excluding: String? = nil) -> String {
+        let taken = Set(folders.filter { $0.parentID == parent && $0.id != excluding }.map { $0.name.lowercased() })
+        guard taken.contains(base.lowercased()) else { return base }
+        var n = 2
+        while taken.contains("\(base) \(n)".lowercased()) { n += 1 }
+        return "\(base) \(n)"
+    }
+
+    @discardableResult
+    func createFolder(name: String, parent: String?) -> SavedMediaFolder? {
+        let clean = cleanName(name)
+        guard !clean.isEmpty else { return nil }
+        let folder = SavedMediaFolder(
+            id: UUID().uuidString,
+            name: uniqueFolderName(clean, parent: parent),
+            parentID: parent,
+            createdAt: Date()
+        )
+        folders.append(folder)
+        persistFolders()
+        return folder
+    }
+
+    func renameFolder(_ id: String, to name: String) {
+        let clean = cleanName(name)
+        guard !clean.isEmpty, let i = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[i].name = uniqueFolderName(clean, parent: folders[i].parentID, excluding: id)
+        persistFolders()
+    }
+
+    /// Удаляет только папку: файлы и вложенные папки поднимаются на уровень выше.
+    func deleteFolder(_ id: String) {
+        guard let target = folders.first(where: { $0.id == id }) else { return }
+        for i in entries.indices where entries[i].folderID == id {
+            entries[i].folderID = target.parentID
+        }
+        for i in folders.indices where folders[i].parentID == id {
+            folders[i].parentID = target.parentID
+        }
+        folders.removeAll { $0.id == id }
+        persist()
+        persistFolders()
+    }
+
+    func moveFolder(_ id: String, to parent: String?) {
+        guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
+        if let parent, descendantIDs(of: id).contains(parent) { return }
+        folders[i].parentID = parent
+        folders[i].name = uniqueFolderName(folders[i].name, parent: parent, excluding: id)
+        persistFolders()
+    }
+
+    func move(_ ids: Set<String>, to folderID: String?) {
+        var changed = false
+        for i in entries.indices where ids.contains(entries[i].id) && entries[i].folderID != folderID {
+            entries[i].folderID = folderID
+            changed = true
+        }
+        if changed { persist() }
+    }
+
+    func rename(_ id: String, to name: String) {
+        let clean = cleanName(name)
+        guard !clean.isEmpty, let i = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[i].customName = clean == entries[i].name ? nil : clean
+        persist()
+    }
+
+    /// Настоящая копия: отдельный файл на диске и отдельная запись.
+    @discardableResult
+    func copy(_ ids: Set<String>, to folderID: String?) async -> Int {
+        guard !PrivacyMode.isEnabled else { return 0 }
+        let sources = entries.filter { ids.contains($0.id) }
+        var created = 0
+        for entry in sources {
+            guard let source = entry.localURL else { continue }
+            let newID = "copy-\(UUID().uuidString)"
+            let ext = entry.file.ext
+            let ok = await Task.detached(priority: .utility) {
+                DiskCache.writeFile("savedMedia", key: newID, from: source, fileExtension: ext)
+            }.value
+            guard ok else { continue }
+            var name = entry.customName
+            if folderID == entry.folderID {
+                let base = entry.displayName
+                let stem = (base as NSString).deletingPathExtension
+                let suffix = (base as NSString).pathExtension
+                name = suffix.isEmpty ? "\(stem) (копия)" : "\(stem) (копия).\(suffix)"
+            }
+            let copy = SavedMediaEntry(
+                id: newID,
+                path: entry.path,
+                thumbnail: entry.thumbnail,
+                name: entry.name,
+                size: entry.size,
+                width: entry.width,
+                height: entry.height,
+                duration: entry.duration,
+                board: entry.board,
+                threadNumber: entry.threadNumber,
+                threadTitle: entry.threadTitle,
+                postNumber: entry.postNumber,
+                isDownloaded: entry.isDownloaded,
+                savedAt: Date(),
+                folderID: folderID,
+                customName: name
+            )
+            entries.insert(copy, at: 0)
+            created += 1
+        }
+        if created > 0 { persist() }
+        return created
     }
 }

@@ -349,6 +349,15 @@ struct MediaLibraryView: View {
     @State private var favorites = Set(UserDefaults.standard.stringArray(forKey: "mediaLibraryFavorites") ?? [])
     @State private var sheet: MediaLibrarySheet?
     @State private var pendingRemoval: SavedMediaEntry?
+    // Файловый менеджер «Скачанных»
+    @State private var savedFolderID: String?
+    @State private var savedSelecting = false
+    @State private var savedSelection = Set<String>()
+    @State private var folderPick: SavedFolderPickRequest?
+    @State private var savedPrompt: SavedPrompt?
+    @State private var promptText = ""
+    @State private var pendingFolderDeletion: SavedMediaFolder?
+    @State private var pendingBulkRemoval = false
     @AppStorage("disableMedia") private var disableMedia = false
 
     private var visibleSections: [MediaLibrarySection] {
@@ -455,16 +464,28 @@ struct MediaLibraryView: View {
         return result
     }
 
+    /// Папки показываются только при обычном просмотре; поиск и фильтры ищут по всем файлам.
+    private var isBrowsingSavedFolders: Bool {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && filter == .all && selectedBoard.isEmpty
+    }
+
+    private var visibleSavedFolders: [SavedMediaFolder] {
+        isBrowsingSavedFolders ? savedMedia.subfolders(in: savedFolderID) : []
+    }
+
     private var visibleSavedItems: [SavedMediaEntry] {
         var result = savedMedia.entries.filter { entry in
             filter.includes(entry.file)
                 && (filter != .favorites || favorites.contains(entry.id))
                 && (selectedBoard.isEmpty || entry.board == selectedBoard)
+                && (!isBrowsingSavedFolders || entry.folderID == savedFolderID)
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             result = result.filter { entry in
-                entry.name.localizedCaseInsensitiveContains(query)
+                entry.displayName.localizedCaseInsensitiveContains(query)
+                    || entry.name.localizedCaseInsensitiveContains(query)
                     || (entry.board?.localizedCaseInsensitiveContains(query) ?? false)
                     || (entry.threadTitle?.localizedCaseInsensitiveContains(query) ?? false)
                     || (entry.threadNumber.map { String($0).contains(query) } ?? false)
@@ -575,6 +596,22 @@ struct MediaLibraryView: View {
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
                 }
+                if section == .saved {
+                    Button {
+                        promptText = ""
+                        savedPrompt = .newFolder(parent: savedFolderID)
+                    } label: {
+                        Image(systemName: "folder.badge.plus")
+                    }
+                    .accessibilityLabel("Новая папка")
+                    Button {
+                        savedSelecting.toggle()
+                        savedSelection = []
+                    } label: {
+                        Image(systemName: savedSelecting ? "checkmark.circle.fill" : "checkmark.circle")
+                    }
+                    .accessibilityLabel(savedSelecting ? "Завершить выбор" : "Выбрать файлы")
+                }
                 if section != .saved {
                     Button {
                         Task { await index.refresh() }
@@ -648,6 +685,60 @@ struct MediaLibraryView: View {
         } message: {
             Text("Будет удалена только отдельная копия в медиатеке. Исходный тред и его офлайн-архив не затрагиваются.")
         }
+        .sheet(item: $folderPick) { request in
+            SavedFolderPicker(request: request) { target in
+                applyFolderPick(request, target: target)
+            }
+        }
+        .alert(savedPromptTitle, isPresented: Binding(
+            get: { savedPrompt != nil },
+            set: { if !$0 { savedPrompt = nil } }
+        )) {
+            TextField("Название", text: $promptText)
+            Button("Готово") { applySavedPrompt() }
+            Button("Отмена", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Удалить папку «\(pendingFolderDeletion?.name ?? "")»?",
+            isPresented: Binding(
+                get: { pendingFolderDeletion != nil },
+                set: { if !$0 { pendingFolderDeletion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Удалить папку", role: .destructive) {
+                if let folder = pendingFolderDeletion {
+                    if savedFolderID == folder.id { savedFolderID = folder.parentID }
+                    savedMedia.deleteFolder(folder.id)
+                }
+                pendingFolderDeletion = nil
+            }
+            Button("Отмена", role: .cancel) { pendingFolderDeletion = nil }
+        } message: {
+            Text("Файлы не удаляются: они переедут на уровень выше.")
+        }
+        .confirmationDialog(
+            "Удалить выбранные файлы (\(savedSelection.count))?",
+            isPresented: $pendingBulkRemoval,
+            titleVisibility: .visible
+        ) {
+            Button("Удалить", role: .destructive) {
+                let ids = savedSelection
+                for entry in savedMedia.entries where ids.contains(entry.id) { savedMedia.remove(entry) }
+                savedSelection = []
+                savedSelecting = false
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будут удалены только копии в «Скачанных». Исходные треды не затрагиваются.")
+        }
+        .onChange(of: savedMedia.folders) { _ in
+            if let id = savedFolderID, savedMedia.folder(id) == nil { savedFolderID = nil }
+        }
+        .onChange(of: section) { _ in
+            savedSelecting = false
+            savedSelection = []
+        }
         .onAppear {
             ensureVisibleSection()
             section = preferredInitialSection()
@@ -677,19 +768,32 @@ struct MediaLibraryView: View {
     }
 
     private var savedContent: some View {
-        Group {
-            if visibleSavedItems.isEmpty {
+        VStack(spacing: 0) {
+            if isBrowsingSavedFolders && (savedFolderID != nil || !savedMedia.folders.isEmpty) {
+                SavedFolderBreadcrumbs(currentID: savedFolderID) { target in
+                    savedFolderID = target
+                    savedSelection = []
+                }
+            }
+            if visibleSavedItems.isEmpty && visibleSavedFolders.isEmpty {
                 EmptyStateView(
-                    icon: "arrow.down.circle",
-                    title: savedMedia.entries.isEmpty ? "Пока ничего не скачано" : "Ничего не найдено",
-                    message: savedMedia.entries.isEmpty
-                        ? "Сохраняй отдельные файлы кнопкой «В медиа» в просмотрщике или галерее."
-                        : "Измени поиск или фильтры."
+                    icon: savedFolderID != nil && isBrowsingSavedFolders ? "folder" : "arrow.down.circle",
+                    title: savedMedia.entries.isEmpty && savedMedia.folders.isEmpty
+                        ? "Пока ничего не скачано"
+                        : (savedFolderID != nil && isBrowsingSavedFolders ? "Папка пуста" : "Ничего не найдено"),
+                    message: savedMedia.entries.isEmpty && savedMedia.folders.isEmpty
+                        ? "Сохраняй отдельные файлы кнопкой «В медиа» в просмотрщике или галерее. Здесь их можно разложить по папкам."
+                        : (savedFolderID != nil && isBrowsingSavedFolders
+                            ? "Перенеси сюда файлы через «Выбрать» или контекстное меню файла."
+                            : "Измени поиск или фильтры.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: CGFloat(gridSize)), spacing: appearance.metrics.catalogGridSpacing)], spacing: appearance.metrics.catalogGridSpacing) {
+                        ForEach(visibleSavedFolders) { folder in
+                            savedFolderCell(folder)
+                        }
                         ForEach(visibleSavedItems) { entry in
                             savedMediaCell(entry, displayed: visibleSavedItems)
                         }
@@ -698,6 +802,105 @@ struct MediaLibraryView: View {
                 }
                 .refreshable { await refreshFromPull() }
             }
+            if savedSelecting { savedSelectionBar }
+        }
+    }
+
+    private func savedFolderCell(_ folder: SavedMediaFolder) -> some View {
+        Button {
+            savedFolderID = folder.id
+            savedSelection = []
+        } label: {
+            SavedFolderTile(
+                folder: folder,
+                fileCount: savedMedia.entryCount(in: folder.id),
+                subfolderCount: savedMedia.subfolders(in: folder.id).count,
+                height: CGFloat(gridSize) * 0.8
+            )
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                promptText = folder.name
+                savedPrompt = .renameFolder(folder)
+            } label: { Label("Переименовать", systemImage: "pencil") }
+            Button {
+                folderPick = SavedFolderPickRequest(action: .move, entryIDs: [], folderID: folder.id)
+            } label: { Label("Переместить в…", systemImage: "folder") }
+            Button(role: .destructive) {
+                pendingFolderDeletion = folder
+            } label: { Label("Удалить папку", systemImage: "trash") }
+        }
+    }
+
+    private var savedSelectionBar: some View {
+        HStack(spacing: 14) {
+            Button(savedSelection.count == visibleSavedItems.count && !visibleSavedItems.isEmpty ? "Снять всё" : "Выбрать всё") {
+                if savedSelection.count == visibleSavedItems.count {
+                    savedSelection = []
+                } else {
+                    savedSelection = Set(visibleSavedItems.map(\.id))
+                }
+            }
+            .font(.footnote)
+            Spacer()
+            Text("Выбрано: \(savedSelection.count)")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(appearance.palette.secondaryText)
+            Button { folderPick = SavedFolderPickRequest(action: .move, entryIDs: savedSelection) } label: {
+                Image(systemName: "folder")
+            }
+            .accessibilityLabel("Переместить")
+            Button { folderPick = SavedFolderPickRequest(action: .copy, entryIDs: savedSelection) } label: {
+                Image(systemName: "doc.on.doc")
+            }
+            .accessibilityLabel("Копировать")
+            Button(role: .destructive) { pendingBulkRemoval = true } label: {
+                Image(systemName: "trash")
+            }
+            .accessibilityLabel("Удалить")
+        }
+        .disabled(false)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(appearance.palette.barSurface)
+        .overlay(alignment: .top) { appearance.palette.separator.frame(height: 0.5) }
+        .tint(appearance.palette.accent)
+    }
+
+    private func applyFolderPick(_ request: SavedFolderPickRequest, target: String?) {
+        if let folderID = request.folderID {
+            savedMedia.moveFolder(folderID, to: target)
+            return
+        }
+        switch request.action {
+        case .move:
+            savedMedia.move(request.entryIDs, to: target)
+            savedSelection = []
+            savedSelecting = false
+            Haptics.success()
+        case .copy:
+            let ids = request.entryIDs
+            Task {
+                let created = await savedMedia.copy(ids, to: target)
+                if created > 0 { Haptics.success() }
+                savedSelection = []
+                savedSelecting = false
+            }
+        }
+    }
+
+    private var savedPromptTitle: String { savedPrompt?.title ?? "" }
+
+    private func applySavedPrompt() {
+        guard let prompt = savedPrompt else { return }
+        switch prompt {
+        case .newFolder(let parent):
+            savedMedia.createFolder(name: promptText, parent: parent)
+        case .renameFolder(let folder):
+            savedMedia.renameFolder(folder.id, to: promptText)
+        case .renameFile(let entry):
+            savedMedia.rename(entry.id, to: promptText)
         }
     }
 
@@ -750,6 +953,10 @@ struct MediaLibraryView: View {
         displayed: [SavedMediaEntry]
     ) -> some View {
         Button {
+            if savedSelecting {
+                if !savedSelection.insert(entry.id).inserted { savedSelection.remove(entry.id) }
+                return
+            }
             guard !disableMedia, entry.localURL != nil else { return }
             let files = displayed.map(\.file)
             let localURLs = displayed.map { $0.localURL }
@@ -796,9 +1003,17 @@ struct MediaLibraryView: View {
                             .foregroundStyle(.red)
                             .padding(6)
                     }
+                    if savedSelecting {
+                        Image(systemName: savedSelection.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(savedSelection.contains(entry.id) ? appearance.palette.accent : Color.white)
+                            .shadow(radius: 2)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .padding(6)
+                    }
                 }
                 if showFileNames {
-                    Text(entry.name)
+                    Text(entry.displayName)
                         .font(.caption)
                         .lineLimit(1)
                         .foregroundStyle(appearance.palette.primaryText)
@@ -828,6 +1043,28 @@ struct MediaLibraryView: View {
                     favorites.contains(entry.id) ? "Убрать из избранного" : "В избранное",
                     systemImage: favorites.contains(entry.id) ? "heart.slash" : "heart"
                 )
+            }
+            Button {
+                promptText = entry.displayName
+                savedPrompt = .renameFile(entry)
+            } label: {
+                Label("Переименовать", systemImage: "pencil")
+            }
+            Button {
+                folderPick = SavedFolderPickRequest(action: .move, entryIDs: [entry.id])
+            } label: {
+                Label("Переместить в…", systemImage: "folder")
+            }
+            Button {
+                folderPick = SavedFolderPickRequest(action: .copy, entryIDs: [entry.id])
+            } label: {
+                Label("Копировать в…", systemImage: "doc.on.doc")
+            }
+            Button {
+                savedSelecting = true
+                savedSelection = [entry.id]
+            } label: {
+                Label("Выбрать", systemImage: "checkmark.circle")
             }
             Button(role: .destructive) {
                 pendingRemoval = entry
@@ -1121,6 +1358,30 @@ private struct MediaLibraryDetailSheet: View {
                     Button("Готово") { dismiss() }
                 }
             }
+        }
+    }
+}
+
+
+/// Что именно вводит пользователь в окне ввода названия.
+enum SavedPrompt: Identifiable {
+    case newFolder(parent: String?)
+    case renameFolder(SavedMediaFolder)
+    case renameFile(SavedMediaEntry)
+
+    var id: String {
+        switch self {
+        case .newFolder(let parent): return "new-\(parent ?? "root")"
+        case .renameFolder(let folder): return "folder-\(folder.id)"
+        case .renameFile(let entry): return "file-\(entry.id)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .newFolder: return "Новая папка"
+        case .renameFolder: return "Переименовать папку"
+        case .renameFile: return "Переименовать файл"
         }
     }
 }
