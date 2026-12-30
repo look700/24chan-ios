@@ -696,8 +696,24 @@ struct MediaLibraryView: View {
                     }
                     .padding(8)
                 }
+                .refreshable { await refreshFromPull() }
             }
         }
+    }
+
+    /// Обновление жестом. Работа запускается отдельной (неструктурной) задачей:
+    /// при смене содержимого экрана SwiftUI отменяет задачу `.refreshable`, и раньше
+    /// обновление обрывалось — крутилка показывалась, а данные не менялись.
+    /// Кнопка в панели работала, потому что тоже запускала отдельную задачу.
+    private func refreshFromPull() async {
+        let current = section
+        await Task { @MainActor in
+            if current == .saved {
+                await savedMedia.reconcileMissingFiles()
+            } else {
+                await index.refresh()
+            }
+        }.value
     }
 
     private var indexedContent: some View {
@@ -724,7 +740,7 @@ struct MediaLibraryView: View {
                     }
                     .padding(8)
                 }
-                .refreshable { await index.refresh() }
+                .refreshable { await refreshFromPull() }
             }
         }
     }
@@ -853,27 +869,25 @@ struct MediaLibraryView: View {
         Button {
             guard !disableMedia,
                   let source = preferredSource(for: item) else { return }
-            let threadItems = displayed.filter {
-                $0.sources.contains { $0.board == source.board && $0.threadNumber == source.threadNumber }
+            // Единая галерея: листаются все показанные сейчас файлы, а не только
+            // файлы одного треда (раньше пролистывание упиралось в границу треда).
+            let pairs: [(item: MediaLibraryItem, source: MediaLibrarySource)] = displayed.compactMap { value in
+                guard let src = preferredSource(for: value) else { return nil }
+                return (value, src)
             }
-            let files = threadItems.map(\.file)
-            let postNumbers = threadItems.map {
-                $0.sources.first(where: { $0.board == source.board && $0.threadNumber == source.threadNumber })?.postNumber ?? 0
-            }
-            let origins = threadItems.map { value -> MediaOrigin? in
-                guard let match = value.sources.first(where: {
-                    $0.board == source.board && $0.threadNumber == source.threadNumber
-                }) else { return nil }
-                return MediaOrigin(
-                    board: match.board,
-                    threadNumber: match.threadNumber,
-                    threadTitle: match.threadTitle,
-                    postNumber: match.postNumber,
-                    isDownloaded: match.isDownloaded
+            let files = pairs.map { $0.item.file }
+            let postNumbers = pairs.map { $0.source.postNumber }
+            let origins = pairs.map { pair -> MediaOrigin? in
+                MediaOrigin(
+                    board: pair.source.board,
+                    threadNumber: pair.source.threadNumber,
+                    threadTitle: pair.source.threadTitle,
+                    postNumber: pair.source.postNumber,
+                    isDownloaded: pair.source.isDownloaded
                 )
             }
-            let localURLs = threadItems.map(\.cachedURL)
-            let startIndex = threadItems.firstIndex(where: { $0.id == item.id }) ?? 0
+            let localURLs = pairs.map { $0.item.cachedURL }
+            let startIndex = pairs.firstIndex(where: { $0.item.id == item.id }) ?? 0
             ViewerPresenter.present(
                 ViewerState(
                     files: files,
@@ -882,14 +896,21 @@ struct MediaLibraryView: View {
                     postNumbers: postNumbers,
                     origins: origins,
                     localURLs: localURLs,
-                    onOpenPost: { postNumber, _ in
+                    onOpenPost: { postNumber, origin in
+                        let target = origin ?? MediaOrigin(
+                            board: source.board,
+                            threadNumber: source.threadNumber,
+                            threadTitle: source.threadTitle,
+                            postNumber: postNumber,
+                            isDownloaded: source.isDownloaded
+                        )
                         sheet = .thread(MediaLibraryThreadDestination(
                             ref: ThreadRef(
-                                board: source.board,
-                                num: source.threadNumber,
-                                title: source.threadTitle,
+                                board: target.board,
+                                num: target.threadNumber,
+                                title: target.threadTitle,
                                 targetPost: postNumber,
-                                isOffline: source.isDownloaded
+                                isOffline: target.isDownloaded
                             )
                         ))
                     }
