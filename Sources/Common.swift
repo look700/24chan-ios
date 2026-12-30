@@ -117,8 +117,6 @@ struct RemoteImage: View {
                 }
             } else {
                 MediaLoadingPlaceholder(title: "Загружаем изображение", compact: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel("Загружаем изображение")
             }
         }
         .task(id: url) { await load() }
@@ -293,22 +291,25 @@ struct MediaLoadingPlaceholder: View {
     var body: some View {
         VStack(spacing: compact ? 4 : 6) {
             MediaLoadingIndicator(
-                size: compact ? 20 : 18,
-                color: .white
+                size: compact ? 12 : 15,
+                color: compact ? appearance.palette.secondaryText : .white
             )
             Text(compact ? "Загрузка…" : title)
-                .font(.system(size: compact ? 12 : 11, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(.system(size: compact ? 10 : 11, weight: .medium))
+                .foregroundStyle(compact ? appearance.palette.secondaryText : .white)
                 .lineLimit(1)
         }
-        .padding(.horizontal, compact ? 12 : 10)
-        .padding(.vertical, compact ? 9 : 8)
-        .background(Color.black.opacity(compact ? 0.72 : 0.58), in: Capsule())
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 6 : 8)
+        .background(
+            compact ? appearance.palette.surface : Color.black.opacity(0.58),
+            in: Capsule()
+        )
         .overlay {
             Capsule()
-                .strokeBorder(Color.white.opacity(compact ? 0.22 : 0.12), lineWidth: 1)
+                .strokeBorder(compact ? appearance.palette.separator : Color.white.opacity(0.12), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+        .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
     }
 }
 
