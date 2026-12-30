@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AppearanceSettingsView: View {
-    @AppStorage("appearanceStyle") private var styleRaw = ReaderStyle.modern.rawValue
+    @AppStorage("appearanceStyle") private var styleRaw = ReaderStyle.dvach.rawValue
     @AppStorage("theme") private var theme = 0
     @AppStorage("appearanceFontFamily") private var fontFamilyRaw = ReaderFontFamily.styleDefault.rawValue
     @AppStorage("appearanceLayoutDensity") private var layoutDensityRaw = ReaderLayoutDensity.styleDefault.rawValue

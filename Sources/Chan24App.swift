@@ -19,7 +19,7 @@ struct Chan24App: App {
 
 struct RootView: View {
     @AppStorage("theme") private var theme = 0
-    @AppStorage("appearanceStyle") private var appearanceStyle = ReaderStyle.modern.rawValue
+    @AppStorage("appearanceStyle") private var appearanceStyle = ReaderStyle.dvach.rawValue
     @AppStorage("appearanceFontFamily") private var appearanceFontFamily = ReaderFontFamily.styleDefault.rawValue
     @AppStorage("appearanceLayoutDensity") private var appearanceLayoutDensity = ReaderLayoutDensity.styleDefault.rawValue
     @AppStorage("fontStep") private var fontStep = 2
@@ -31,7 +31,7 @@ struct RootView: View {
     @AppStorage("tabOrder") private var tabOrder = AppTab.defaultOrder
     @AppStorage("hiddenTabs") private var hiddenTabs = ""
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
-    @AppStorage("tabBarStyle") private var tabBarStyle = "system"
+    @AppStorage("tabBarStyle") private var tabBarStyle = "custom"
     @AppStorage("autoHideTabBar") private var autoHideTabBar = true
     @State private var selectedTab: AppTab = .boards
     @State private var selectedSystemTab: AppTab = .boards

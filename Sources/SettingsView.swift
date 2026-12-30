@@ -629,7 +629,7 @@ private enum SettingsCategory: CaseIterable, Hashable {
 struct SettingsView: View {
     @Environment(\.readerAppearance) private var appearance
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
-    @AppStorage("tabBarStyle") private var tabBarStyle = "system"
+    @AppStorage("tabBarStyle") private var tabBarStyle = "custom"
     @AppStorage("autoHideTabBar") private var autoHideTabBar = true
     @AppStorage("hideTopBar") private var hideTopBar = true
     @State private var navigationPath = NavigationPath()

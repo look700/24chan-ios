@@ -59,6 +59,9 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     func showLoading() {
         imageView.image = nil
         imageSize = .zero
+        contentSize = .zero
+        contentInset = .zero
+        contentOffset = .zero
         failLabel.isHidden = true
         startSpinner()
         setNeedsLayout()
@@ -115,7 +118,15 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
             laidOutSize = bounds.size
             fitImage()
         }
-        centerContent()
+        // Пока изображения нет (загрузка/ошибка), contentSize нулевой, и
+        // центрирующий inset выводит индикатор в левый верхний угол. В этом
+        // состоянии скролл «нейтральный»: без inset/offset, индикатор — в центре bounds.
+        if imageView.image == nil {
+            if contentInset != .zero { contentInset = .zero }
+            if contentOffset != .zero { setContentOffset(.zero, animated: false) }
+        } else {
+            centerContent()
+        }
         // UIScrollView positions its subviews in content coordinates. Keep the
         // loading/error overlay at the center of the visible viewport even when
         // centering insets produce a negative contentOffset.
