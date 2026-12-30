@@ -64,6 +64,7 @@ struct ThreadView: View {
     @State private var isScreenVisible = false
     @State private var scrubIndex = 0
     @State private var searchDebounceTask: Task<Void, Never>?
+    @State private var scrollToGalleryPost: ((Int) -> Void)?
 
     private var threadSearchField: some View {
         HStack(spacing: 9) {
@@ -487,6 +488,13 @@ struct ThreadView: View {
                         .accessibilityLabel("Меню треда")
                     }
                 }
+                .onAppear {
+                    scrollToGalleryPost = { postNumber in
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo(postNumber, anchor: .top)
+                        }
+                    }
+                }
                 .task(id: "\(ref.board)-\(ref.num)-\(ref.isOffline)") {
                     if !ref.isOffline { OpenThreadStore.shared.open(ref) }
                     await start(proxy)
@@ -555,6 +563,7 @@ struct ThreadView: View {
             filterTask?.cancel()
             filterTask = nil
             isFilteringPosts = false
+            scrollToGalleryPost = nil
             vm.cancelPendingLoad()
             vm.flushReadProgress(ref: ref)
             ReadStore.shared.flush()
@@ -584,9 +593,7 @@ struct ThreadView: View {
                         isOffline: ref.isOffline,
                         origins: galleryOrigins,
                         onOpenPost: { postNumber, _ in
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                proxy.scrollTo(postNumber, anchor: .top)
-                            }
+                            scrollToGalleryPost?(postNumber)
                         }
                     )
                 case .compose(let text):
