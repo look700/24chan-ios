@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Цель выбора папки: что именно переносим или копируем.
 struct SavedFolderPickRequest: Identifiable {
-    enum Action { case move, copy }
+    enum Action { case move, copy, saveCopy }
     let id = UUID()
     let action: Action
     let entryIDs: Set<String>
@@ -13,6 +13,7 @@ struct SavedFolderPickRequest: Identifiable {
         switch action {
         case .move: return "Переместить в…"
         case .copy: return "Копировать в…"
+        case .saveCopy: return "Копировать в «Скачанные»"
         }
     }
 }

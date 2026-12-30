@@ -879,6 +879,29 @@ struct MediaLibraryView: View {
             savedSelection = []
             savedSelecting = false
             Haptics.success()
+        case .saveCopy:
+            // Копия файла из скачанного треда/кэша в «Скачанные» (в выбранную папку).
+            let ids = request.entryIDs
+            let items = (indexedSource).filter { ids.contains($0.id) }
+            Task {
+                var saved = 0
+                for item in items {
+                    guard let local = item.cachedURL, let source = preferredSource(for: item),
+                          let remote = API.shared.url(item.file.path) else { continue }
+                    let origin = MediaOrigin(
+                        board: source.board,
+                        threadNumber: source.threadNumber,
+                        threadTitle: source.threadTitle,
+                        postNumber: source.postNumber,
+                        isDownloaded: source.isDownloaded
+                    )
+                    let req = SavedMediaRequest(file: item.file, remoteURL: remote, sourceURL: local, origin: origin)
+                    _ = try? await savedMedia.save(req)
+                    savedMedia.move([remote.absoluteString], to: target)
+                    saved += 1
+                }
+                if saved > 0 { Haptics.success() }
+            }
         case .copy:
             let ids = request.entryIDs
             Task {
@@ -1211,6 +1234,13 @@ struct MediaLibraryView: View {
                     favorites.contains(item.id) ? "Убрать из избранного" : "В избранное",
                     systemImage: favorites.contains(item.id) ? "heart.slash" : "heart"
                 )
+            }
+            if item.cachedURL != nil, !PrivacyMode.isEnabled, item.file.kind != .other {
+                Button {
+                    folderPick = SavedFolderPickRequest(action: .saveCopy, entryIDs: [item.id])
+                } label: {
+                    Label("Копировать в «Скачанные»…", systemImage: "square.and.arrow.down.on.square")
+                }
             }
             if let source = preferredSource(for: item) {
                 Button {
