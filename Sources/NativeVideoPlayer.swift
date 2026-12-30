@@ -526,11 +526,13 @@ private struct NativeVideoPage: View {
                     }
                 }
                 .foregroundStyle(.white)
-                .padding(16)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .padding(18)
+                .frame(maxWidth: 340)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
-            if controlsVisible || !controller.isPlaying {
+            if !controller.failed && (controlsVisible || !controller.isPlaying) {
                 controls
                     .transition(.opacity)
             }
