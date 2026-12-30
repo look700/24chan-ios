@@ -111,14 +111,21 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        failLabel.sizeToFit()
-        failLabel.center = CGPoint(x: bounds.midX, y: bounds.midY)
         if bounds.size != laidOutSize {
             laidOutSize = bounds.size
             fitImage()
         }
         centerContent()
+        // UIScrollView positions its subviews in content coordinates. Keep the
+        // loading/error overlay at the center of the visible viewport even when
+        // centering insets produce a negative contentOffset.
+        let visibleCenter = CGPoint(
+            x: contentOffset.x + bounds.midX,
+            y: contentOffset.y + bounds.midY
+        )
+        spinner.center = visibleCenter
+        failLabel.sizeToFit()
+        failLabel.center = visibleCenter
     }
 
     private func fitImage() {
