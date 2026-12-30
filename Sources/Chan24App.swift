@@ -117,16 +117,7 @@ struct RootView: View {
         case .settings: content = AnyView(SettingsView())
         }
 
-        // Reserve the custom bar inside each tab's own content hierarchy.
-        // Applying the inset to TabView itself does not reliably propagate the
-        // reduced safe area through every retained NavigationStack/List/Form.
-        return AnyView(
-            content.safeAreaInset(edge: .bottom, spacing: 0) {
-                if tabBarStyle == "custom" {
-                    bottomTabBar
-                }
-            }
-        )
+        return content
     }
 
     var body: some View {
@@ -269,16 +260,25 @@ struct RootView: View {
     private var customTabView: some View {
         // Tabs are created on first visit (not all six at launch) and then kept
         // alive, so NavigationStack state and scroll position are retained.
-        ZStack {
-            ForEach(customOrderedTabs) { tab in
-                if visitedCustomTabs.contains(tab) || selectedTab == tab {
-                    tabContent(for: tab)
-                        .opacity(selectedTab == tab ? 1 : 0)
-                        .allowsHitTesting(selectedTab == tab)
-                        .accessibilityHidden(selectedTab != tab)
-                        .environment(\.isActiveAppTab, selectedTab == tab)
-                        .zIndex(selectedTab == tab ? 1 : 0)
+        // Панель — часть раскладки (VStack), а не safeAreaInset: содержимое вкладок
+        // физически заканчивается над панелью и не может оказаться под ней.
+        VStack(spacing: 0) {
+            ZStack {
+                ForEach(customOrderedTabs) { tab in
+                    if visitedCustomTabs.contains(tab) || selectedTab == tab {
+                        tabContent(for: tab)
+                            .opacity(selectedTab == tab ? 1 : 0)
+                            .allowsHitTesting(selectedTab == tab)
+                            .accessibilityHidden(selectedTab != tab)
+                            .environment(\.isActiveAppTab, selectedTab == tab)
+                            .zIndex(selectedTab == tab ? 1 : 0)
+                    }
                 }
+            }
+            if tabBarStyle == "custom" {
+                bottomTabBar
+                    .frame(height: tabBarHidden ? 0 : readerAppearance.metrics.tabBarHeight, alignment: .top)
+                    .animation(.easeInOut(duration: 0.22), value: tabBarHidden)
             }
         }
         .onAppear { visitedCustomTabs.insert(selectedTab) }
@@ -324,9 +324,8 @@ struct RootView: View {
                 .fill(readerAppearance.palette.separator)
                 .frame(height: readerAppearance.palette.borderWidth)
         }
-        // Сохраняем место панели в safe area даже в скрытом состоянии:
-        // контент не меняет высоту и не прыгает при прокрутке.
-        .offset(y: tabBarHidden ? readerAppearance.metrics.tabBarHeight + 6 : 0)
+        // При скрытии (автоскрытие при прокрутке) высота панели в раскладке
+        // схлопывается — см. customTabView.
         .opacity(tabBarHidden ? 0 : 1)
         .allowsHitTesting(!tabBarHidden)
         .accessibilityHidden(tabBarHidden)

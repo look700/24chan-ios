@@ -62,6 +62,8 @@ struct ThreadView: View {
     @State private var transNote: String?
     @State private var scrubbing = false
     @State private var isScreenVisible = false
+    @State private var startedKey: String?
+    @State private var userScrolledSinceStart = false
     @State private var scrubIndex = 0
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var scrollToGalleryPost: ((Int) -> Void)?
@@ -495,6 +497,9 @@ struct ThreadView: View {
                         }
                     }
                 }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 8).onChanged { _ in userScrolledSinceStart = true }
+                )
                 .task(id: "\(ref.board)-\(ref.num)-\(ref.isOffline)") {
                     if !ref.isOffline { OpenThreadStore.shared.open(ref) }
                     await start(proxy)
@@ -983,20 +988,35 @@ struct ThreadView: View {
 
     /// Загрузка, возврат на место чтения и автообновление.
     private func start(_ proxy: ScrollViewProxy) async {
-        let savedPosition = ref.targetPost
-            ?? ReadStore.shared.scrollPosition(board: ref.board, num: ref.num)
-        if !ref.isOffline {
-            store.addHistory(ref)
-            ReadStore.shared.visit(board: ref.board, num: ref.num)
-        }
-        await vm.load(ref)
-        // Если сохранённый пост удалили/скрыли при обновлении треда,
-        // возвращаемся к ближайшему существующему посту, а не в начало.
-        let restorePost = savedPosition.flatMap { nearestPost(atOrBefore: $0) } ?? vm.restoreTarget
+        let key = "\(ref.board)-\(ref.num)-\(ref.isOffline)"
+        // .task перезапускается при каждом возвращении на экран. Если тред уже
+        // загружен, не грузим его заново и не прыгаем к сохранённой позиции:
+        // только возобновляем периодическое обновление.
+        let resuming = startedKey == key && !vm.posts.isEmpty
+        if !resuming {
+            startedKey = key
+            userScrolledSinceStart = false
+            let savedPosition = ref.targetPost
+                ?? ReadStore.shared.scrollPosition(board: ref.board, num: ref.num)
+            if !ref.isOffline {
+                store.addHistory(ref)
+                ReadStore.shared.visit(board: ref.board, num: ref.num)
+            }
+            await vm.load(ref)
+            // Если сохранённый пост удалили/скрыли при обновлении треда,
+            // возвращаемся к ближайшему существующему посту, а не в начало.
+            let restorePost = savedPosition.flatMap { nearestPost(atOrBefore: $0) } ?? vm.restoreTarget
 
-        if let target = restorePost {
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            proxy.scrollTo(target, anchor: .top)
+            if let target = restorePost {
+                // LazyVStack на медленных устройствах может не успеть построиться
+                // за первый интервал, поэтому пробуем дважды. Если пользователь уже
+                // начал прокручивать сам, не мешаем ему.
+                for delay in [350_000_000, 600_000_000] as [UInt64] {
+                    try? await Task.sleep(nanoseconds: delay)
+                    if Task.isCancelled || userScrolledSinceStart { break }
+                    proxy.scrollTo(target, anchor: .top)
+                }
+            }
         }
 
         // Локальная копия неизменна: не запускаем цикл периодического обновления.
