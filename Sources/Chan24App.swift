@@ -36,6 +36,7 @@ struct RootView: View {
     @State private var selectedTab: AppTab = .boards
     @State private var selectedSystemTab: AppTab = .boards
     @State private var visitedCustomTabs: Set<AppTab> = []
+    @State private var showDownloads = false
     @State private var showThreadsHistoryMenu = false
     @AppStorage("systemThreadsHistorySection") private var systemThreadsHistorySection = "bookmarks"
     @State private var tabBarHidden = false
@@ -202,6 +203,12 @@ struct RootView: View {
     private var rootTabs: some View {
         ZStack {
             systemTabView
+                .overlay(alignment: .bottom) {
+                    if tabBarStyle == "system" {
+                        DownloadIndicator { showDownloads = true }
+                            .padding(.bottom, 49)
+                    }
+                }
                 .opacity(tabBarStyle == "system" ? 1 : 0)
                 .allowsHitTesting(tabBarStyle == "system")
                 .accessibilityHidden(tabBarStyle != "system")
@@ -209,6 +216,17 @@ struct RootView: View {
                 .opacity(tabBarStyle == "custom" ? 1 : 0)
                 .allowsHitTesting(tabBarStyle == "custom")
                 .accessibilityHidden(tabBarStyle != "custom")
+        }
+        .sheet(isPresented: $showDownloads) {
+            NavigationStack {
+                DownloadsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Готово") { showDownloads = false }
+                        }
+                    }
+            }
+            .environment(\.readerAppearance, readerAppearance)
         }
         .confirmationDialog("Треды и история", isPresented: $showThreadsHistoryMenu, titleVisibility: .visible) {
             Button("Треды") { systemThreadsHistorySection = "bookmarks" }
@@ -274,6 +292,10 @@ struct RootView: View {
                             .zIndex(selectedTab == tab ? 1 : 0)
                     }
                 }
+            }
+            if tabBarStyle == "custom" {
+                DownloadIndicator { showDownloads = true }
+                    .opacity(tabBarHidden ? 0 : 1)
             }
             if tabBarStyle == "custom" {
                 bottomTabBar

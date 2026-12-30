@@ -745,6 +745,18 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink {
+                        DownloadsView()
+                    } label: {
+                        Label("Загрузки", systemImage: "arrow.down.circle")
+                    }
+                } header: {
+                    Label("Загрузки", systemImage: "arrow.down.circle")
+                } footer: {
+                    Text("Текущие и недавние загрузки: треды для офлайна и файлы, сохраняемые в «Файлы». Здесь их можно приостановить или отменить.")
+                }
+
+                Section {
+                    NavigationLink {
                         SettingsCategoryView(category: .storage)
                     } label: {
                         Label("Хранилище и очистка", systemImage: "externaldrive")
