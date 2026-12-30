@@ -28,6 +28,7 @@ struct GalleryView: View {
     let folder: String
     var isOffline: Bool = false
     var origins: [MediaOrigin?] = []
+    var onOpenPost: ((Int, MediaOrigin?) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @AppStorage("thumbSize") private var thumbSize = 110.0
     @State private var viewer: ViewerState?
@@ -74,7 +75,9 @@ struct GalleryView: View {
                 files: visible,
                 index: idx,
                 isOffline: isOffline,
-                origins: visibleOrigins
+                postNumbers: visibleOrigins.map { $0?.postNumber ?? 0 },
+                origins: visibleOrigins,
+                onOpenPost: onOpenPost
             )
         }
     }
