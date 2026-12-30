@@ -90,15 +90,35 @@ enum OfflineDownloadRecoveryPolicy {
     }
 }
 
+/// Редко меняющееся состояние загрузок для экранов треда/каталога/панели.
+/// Эти экраны не должны наблюдать сам менеджер: он публикует каждый тик
+/// прогресса, и перерисовка пересобирала открытое меню (оно «прыгало» вверх).
+@MainActor
+final class OfflineDownloadUIState: ObservableObject {
+    @Published var activeIDs = Set<String>()
+    @Published var preparingIDs = Set<String>()
+    @Published var pendingConfirmation: OfflineDownloadConfirmation?
+    @Published var preparationError: String?
+}
+
 @MainActor
 final class OfflineDownloadManager: ObservableObject {
     static let shared = OfflineDownloadManager()
-    @Published private(set) var jobs: [String: OfflineDownloadJob] = [:]
-    @Published private(set) var preparingIDs = Set<String>()
+    let ui = OfflineDownloadUIState()
+    @Published private(set) var jobs: [String: OfflineDownloadJob] = [:] {
+        didSet { syncActiveIDs() }
+    }
+    @Published private(set) var preparingIDs = Set<String>() {
+        didSet { if ui.preparingIDs != preparingIDs { ui.preparingIDs = preparingIDs } }
+    }
     private var isClearingAll = false
     private var clearingArchiveIDs = Set<String>()
-    @Published var pendingConfirmation: OfflineDownloadConfirmation?
-    @Published var preparationError: String?
+    @Published var pendingConfirmation: OfflineDownloadConfirmation? {
+        didSet { ui.pendingConfirmation = pendingConfirmation }
+    }
+    @Published var preparationError: String? {
+        didSet { ui.preparationError = preparationError }
+    }
     private var controls: [String: ArchiveDownloadControl] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var preparationTasks: [String: Task<Void, Never>] = [:]
@@ -108,7 +128,13 @@ final class OfflineDownloadManager: ObservableObject {
     private var speedSamples: [String: (date: Date, bytes: Int64)] = [:]
     private static let recoveryStorageKey = "offlineDownloadRecovery"
 
+    private func syncActiveIDs() {
+        let ids = Set(jobs.filter { $0.value.error == nil }.map(\.key))
+        if ui.activeIDs != ids { ui.activeIDs = ids }
+    }
+
     private init() {
+        defer { syncActiveIDs() }
         guard let data = UserDefaults.standard.data(forKey: Self.recoveryStorageKey),
               let saved = try? JSONDecoder().decode([OfflineDownloadRecoveryRecord].self, from: data) else { return }
         // После перезапуска сетевые задачи уже не существуют. Показываем их как

@@ -139,7 +139,9 @@ struct CatalogView: View {
     @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = CatalogVM()
     @ObservedObject private var store = AppStore.shared
-    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
+    // Не @ObservedObject: см. OfflineDownloadUIState.
+    private let offlineDownloads = OfflineDownloadManager.shared
+    @ObservedObject private var downloadUI = OfflineDownloadManager.shared.ui
     @State private var search = ""
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var filterTask: Task<Void, Never>?

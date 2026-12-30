@@ -40,7 +40,7 @@ struct RootView: View {
     @AppStorage("systemThreadsHistorySection") private var systemThreadsHistorySection = "bookmarks"
     @State private var tabBarHidden = false
     @State private var systemTabBarHidden = false
-    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
+    @ObservedObject private var downloadUI = OfflineDownloadManager.shared.ui
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var systemColorScheme
     @State private var locked = true
@@ -250,7 +250,7 @@ struct RootView: View {
                     .tabItem {
                         Label(tab == .bookmarks ? "Треды и история" : tab.title, systemImage: tab.symbol)
                     }
-                    .badge(tab == .bookmarks ? offlineDownloads.activeCount : 0)
+                    .badge(tab == .bookmarks ? downloadUI.activeIDs.count : 0)
                     .tag(tab)
             }
         }
@@ -349,8 +349,8 @@ struct RootView: View {
                         .font(.system(size: readerAppearance.metrics.tabIconSize, weight: selectedTab == tab ? .semibold : .regular, design: readerAppearance.resolvedFontFamily.fontDesign))
                         // Fixed icon height keeps all labels on one baseline.
                         .frame(height: readerAppearance.metrics.tabIconSize * 1.3)
-                    if tab == .bookmarks && offlineDownloads.activeCount > 0 {
-                        Text("\(offlineDownloads.activeCount)")
+                    if tab == .bookmarks && downloadUI.activeIDs.count > 0 {
+                        Text("\(downloadUI.activeIDs.count)")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(4)

@@ -35,7 +35,9 @@ struct ThreadView: View {
     @Environment(\.isActiveAppTab) private var isActiveAppTab
     @StateObject private var vm = ThreadVM()
     @ObservedObject private var store = AppStore.shared
-    @ObservedObject private var offlineDownloads = OfflineDownloadManager.shared
+    // Не @ObservedObject: см. OfflineDownloadUIState.
+    private let offlineDownloads = OfflineDownloadManager.shared
+    @ObservedObject private var downloadUI = OfflineDownloadManager.shared.ui
     @AppStorage("autoRefresh") private var autoRefresh = true
     @AppStorage("slowConnection") private var slow = false
     @AppStorage("hideTopBar") private var hideTopBar = true
