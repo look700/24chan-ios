@@ -129,6 +129,7 @@ struct FourChanComposeView: View {
                             if let postNumber {
                                 MyPosts.add(board: "4:\(board)", num: postNumber, threadNum: threadNumber)
                             }
+                            Haptics.success()
                             onPosted(threadNumber)
                         }
                     )

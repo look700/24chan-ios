@@ -41,6 +41,7 @@ private struct SettingsCategoryView: View {
     @AppStorage("paranoia") private var paranoia = false
     @AppStorage("disableHistory") private var disableHistory = false
     @AppStorage("disableAnimations") private var disableAnimations = false
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage("reselectTabReturnsToRoot") private var reselectTabReturnsToRoot = true
     @AppStorage("postName") private var postName = ""
     @AppStorage("fourChanPostName") private var fourChanPostName = ""
@@ -174,6 +175,7 @@ private struct SettingsCategoryView: View {
                         }
                     ))
                     Toggle("Отключить анимации", isOn: $disableAnimations)
+                    Toggle("Тактильный отклик", isOn: $hapticsEnabled)
                 } header: {
                     Label("Приватность и поведение", systemImage: "hand.raised")
                 } footer: {
@@ -584,7 +586,7 @@ private enum SettingsCategory: CaseIterable, Hashable {
         case .media: return "медиа медиатека картинки видео аудио файлы миниатюры"
         case .reading: return "чтение автообновление посты плотность прокрутка"
         case .filters: return "фильтры скрыть слова автор tripcode id страна"
-        case .privacy: return "приватность паранойя история данные"
+        case .privacy: return "приватность паранойя история данные анимации тактильный отклик вибрация haptic"
         case .security: return "безопасность пароль passcode блокировка"
         case .storage: return "хранилище очистка кэш загрузки"
         case .backup: return "резервная копия экспорт импорт восстановление"

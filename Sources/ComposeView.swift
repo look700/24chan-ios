@@ -214,6 +214,7 @@ struct ComposeView: View {
                 if let number = num {
                     draftSaveTask?.cancel()
                     UserDefaults.standard.removeObject(forKey: draftKey)
+                    Haptics.success()
                     onPosted(number)
                     dismiss()
                 }
@@ -222,6 +223,7 @@ struct ComposeView: View {
                 guard accepted else { return }
                 draftSaveTask?.cancel()
                 UserDefaults.standard.removeObject(forKey: draftKey)
+                Haptics.success()
                 onPosted(0)
                 postNoticePresented = true
             }

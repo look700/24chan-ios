@@ -282,7 +282,8 @@ final class AppStore: ObservableObject {
 
     func saveSearch(_ rawQuery: String, board: String = "") {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return }
+        // В режиме паранойи запросы не сохраняются (как история и недавние доски).
+        guard !query.isEmpty, !UserDefaults.standard.bool(forKey: "paranoia") else { return }
         savedSearches.removeAll {
             $0.query.caseInsensitiveCompare(query) == .orderedSame
                 && $0.board.caseInsensitiveCompare(board) == .orderedSame
@@ -401,6 +402,7 @@ final class AppStore: ObservableObject {
     }
 
     func toggleBookmarkedThread(_ ref: ThreadRef) {
+        Haptics.light()
         if let index = bookmarkedThreads.firstIndex(where: { $0.board == ref.board && $0.num == ref.num }) {
             let id = bookmarkedThreads[index].id
             bookmarkedThreads.remove(at: index)

@@ -340,6 +340,7 @@ struct RootView: View {
                     NotificationCenter.default.post(name: .chan24TabReselected, object: tab.rawValue)
                 }
             } else {
+                Haptics.selection()
                 selectedTab = tab
             }
         } label: {
