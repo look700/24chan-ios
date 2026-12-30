@@ -254,6 +254,9 @@ struct RootView: View {
         // The safeAreaInset must reserve exactly the same height as the visible
         // controls. Keep the home-indicator area exclusively in the background below.
         .frame(height: readerAppearance.metrics.tabBarHeight)
+        // Небольшой дополнительный резерв защищает последние строки/посты
+        // от визуального перекрытия при разных safe-area и высотах home indicator.
+        .padding(.bottom, 12)
         .background {
             Group {
                 if readerAppearance.palette.usesMaterialBar {
