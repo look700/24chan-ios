@@ -440,18 +440,25 @@ struct VLCPage: View {
     private var failureOverlay: some View {
         Group {
             if vc.failed {
-                VStack(spacing: 10) {
-                    Text("Не удалось воспроизвести файл. Проверьте соединение или скачайте его.")
+                VStack(spacing: 12) {
+                    Image(systemName: "video.slash")
+                        .font(.system(size: 30, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Text("Не удалось воспроизвести видео")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Проверьте соединение или попробуйте открыть файл позже. Некоторые форматы и источники могут быть недоступны.")
                         .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.75))
                         .multilineTextAlignment(.center)
                     Button("Повторить") { vc.retry(url, speed: speed) }
                         .buttonStyle(.borderedProminent)
                 }
                 .foregroundStyle(.white)
-                .padding(14)
-                .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 12))
-                .padding(.bottom, 110)
-                .padding(.horizontal)
+                .padding(18)
+                .frame(maxWidth: 340)
+                .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
         }
     }
@@ -479,7 +486,7 @@ struct VLCPage: View {
             }
             bufferingOverlay
             failureOverlay
-            if isAudio || controlsVisible || !vc.isPlaying {
+            if !vc.failed && (isAudio || controlsVisible || !vc.isPlaying) {
                 controls
                     .transition(.opacity)
             }
